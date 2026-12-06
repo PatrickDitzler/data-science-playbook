@@ -1,0 +1,733 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Who earns over 50K, and where should the line be drawn?
+#
+# A classifier gives you a probability. You still need a rule that turns it into a
+# yes or no. That cut-off is the threshold, and most code quietly uses 0.5. But 0.5 is
+# rarely the line that fits your decision, so it pays to pick it on purpose.
+#
+# This notebook predicts whether a person earns over 50K a year from census data. It
+# treats the threshold as a choice you make on purpose. It rebuilds the usual scores
+# from scratch and checks each one against scikit-learn. It then tries every threshold.
+# Last, it compares the default with a chosen threshold on data the model never saw.
+#
+# **Data:** UCI Adult (Census Income), taken from the 1994 US Census by Becker and
+# Kohavi, via OpenML; licensed CC BY 4.0. It holds 48,842 adults, about a quarter of
+# them above 50K. Every share and score below describes this unweighted 1994 sample.
+# 50K is in 1994 dollars. None of it describes today's workers.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression, SGDClassifier
+from sklearn.metrics import (
+    accuracy_score,
+    f1_score,
+    fbeta_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+    roc_curve,
+)
+from sklearn.model_selection import cross_val_predict, train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+
+from dskit import settings
+from dskit.data import load_dataset
+from dskit.eda.plots import confusion_heatmap
+from dskit.eda.summaries import missing_table
+from dskit.tabular.metrics import (
+    accuracy,
+    apply_threshold,
+    auc_from_points,
+    classification_summary,
+    confusion_array,
+    confusion_counts,
+    f_score,
+    precision_and_recall,
+    roc_points,
+    to_binary,
+)
+from dskit.tabular.model_selection import compare_models
+from dskit.tabular.thresholds import (
+    best_threshold,
+    precision_recall_plot,
+    ranking_scores,
+    roc_plot,
+    sweep_plot,
+    threshold_for_recall,
+    threshold_table,
+)
+
+pd.set_option("display.precision", 3)
+
+# %% [markdown]
+# ## Load and split
+#
+# Set the test set aside first. Make every choice below on the training set alone,
+# including the threshold. The test set then gives an honest score on people the model
+# never saw.
+
+# %%
+adults = load_dataset("adult_income")
+
+# Text columns may arrive as pandas' "string" type. Its missing marker (NA) breaks
+# scikit-learn's imputer. The plain str type marks missing as NaN, which works.
+text_columns = adults.select_dtypes("string").columns
+adults[text_columns] = adults[text_columns].astype("str")
+adults.head()
+
+# %%
+adults.info()
+
+# %%
+X_train, X_test, y_train, y_test = train_test_split(
+    adults.drop(columns="class"), adults["class"], test_size=0.20, random_state=42
+)
+train = X_train.join(y_train)
+print(f"train: {len(X_train):,} people, test: {len(X_test):,} people")
+
+# %% [markdown]
+# ## Explore the training set
+#
+# The two classes are uneven, and that matters later. This is called class imbalance.
+# A model that always says "50K or less" is already right about three times in four.
+
+# %%
+y_train.value_counts(normalize=True).rename("share").to_frame()
+
+# %%
+# Missing values sit in only three text columns
+missing_table(X_train)
+
+# %%
+# fnlwgt is left out. It is the census sampling weight (how many people a record stands
+# for). It describes the survey design, not the person.
+number_cols = ["age", "education_num", "capital_gain", "capital_loss", "hours_per_week"]
+text_cols = ["workclass", "education", "marital_status", "occupation", "relationship",
+                  "race", "sex", "native_country"]  # fmt: skip
+
+train[number_cols].describe()
+
+# %%
+train[number_cols].hist(bins=30, figsize=(12, 7))
+plt.tight_layout()
+plt.show()
+
+# %%
+# Share of high earners across a few attributes
+high_earner = (y_train == ">50K").rename("share above 50K")
+fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
+
+high_earner.groupby(X_train["education_num"]).mean().plot.bar(ax=axes[0], color="tab:blue")
+axes[0].set_title("By years of education", fontweight="bold")
+
+order = high_earner.groupby(X_train["marital_status"]).mean().sort_values()
+order.plot.barh(ax=axes[1], color="tab:orange")
+axes[1].set_title("By marital status", fontweight="bold")
+
+hours_band = pd.cut(X_train["hours_per_week"], [0, 20, 35, 40, 50, 99],
+                    labels=["<=20", "21-35", "36-40", "41-50", ">50"])  # fmt: skip
+high_earner.groupby(hours_band, observed=True).mean().plot.bar(ax=axes[2], color="tab:green")
+axes[2].set_title("By hours worked per week", fontweight="bold")
+
+for ax in axes:
+    ax.set_ylabel("share above 50K" if ax is not axes[1] else "")
+plt.tight_layout()
+plt.show()
+
+# %%
+# Capital gains and losses are zero for most people but huge for a few
+capital = X_train[["capital_gain", "capital_loss"]]
+pd.DataFrame(
+    {
+        "share non-zero": (capital > 0).mean(),
+        "share above 50K when non-zero": [
+            high_earner[X_train[c] > 0].mean() for c in capital.columns
+        ],
+    }
+)
+
+# %% [markdown]
+# ## Prepare features
+#
+# Capital gains and capital losses are two sides of the same thing. So a custom step
+# replaces them with one net figure, `capital_net = capital_gain - capital_loss`.
+#
+# A plain function does this. The imputer hands it a table with column names, so it
+# picks the two columns by name.
+#
+# The other steps are standard:
+#
+# * Imputation fills in missing values: the column mean for numbers, the most common
+#   value for text.
+# * Standard scaling puts every number column on the same scale (mean 0, spread 1).
+# * One-hot encoding turns each text category into its own 0/1 column.
+
+
+# %%
+def net_capital(table):
+    out = table.drop(columns=["capital_gain", "capital_loss"])
+    out["capital_net"] = table["capital_gain"] - table["capital_loss"]
+    return out
+
+
+preprocessing = ColumnTransformer(
+    [
+        ("numbers", make_pipeline(
+            SimpleImputer(strategy="mean").set_output(transform="pandas"),
+            FunctionTransformer(net_capital),
+            StandardScaler(),
+        ), number_cols),
+        ("text", make_pipeline(
+            SimpleImputer(strategy="most_frequent"),
+            OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+        ), text_cols),
+    ]
+)  # fmt: skip
+
+print("prepared training matrix:", preprocessing.fit_transform(X_train).shape)
+
+# %% [markdown]
+# ## Compare models
+#
+# You test four classifiers and a baseline that always guesses the most common class.
+# A baseline is the simplest guess, the score any real model has to beat. The SGD
+# classifier is a linear model trained by stochastic gradient descent, a fast
+# step-by-step fitting method.
+#
+# Each model is scored with cross-validation. That means the training set is split into
+# folds, and each fold takes a turn as the check set. The preprocessing is refitted
+# inside every fold, so no fold sees the others.
+#
+# Accuracy, the share of right answers, is shown because people look at it first. ROC
+# AUC is shown because it scores how well the model ranks people by probability. It is
+# the chance that a random high earner gets a higher score than a random other person
+# (0.5 is guessing, 1 is perfect). Choosing a threshold depends on that ranking.
+
+# %%
+cv_folds = settings.pick(2, 3)
+models = {
+    "Majority class": DummyClassifier(),
+    "Logistic regression": LogisticRegression(random_state=42, max_iter=1000),
+    "SGD classifier": SGDClassifier(random_state=42),
+    # Leaves of at least 20 people stop the forest memorising the training rows
+    "Random forest": RandomForestClassifier(
+        n_estimators=settings.pick(50, 100), min_samples_leaf=20, random_state=42, n_jobs=4
+    ),
+    "Gradient boosting": HistGradientBoostingClassifier(random_state=42),
+}
+
+cv_accuracy = compare_models(models, X_train, y_train, preprocessing, cv=cv_folds,
+                             scoring="accuracy")  # fmt: skip
+cv_auc = compare_models(models, X_train, y_train, preprocessing, cv=cv_folds, scoring="roc_auc")
+
+# The std (standard deviation) column shows how much scores vary between folds.
+# As a rule of thumb, a gap under about two std is too small to call a difference.
+pd.DataFrame(
+    {
+        "CV accuracy": cv_accuracy["mean"],
+        "accuracy std": cv_accuracy["std"],
+        "CV ROC AUC": cv_auc["mean"],
+        "ROC AUC std": cv_auc["std"],
+    }
+).sort_values("CV ROC AUC", ascending=False)
+
+# %% [markdown]
+# From here on you use the logistic regression, because its coefficients are easy to
+# read. Gradient boosting stays alongside as the strongest rival.
+#
+# `cross_val_predict` gives every training row a prediction from a model that never saw
+# that row. These "out-of-fold" predictions act as a validation set for choosing the
+# threshold.
+
+# %%
+log_pipeline = make_pipeline(preprocessing, LogisticRegression(random_state=42, max_iter=1000))
+gb_pipeline = make_pipeline(preprocessing, HistGradientBoostingClassifier(random_state=42))
+
+oof_labels = cross_val_predict(log_pipeline, X_train, y_train, cv=cv_folds)
+
+precision = round(precision_score(y_train, oof_labels, pos_label=">50K"), 2)
+recall = round(recall_score(y_train, oof_labels, pos_label=">50K"), 2)
+f1 = round(f1_score(y_train, oof_labels, pos_label=">50K"), 2)
+print(f"logistic regression at the default threshold: precision {precision}, "
+      f"recall {recall}, F1 {f1}")  # fmt: skip
+
+# %%
+# Column 1 is ">50K", because the classes are sorted alphabetically
+log_train_proba = cross_val_predict(
+    log_pipeline, X_train, y_train, cv=cv_folds, method="predict_proba"
+)[:, 1]
+gb_train_proba = cross_val_predict(
+    gb_pipeline, X_train, y_train, cv=cv_folds, method="predict_proba"
+)[:, 1]
+
+# %% [markdown]
+# ## The metrics, from scratch
+#
+# Each metric below is a small function in `dskit.tabular.metrics`. Each counts with
+# plain Python, so you can see the definition. First count the four kinds of outcome:
+#
+# * true positive: a high earner, flagged;
+# * false positive: not a high earner, but flagged;
+# * true negative: not a high earner, not flagged;
+# * false negative: a high earner, missed.
+#
+# The four counts together form the confusion matrix, a table of right and wrong
+# answers by class. Then take ratios:
+#
+# * Precision is the share of flagged people who really earn over 50K.
+# * Recall (also called TPR, true positive rate) is the share of high earners the model
+#   finds.
+# * FPR, the false positive rate, is the share of others wrongly flagged.
+# * F1 blends precision and recall into one score (their harmonic mean). It is high only
+#   when both are high. F2 leans towards recall, F0.5 towards precision.
+#
+# If a ratio would divide by zero, it returns 0 instead of an error. This happens, for
+# example, with precision when nothing is flagged. The table checks every function
+# against scikit-learn on the out-of-fold predictions.
+
+# %%
+y_oof = to_binary(y_train, ">50K")
+flags = apply_threshold(log_train_proba, 0.5)
+
+counts = confusion_counts(y_oof, flags)
+precision, recall = precision_and_recall(y_oof, flags)
+(fpr_at_half,), _ = roc_points(y_oof, log_train_proba, [0.5])
+sk_fp_rate = counts["fp"] / (counts["fp"] + counts["tn"])
+
+checks = pd.DataFrame(
+    [
+        ("accuracy", accuracy(y_oof, flags), accuracy_score(y_oof, flags)),
+        ("precision", precision, precision_score(y_oof, flags)),
+        ("recall (TPR)", recall, recall_score(y_oof, flags)),
+        ("F1", f_score(y_oof, flags), f1_score(y_oof, flags)),
+        ("F2", f_score(y_oof, flags, 2), fbeta_score(y_oof, flags, beta=2)),
+        ("F0.5", f_score(y_oof, flags, 0.5), fbeta_score(y_oof, flags, beta=0.5)),
+        ("FPR", fpr_at_half, sk_fp_rate),
+    ],
+    columns=["metric", "from scratch", "scikit-learn"],
+).set_index("metric")
+checks["match"] = np.isclose(checks["from scratch"], checks["scikit-learn"])
+checks
+
+# %%
+print("confusion counts at 0.5:", counts)
+
+# %% [markdown]
+# ### ROC curve over thresholds
+#
+# The ROC (receiver operating characteristic) curve plots FPR against TPR as the
+# threshold moves from 1 down to 0. AUC is the area under it. The from-scratch version
+# checks a fixed grid of 101 thresholds. scikit-learn checks every distinct probability.
+# On the real data the two curves match. The area under the grid curve is within
+# rounding of the exact AUC.
+
+# %%
+grid_fpr, grid_tpr = roc_points(y_oof, log_train_proba, np.linspace(0, 1, 101))
+fpr_sk, tpr_sk, thresholds_sk = roc_curve(y_oof, log_train_proba)
+
+ax = roc_plot(
+    {"scikit-learn (every threshold)": (fpr_sk, tpr_sk)},
+    title="ROC curve, logistic regression (out-of-fold)",
+)
+ax.scatter(grid_fpr, grid_tpr, s=12, color="black", zorder=3, label="from scratch (101 thresholds)")
+ax.legend(loc="lower right")
+plt.show()
+
+# Given the same thresholds, the from-scratch function matches scikit-learn exactly
+same_fpr, same_tpr = roc_points(y_oof, log_train_proba, thresholds_sk)
+print(
+    "largest TPR/FPR difference at scikit-learn's thresholds:",
+    max(np.abs(np.subtract(same_tpr, tpr_sk)).max(), np.abs(np.subtract(same_fpr, fpr_sk)).max()),
+)
+print(f"AUC from the 101-point grid: {auc_from_points(grid_fpr, grid_tpr):.4f}")
+print(f"AUC, scikit-learn:           {roc_auc_score(y_oof, log_train_proba):.4f}")  # fmt: skip
+
+# %% [markdown]
+# ### Both models, ROC and precision-recall
+#
+# When one class is rare, the precision-recall curve tells you more. It plots precision
+# against recall as the threshold moves. Its floor is the share of positives (about
+# 0.24), not 0.5. Average precision sums up that curve in one number: higher is better.
+
+# %%
+fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
+curves = {"Logistic regression": log_train_proba, "Gradient boosting": gb_train_proba}
+roc_plot(curves, y_true=y_oof, title="ROC (out-of-fold)", ax=axes[0])
+precision_recall_plot(curves, y_true=y_oof, title="Precision-recall (out-of-fold)",
+                      ax=axes[1])  # fmt: skip
+plt.tight_layout()
+plt.show()
+
+pd.DataFrame({name: ranking_scores(y_oof, p) for name, p in curves.items()}).T
+
+# %% [markdown]
+# ## Choose the threshold
+#
+# The sweep below scores every threshold from 0.05 to 0.95 on the out-of-fold
+# probabilities. Two rules are compared:
+#
+# * **best F1.** Use this when both kinds of error cost about the same.
+# * **recall of at least 0.80.** Use this when missing a high earner is the costly
+#   error. An example is a campaign that should reach most of them. Take the highest
+#   threshold that still meets the target, so precision drops as little as possible.
+
+# %%
+sweep = threshold_table(y_oof, log_train_proba)
+sweep.set_index("threshold")[["precision", "recall", "f1", "fpr", "accuracy",
+                              "predicted_positive_rate"]].round(3)  # fmt: skip
+
+# %%
+best_f1 = best_threshold(sweep, "f1")
+recall_80 = threshold_for_recall(sweep, 0.80)
+chosen_thresholds = {
+    "default 0.5": 0.5,
+    "best F1": float(best_f1["threshold"]),
+    "recall >= 0.80": float(recall_80["threshold"]),
+}
+print("logistic regression:", chosen_thresholds)
+
+# The F1 curve is flat near its peak. Any threshold within 0.005 of the best F1 is
+# about as good. Pick inside that range by the cost of each error.
+near_best = sweep.loc[sweep["f1"] >= best_f1["f1"] - 0.005, "threshold"]
+print(f"thresholds within 0.005 of the best F1: {near_best.min():.2f} to {near_best.max():.2f}")
+
+sweep_plot(sweep, metrics=("precision", "recall", "f1", "accuracy"),
+           marker=chosen_thresholds["best F1"],
+           title="Logistic regression: metrics by threshold (out-of-fold)")  # fmt: skip
+plt.show()
+
+# %%
+# The same two rules, applied to gradient boosting's own out-of-fold probabilities
+gb_sweep = threshold_table(y_oof, gb_train_proba)
+gb_thresholds = {
+    "default 0.5": 0.5,
+    "best F1": float(best_threshold(gb_sweep, "f1")["threshold"]),
+    "recall >= 0.80": float(threshold_for_recall(gb_sweep, 0.80)["threshold"]),
+}
+print("gradient boosting:", gb_thresholds)
+
+# %% [markdown]
+# ## Evaluate on the held-out test set
+#
+# Both pipelines are refitted on the full training set. Each model keeps the thresholds it
+# got above from its own out-of-fold probabilities. They are applied unchanged to its test
+# probabilities.
+
+# %%
+log_pipeline.fit(X_train, y_train)
+gb_pipeline.fit(X_train, y_train)
+
+test_labels = to_binary(y_test, ">50K")
+log_test_proba = log_pipeline.predict_proba(X_test)[:, 1]
+gb_test_proba = gb_pipeline.predict_proba(X_test)[:, 1]
+
+test_results = pd.DataFrame(
+    {
+        f"{model}, {rule} (t = {t:.2f})": classification_summary(
+            test_labels, apply_threshold(proba, t)
+        )
+        for model, proba, rules in [
+            ("Logistic", log_test_proba, chosen_thresholds),
+            ("Gradient boosting", gb_test_proba, gb_thresholds),
+        ]
+        for rule, t in rules.items()
+    }
+).T
+test_results
+
+# %%
+pd.DataFrame(
+    {
+        "Logistic regression": ranking_scores(test_labels, log_test_proba),
+        "Gradient boosting": ranking_scores(test_labels, gb_test_proba),
+    }
+).T
+
+# %%
+fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
+for ax, (rule, t) in zip(axes, chosen_thresholds.items(), strict=True):
+    confusion_heatmap(confusion_array(test_labels, apply_threshold(log_test_proba, t)),
+                      labels=["<=50K", ">50K"], title=f"Logistic, {rule} (t = {t:.2f})",
+                      ax=ax)  # fmt: skip
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ## Why did the model say that? SHAP and LIME
+#
+# The logistic regression is the model you chose above. This section asks which inputs
+# move its probability of ">50K", overall and for single people. Every row explained here
+# comes from the test set.
+#
+# * **SHAP** (SHapley Additive exPlanations) splits one prediction into a contribution
+#   from each input. The contributions add up to the prediction, starting from a base
+#   value. The base value is the average prediction over 100 training people drawn at
+#   random, so it moves with that draw.
+# * **LIME** (Local Interpretable Model-agnostic Explanations) fits a small
+#   straight-line model around one prediction and reports its weights. It is random,
+#   so you run it with several seeds and check that it agrees.
+#
+# Both work on the raw columns. So `capital_gain` and `capital_loss` get separate credit,
+# though the model only sees their difference.
+
+# %%
+from IPython.display import display
+from sklearn.inspection import permutation_importance
+
+from dskit._progress import plain_progress_bars
+
+plain_progress_bars()  # SHAP imports tqdm.auto, which warns in Jupyter without widgets
+from dskit.explain import (
+    additivity_gap,
+    lime_stability,
+    lime_tabular_row,
+    shap_importance,
+    shap_row,
+    shap_values_for,
+    top_inputs_agree,
+)
+
+
+def push_plot(table, value, label, title, ax):
+    """Horizontal bars pushing right (towards >50K) or left (away) from zero."""
+    table = table.iloc[::-1]
+    colors = np.where(table[value] > 0, "tab:red", "tab:blue")
+    ax.barh(table[label].astype(str), table[value], color=colors)
+    ax.axvline(0, color="black", linewidth=0.8)
+    ax.set_title(title, fontweight="bold")
+
+
+used = number_cols + text_cols
+explain_X = X_test[used].sample(n=settings.pick(40, 200), random_state=42)
+# One permutation per row keeps this to seconds. Seed 0 also picks the 100 background people.
+shap_result = shap_values_for(log_pipeline, explain_X, background=X_train[used], seed=0)
+print(f"SHAP explains the {shap_result.output} of >50K for {len(explain_X)} test people.")
+print(f"base value (average prediction over the seed-0 background): {shap_result.base_value:.3f}")
+print(f"additivity check, largest gap: {additivity_gap(shap_result):.1e} (about 0 is right)")
+
+# %% [markdown]
+# ### Which inputs matter most, by two methods
+#
+# SHAP ranks inputs by the mean size of their contribution. Permutation importance
+# shuffles one input across the test set and measures how much ROC AUC drops. The first
+# asks how much an input moves the probability. The second asks how much ranking power
+# is lost without it.
+#
+# One SHAP run is not enough here. A seed fixes a random draw so you can repeat it.
+# Each seed draws a different background sample, and
+# the ranking moves with it. So you run SHAP with five seeds and keep the spread.
+# Permutation importance repeats each shuffle, and its standard deviation is shown too.
+
+# %%
+shap_seeds = range(5)
+runs = {0: shap_result}
+for seed in shap_seeds[1:]:
+    runs[seed] = shap_values_for(log_pipeline, explain_X, background=X_train[used], seed=seed)
+by_seed = pd.DataFrame(
+    {seed: shap_importance(r).set_index("feature")["mean_abs_shap"] for seed, r in runs.items()}
+)
+seed_ranks = by_seed.rank(ascending=False).astype(int)
+shap_rank = (
+    pd.DataFrame(
+        {
+            "mean_abs_shap": by_seed.mean(axis=1),
+            "shap_low": by_seed.min(axis=1),
+            "shap_high": by_seed.max(axis=1),
+        }
+    )
+    .assign(
+        shap_ranks=seed_ranks.min(axis=1).astype(str) + "-" + seed_ranks.max(axis=1).astype(str)
+    )
+    .sort_values("mean_abs_shap", ascending=False)
+    .rename_axis("feature")
+    .reset_index()
+)
+shap_rank["shap_share"] = shap_rank["mean_abs_shap"] / shap_rank["mean_abs_shap"].sum()
+bases = pd.Series({seed: r.base_value for seed, r in runs.items()})
+print(f"base value over {len(runs)} seeds: {bases.min():.3f} to {bases.max():.3f}")
+
+perm = permutation_importance(log_pipeline, X_test[used], y_test, scoring="roc_auc",
+                              n_repeats=settings.pick(2, 5), random_state=42)  # fmt: skip
+perm_rank = pd.DataFrame(
+    {"feature": used, "auc_drop": perm.importances_mean, "auc_drop_std": perm.importances_std}
+).sort_values("auc_drop", ascending=False, ignore_index=True)
+perm_rank["perm_share"] = perm_rank["auc_drop"] / perm_rank["auc_drop"].sum()
+ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
+    perm_rank.assign(perm_rank=perm_rank.index + 1), on="feature"
+)
+shared = [
+    top_inputs_agree(
+        by_seed[seed].sort_values(ascending=False).rename_axis("feature").reset_index(), perm_rank
+    )
+    for seed in runs
+]
+print(f"share of top 3 inputs that SHAP and permutation have in common, per seed: "
+      f"{min(shared):.2f} to {max(shared):.2f}")  # fmt: skip
+
+# education (text) and education_num (years) carry the same information
+codes_per_level = X_train.groupby("education", observed=True)["education_num"].nunique().max()
+education_credit = shap_rank.set_index("feature").loc[
+    ["education", "education_num"], "mean_abs_shap"
+]
+print(f"education_num values per education level: at most {codes_per_level}")
+print(f"education credit: education_num {education_credit['education_num']:.4f} + education "
+      f"{education_credit['education']:.4f} = {education_credit.sum():.4f}")  # fmt: skip
+
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+push_plot(shap_rank, "mean_abs_shap", "feature", "SHAP: mean size of contribution (5 seeds)",
+          axes[0])  # fmt: skip
+push_plot(perm_rank, "auc_drop", "feature", "Permutation: ROC AUC drop (test)", axes[1])
+plt.tight_layout()
+plt.show()
+with pd.option_context("display.float_format", "{:.4f}".format, "display.width", 200):
+    display(ranks.set_index("feature"))
+
+# %% [markdown]
+# ### Three people, SHAP and LIME side by side
+#
+# The highest score, the lowest, and the person nearest the best-F1 threshold. Red bars
+# push towards ">50K", blue bars push away. LIME runs with five seeds. Its stability is
+# the share of top-3 inputs that each pair of runs shares. Below about 0.7, do not trust it.
+# Sign agreement is the share of SHAP's top five inputs where LIME pushes the same way.
+# The per-person SHAP values come from the seed-0 run.
+
+# %%
+scores = log_pipeline.predict_proba(explain_X)[:, 1]
+picks = {
+    "highest score": int(scores.argmax()),
+    "lowest score": int(scores.argmin()),
+    "nearest best F1": int(np.abs(scores - chosen_thresholds["best F1"]).argmin()),
+}
+lime_samples = settings.pick(300, 1000)
+
+
+def lime_for(row, seed):
+    return lime_tabular_row(log_pipeline, X_train[used], row, num_features=len(used),
+                            num_samples=lime_samples, seed=seed)  # fmt: skip
+
+
+fig, axes = plt.subplots(len(picks), 2, figsize=(14, 4.2 * len(picks)))
+summary = []
+for (name, i), ax_row in zip(picks.items(), axes, strict=True):
+    row = explain_X.iloc[i]
+    shap_table = shap_row(shap_result, i)
+    lime_table = lime_for(row, seed=0)
+    stability = lime_stability(lambda seed, row=row: lime_for(row, seed), seeds=range(5))
+    side_by_side = shap_table.merge(lime_table, on="feature", how="left").rename(
+        columns={"contribution": "shap", "weight": "lime"}
+    )
+    print(f"{name}: probability of >50K {scores[i]:.3f}")
+    display(side_by_side.head(6))
+    summary.append({"person": name, "probability": scores[i],
+                    "shap_lime_top3_shared": top_inputs_agree(shap_table, lime_table),
+                    "sign_agree_top5": (np.sign(side_by_side["shap"].head(5))
+                                        == np.sign(side_by_side["lime"].head(5))).mean(),
+                    "lime_stability": stability["agreement"].mean()})  # fmt: skip
+    push_plot(shap_table.head(8), "contribution", "feature", f"SHAP, {name}", ax_row[0])
+    push_plot(lime_table.head(8), "weight", "rule", f"LIME, {name}", ax_row[1])
+plt.tight_layout()
+plt.show()
+
+# SHAP compares each person with its background people. How many of them have no gains?
+background_0 = X_train[used].sample(100, random_state=0)  # the seed-0 background
+print(
+    f"seed-0 background with zero capital gains: {(background_0['capital_gain'] == 0).mean():.2f}"
+)
+# SHAP masks each input on its own, so it can pair "Husband" with "Female".
+print("training people by relationship and sex:")
+display(pd.crosstab(X_train["relationship"], X_train["sex"]).loc[["Husband", "Wife"]])
+pd.DataFrame(summary).set_index("person").round(3)
+
+# %% [markdown]
+# ## Findings
+#
+# These numbers come from the full-data run (the executed notebook in this folder).
+#
+# * **Gradient boosting leads, then the random forest.** In 3-fold cross-validation,
+#   gradient boosting reaches ROC AUC 0.926 (accuracy 0.871). The random forest gets
+#   0.909, logistic regression 0.898 and the SGD classifier 0.893. An AUC near 0.9 means
+#   a random high earner scores above a random other person about 9 times in 10. Scores
+#   vary between folds by 0.002 to 0.004 (standard deviation). So the first two gaps are
+#   larger than the fold-to-fold spread. Only logistic regression and SGD are close,
+#   within about two standard deviations. Always predicting "50K or less" scores 0.760
+#   accuracy.
+# * **The from-scratch metrics agree with scikit-learn.** All seven scores match. The
+#   ROC points are identical at scikit-learn's thresholds. A 101-threshold grid gives an
+#   AUC of 0.8975, against the exact 0.8976.
+# * **The default threshold misses four high earners in ten.** At 0.5, the logistic
+#   model reaches a test recall of 0.599: it finds about six high earners in ten. Its
+#   precision is 0.730, so most people it flags really are high earners. The out-of-fold
+#   F1 curve is flat near its peak. Every threshold from 0.25 to 0.40 is within 0.005 of
+#   the best F1. So pick inside that range by what each kind of error costs you. The
+#   peak itself, 0.35, lifts test recall to 0.750 and F1 from 0.658 to 0.687. The price
+#   is lower precision (0.634) and accuracy (0.854 to 0.840). 0.5 is roughly where
+#   accuracy peaks. That is why it looks right when accuracy is your only yardstick.
+# * **Thresholds chosen out-of-fold hold up on the test set.** The "recall of at least
+#   0.80" rule picks 0.25 for logistic regression and 0.30 for gradient boosting. On
+#   the test set they deliver recall of 0.850 and 0.833. So a campaign using them
+#   would reach more than 8 in 10 high earners, as planned.
+# * **Gradient boosting ranks people better.** Its test AUC is 0.931 and its average
+#   precision (the precision-recall curve in one number) 0.832, against 0.904 and 0.755.
+#   So on average across recall levels it flags fewer people by mistake. The two curves
+#   can still cross at some recall levels. At its own best-F1 threshold (0.35), its test
+#   F1 is 0.727.
+# * **Marital status clearly leads the logistic model's explanations.** On 200 test
+#   people, SHAP's additivity check passes (largest gap 2.3e-15). Averaged over five SHAP
+#   seeds, marital status holds 0.3245 of all SHAP credit. Its lowest seed (0.1291) beats
+#   the next input's highest (0.0611). Years of education is second in every seed.
+# * **Below that, the SHAP ranking moves with the seed.** Each seed draws a different
+#   100-person background. The base value moves from 0.206 to 0.262. Capital gains ranks
+#   anywhere from 3rd to 8th (0.0233 to 0.0480). Occupation, capital gains and
+#   relationship are close. SHAP and permutation share 0.67 to 1.00 of their top three.
+# * **Below the top four, rank differences are noise.** In permutation importance,
+#   relationship and hours per week tie at 0.0113 (std 0.0009). The real gap is size.
+#   Relationship, sex and age get over twice the share of SHAP credit as of AUC drop.
+#   Sex, for example, gets 0.0677 against 0.0260. Capital loss has a negative AUC drop
+#   (-0.0021) but SHAP credit 0.0045. The model only sees capital_net, so shuffling
+#   capital loss alone barely matters.
+# * **SHAP and LIME agree on direction, not on size.** For each of the three people,
+#   they share two of their top three inputs (0.667). On SHAP's top five inputs, LIME
+#   pushes the same way every time (sign agreement 1.0). LIME is stable across five
+#   seeds (0.800 to 0.867, above the 0.7 bar). The clearest gap is capital gains.
+#   For the person near the best-F1 threshold, SHAP credits his zero gains with -0.036,
+#   LIME with -0.517. SHAP compares him with background people, and 0.90 of them also
+#   have no gains. That probably keeps his SHAP value small. LIME weighs what having
+#   gains would change.
+# * **This explains the model, not the world.** A large contribution is not a cause of
+#   high income. Inputs that move together share credit in ways that can mislead.
+#   Marital status, relationship and sex move together: 15,868 husbands are men and 1 is
+#   a woman. SHAP swaps each input on its own, so it builds pairs like a female husband.
+#   Their contributions depend on that choice. Education and years of education carry
+#   the same information: each education level has one value of education_num. SHAP
+#   splits their credit 0.0564 and 0.0087, so together education gets 0.0651.
+# * **Scope.** The census sampling weight (`fnlwgt`) is not used as a feature. Every
+#   rate is an unweighted share of this 1994 sample, with 50K in 1994 dollars.
+#
+# ## Reuse
+#
+# * Template: `templates/04-classification/binary_classification.py`
+# * Functions: `dskit.explain` (`shap_values_for`, `shap_importance`, `shap_row`,
+#   `lime_tabular_row`, `lime_stability`, `additivity_gap`, `top_inputs_agree`),
+#   `dskit.tabular.metrics` (`apply_threshold`, `confusion_counts`, `accuracy`,
+#   `precision_and_recall`, `f_score`, `roc_points`, `auc_from_points`,
+#   `classification_summary`),
+#   `dskit.tabular.thresholds` (`threshold_table`, `best_threshold`,
+#   `threshold_for_recall`, `roc_plot`, `precision_recall_plot`, `sweep_plot`),
+#   `dskit.tabular.model_selection.compare_models`.

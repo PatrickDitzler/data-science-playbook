@@ -1,0 +1,29 @@
+# The app's one theme. Light and dark share the layout and chart colours; only the
+# background, surface, text and border colours change. Readers can switch in the app menu.
+
+[theme]
+baseRadius = "0.6rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+showSidebarBorder = true
+baseFontSize = 16
+headingFontSizes = ["2.4rem", "1.6rem", "1.25rem", "1.1rem", "1rem", "0.9rem"]
+headingFontWeights = [700, 650, 600, 600, 600, 600]
+# The chart palette. app/charts.py reads it too, so every chart shares these colours.
+chartCategoricalColors = [
+    "#3b82f6", "#e0682b", "#0f9d74", "#9b5de5", "#c08a00", "#d94a57", "#0891b2", "#78716c",
+]
+
+[theme.light]
+primaryColor = "#0d7f73"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f5f7"
+textColor = "#1f2328"
+borderColor = "#d8dde3"
+
+[theme.dark]
+primaryColor = "#2cc4ad"
+backgroundColor = "#15181c"
+secondaryBackgroundColor = "#1f242a"
+textColor = "#e7e9ec"
+borderColor = "#363d45"

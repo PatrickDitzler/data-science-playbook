@@ -1,0 +1,77 @@
+"""Rules for the small samples kept in git under ``data/sample/``.
+
+Only datasets whose licence allows sharing have ``commit_sample = true``.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from dskit import settings
+from dskit.data import registry
+
+SAMPLE_ROWS = {"brfss_2021": 20_000, "imdb_reviews": 500, "adult_income": 2_000}
+LEGO_SETS = 500
+
+
+def _lego_subset(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Cut the LEGO tables down to ``LEGO_SETS`` sets, keeping every link between tables intact."""
+    sets = tables["sets"]
+    with_figs = tables["inventories"].merge(
+        tables["inventory_minifigs"], left_on="id", right_on="inventory_id"
+    )
+    fig_sets = (
+        with_figs["set_num"].drop_duplicates().sample(n=LEGO_SETS // 2, random_state=settings.SEED)
+    )
+    others = sets.loc[~sets["set_num"].isin(fig_sets), "set_num"].sample(
+        n=LEGO_SETS - len(fig_sets), random_state=settings.SEED
+    )
+    keep_sets = sets[sets["set_num"].isin(pd.concat([fig_sets, others]))]
+    inventories = tables["inventories"][tables["inventories"]["set_num"].isin(keep_sets["set_num"])]
+    inv_ids = inventories["id"]
+    inv_parts = tables["inventory_parts"][tables["inventory_parts"]["inventory_id"].isin(inv_ids)]
+    inv_figs = tables["inventory_minifigs"][
+        tables["inventory_minifigs"]["inventory_id"].isin(inv_ids)
+    ]
+    inv_sets = tables["inventory_sets"][tables["inventory_sets"]["inventory_id"].isin(inv_ids)]
+    parts = tables["parts"][tables["parts"]["part_num"].isin(inv_parts["part_num"])]
+    elements = tables["elements"][tables["elements"]["part_num"].isin(parts["part_num"])]
+    relationships = tables["part_relationships"][
+        tables["part_relationships"]["child_part_num"].isin(parts["part_num"])
+        & tables["part_relationships"]["parent_part_num"].isin(parts["part_num"])
+    ]
+    return {
+        "themes": tables["themes"],
+        "colors": tables["colors"],
+        "part_categories": tables["part_categories"],
+        "parts": parts,
+        "part_relationships": relationships,
+        "elements": elements,
+        "sets": keep_sets,
+        "minifigs": tables["minifigs"][tables["minifigs"]["fig_num"].isin(inv_figs["fig_num"])],
+        "inventories": inventories,
+        "inventory_parts": inv_parts,
+        "inventory_sets": inv_sets,
+        "inventory_minifigs": inv_figs,
+    }
+
+
+def make_sample(name: str, data):
+    """Return the small sample of ``data`` that gets saved to git for dataset ``name``."""
+    ds = registry.get(name)
+    if not ds.commit_sample:
+        raise ValueError(f"{name} cannot be shared in git (commit_sample = false)")
+    if name == "lego":
+        return _lego_subset(data)
+    if name == "imdb_reviews":
+        test = data[data["split"] == "test"]
+        return pd.concat(
+            [
+                g.sample(n=SAMPLE_ROWS[name] // 2, random_state=settings.SEED)
+                for _, g in test.groupby("label")
+            ]
+        ).reset_index(drop=True)
+    rows = SAMPLE_ROWS.get(name)
+    if rows and len(data) > rows:
+        return data.sample(n=rows, random_state=settings.SEED).sort_index().reset_index(drop=True)
+    return data

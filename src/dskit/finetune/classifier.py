@@ -1,0 +1,208 @@
+"""Fine-tune a ready-made text model, such as DistilBERT, to sort texts into labels.
+
+``train_classifier(config, train_df, eval_df)`` turns both tables into tokens and trains
+with the ``transformers`` ``Trainer``. It scores the model after every epoch and keeps
+the version with the best F1. It saves that model and its tokenizer to ``OUTPUT_DIR``
+and returns a :class:`ClassifierRun`. The model never leaves your machine.
+"""
+
+from __future__ import annotations
+
+import shutil
+import time
+from dataclasses import dataclass
+from math import ceil
+
+import numpy as np
+import pandas as pd
+
+from dskit import settings
+from dskit.finetune.data import tokenize_frame
+from dskit.finetune.device import resolve_output_dir, show_path
+from dskit.finetune.evaluate import classification_metrics
+
+#: Settings used when the config leaves them out
+DEFAULTS = {
+    "TEXT_COLUMN": "text",
+    "LABEL_COLUMN": "label",
+    "LABEL_NAMES": ("negative", "positive"),
+    "MAX_LENGTH": 256,
+    "EPOCHS": 2,
+    "BATCH_SIZE": 16,
+    "LEARNING_RATE": 5e-5,
+    "WEIGHT_DECAY": 0.01,
+    "MAX_STEPS": None,
+    "OUTPUT_DIR": "text-classifier",
+    "SAVE": True,
+}
+
+
+@dataclass
+class ClassifierRun:
+    model: object
+    tokenizer: object
+    trainer: object
+    history: pd.DataFrame
+    train_seconds: float
+    output_dir: str
+
+
+def _config(config: dict) -> dict:
+    return {**DEFAULTS, **{k: v for k, v in config.items() if v is not None}}
+
+
+def load_classifier(base_model: str, label_names=DEFAULTS["LABEL_NAMES"], *, seed=settings.SEED):
+    """Load a ready-made model with a new, untrained label layer, and its tokenizer."""
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer, set_seed
+
+    set_seed(seed)
+    tokenizer = AutoTokenizer.from_pretrained(base_model)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        base_model,
+        num_labels=len(label_names),
+        id2label=dict(enumerate(label_names)),
+        label2id={n: i for i, n in enumerate(label_names)},
+        dtype=torch.float32,
+    )
+    return model, tokenizer
+
+
+def _compute_metrics(eval_pred) -> dict:
+    logits, labels = eval_pred
+    return classification_metrics(labels, np.argmax(logits, axis=-1), n_labels=logits.shape[-1])
+
+
+def history_frame(log_history: list[dict]) -> pd.DataFrame:
+    """Training loss and validation scores per epoch, from ``trainer.state.log_history``."""
+    rows: dict[float, dict] = {}
+    for entry in log_history:
+        epoch = round(float(entry.get("epoch", 0)), 2)
+        row = rows.setdefault(epoch, {"epoch": epoch})
+        if "loss" in entry:
+            row["train_loss"] = entry["loss"]
+        for key in ("eval_loss", "eval_accuracy", "eval_f1"):
+            if key in entry:
+                row[key.replace("eval_", "val_")] = entry[key]
+    frame = pd.DataFrame(list(rows.values()))
+    keep = [c for c in frame.columns if c != "epoch"]
+    return frame.dropna(how="all", subset=keep).set_index("epoch") if keep else frame
+
+
+def train_classifier(
+    config: dict, train_df: pd.DataFrame, eval_df: pd.DataFrame, *, model=None, tokenizer=None
+) -> ClassifierRun:
+    """Fine-tune ``config["BASE_MODEL"]``, or the ``model`` and ``tokenizer`` you pass.
+
+    Config keys (defaults in :data:`DEFAULTS`): ``BASE_MODEL``, ``TEXT_COLUMN``,
+    ``LABEL_COLUMN``, ``LABEL_NAMES``, ``MAX_LENGTH``, ``EPOCHS``, ``BATCH_SIZE``,
+    ``LEARNING_RATE``, ``WEIGHT_DECAY``, ``MAX_STEPS`` (most training steps to run),
+    ``OUTPUT_DIR`` (relative paths go under the output folder, ``DSKIT_OUTPUT_DIR``) and
+    ``SAVE``.
+    """
+    from transformers import (
+        DataCollatorWithPadding,
+        PrinterCallback,
+        Trainer,
+        TrainingArguments,
+    )
+
+    cfg = _config(config)
+    if model is None or tokenizer is None:
+        model, tokenizer = load_classifier(cfg["BASE_MODEL"], cfg["LABEL_NAMES"])
+    text, label, max_length = cfg["TEXT_COLUMN"], cfg["LABEL_COLUMN"], cfg["MAX_LENGTH"]
+    train_ds = tokenize_frame(train_df, tokenizer, text, label, max_length=max_length)
+    eval_ds = tokenize_frame(eval_df, tokenizer, text, label, max_length=max_length)
+
+    out = resolve_output_dir(cfg["OUTPUT_DIR"])
+    checkpoints = out / "checkpoints"
+    steps = ceil(len(train_df) / cfg["BATCH_SIZE"]) * cfg["EPOCHS"]
+    max_steps = cfg["MAX_STEPS"] if cfg["MAX_STEPS"] and cfg["MAX_STEPS"] < steps else -1
+    on_cpu = next(model.parameters()).device.type == "cpu"
+    args = TrainingArguments(
+        output_dir=str(checkpoints),
+        num_train_epochs=cfg["EPOCHS"],
+        max_steps=max_steps,
+        per_device_train_batch_size=cfg["BATCH_SIZE"],
+        per_device_eval_batch_size=cfg["BATCH_SIZE"] * 2,
+        learning_rate=cfg["LEARNING_RATE"],
+        weight_decay=cfg["WEIGHT_DECAY"],
+        eval_strategy="epoch",
+        save_strategy="epoch",
+        logging_strategy="epoch",
+        load_best_model_at_end=True,
+        metric_for_best_model="f1",
+        save_total_limit=2,
+        save_only_model=True,
+        report_to="none",
+        disable_tqdm=True,
+        dataloader_pin_memory=not on_cpu,
+        seed=settings.SEED,
+    )
+    trainer = Trainer(
+        model=model,
+        args=args,
+        train_dataset=train_ds,
+        eval_dataset=eval_ds,
+        processing_class=tokenizer,
+        data_collator=DataCollatorWithPadding(tokenizer),
+        compute_metrics=_compute_metrics,
+    )
+    trainer.remove_callback(PrinterCallback)
+    start = time.perf_counter()
+    trainer.train()
+    seconds = time.perf_counter() - start
+    if cfg["SAVE"]:
+        trainer.save_model(str(out))
+    shutil.rmtree(checkpoints, ignore_errors=True)
+    return ClassifierRun(
+        trainer.model, tokenizer, trainer, history_frame(trainer.state.log_history), seconds,
+        show_path(out),
+    )  # fmt: skip
+
+
+def predict_classifier(
+    model, tokenizer, texts, *, max_length: int = 256, batch_size: int = 32
+) -> dict:
+    """Predict labels and P(label 1) for ``texts``, and time it in seconds."""
+    import torch
+
+    device = next(model.parameters()).device
+    model.eval()
+    texts = [str(t) for t in texts]
+    labels, probs = [], []
+    start = time.perf_counter()
+    with torch.inference_mode():
+        for i in range(0, len(texts), batch_size):
+            enc = tokenizer(
+                texts[i : i + batch_size],
+                truncation=True,
+                max_length=max_length,
+                padding=True,
+                return_tensors="pt",
+            ).to(device)
+            p = torch.softmax(model(**enc).logits.float(), dim=-1).cpu().numpy()
+            labels.append(p.argmax(axis=1))
+            probs.append(p[:, 1] if p.shape[1] > 1 else p[:, 0])
+    seconds = time.perf_counter() - start
+    return {
+        "label": np.concatenate(labels) if labels else np.array([], dtype=int),
+        "score": np.concatenate(probs) if probs else np.array([]),
+        "seconds": seconds,
+    }
+
+
+def load_trained_classifier(output_dir: str):
+    """Load a model and tokenizer saved by :func:`train_classifier`.
+
+    ``output_dir`` is a folder; relative paths go under the output folder. If the folder
+    does not exist, it is read as the Hugging Face name of an already fine-tuned model.
+    """
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    path = resolve_output_dir(output_dir)
+    source = str(path) if path.is_dir() else str(output_dir)
+    return (
+        AutoModelForSequenceClassification.from_pretrained(source),
+        AutoTokenizer.from_pretrained(source),
+    )

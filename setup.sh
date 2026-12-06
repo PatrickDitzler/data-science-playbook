@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Set up the Data Science Playbook on macOS or Linux.
+#
+#   bash setup.sh          standard setup, under 1 GB
+#   bash setup.sh --full   adds TensorFlow and PyTorch, about 2 GB more
+#   bash setup.sh --gpu    the full setup, plus GPU builds where your system has them
+#
+# It checks for uv, installs the project with uv, then checks the result.
+# It always asks you before it installs a tool.
+cd "$(dirname "$0")" || exit 1
+
+full=0; gpu=0
+for arg in "$@"; do
+    case "$arg" in
+        --full) full=1 ;;
+        --gpu) full=1; gpu=1 ;;
+        *) echo "Unknown option $arg. Use --full, --gpu or nothing."; exit 1 ;;
+    esac
+done
+
+check_tool() {  # name, what it is for, official install command
+    if command -v "$1" >/dev/null 2>&1; then echo "OK       $1"; return; fi
+    echo "MISSING  $1. $2"
+    echo "         The official install command is: $3"
+    read -r -p "Install it now? (y/n) " answer
+    if [ "$answer" != "y" ]; then echo "Install $1, then run this script again."; exit 1; fi
+    sh -c "$3"
+    installed=1
+    # The uv installer updates PATH only for new terminals. Add its folder here so this one finds uv.
+    export PATH="$HOME/.local/bin:$PATH"
+    if ! command -v "$1" >/dev/null 2>&1; then
+        echo "$1 is installed. Open a new terminal and run this script again."; exit 1
+    fi
+}
+
+installed=0
+echo "Checking tools..."
+check_tool uv "uv installs Python and every library this project uses." \
+    "curl -LsSf https://astral.sh/uv/install.sh | sh"
+
+extras=(--extra app --extra boosting --extra nlp)
+if [ "$full" = 1 ] && [ "$(uname)" = "Darwin" ] && [ "$(uname -m)" = "x86_64" ]; then
+    # TensorFlow and PyTorch publish no builds for Intel Macs (see dskit/extras.py, no_build).
+    echo; echo "TensorFlow and PyTorch publish no builds for Intel Macs."
+    echo "So this installs the standard setup. Every notebook without them still runs."
+    full=0; gpu=0
+fi
+if [ "$full" = 1 ]; then
+    echo; echo "Full setup: this also downloads TensorFlow and PyTorch (about 2 GB more on disk)."
+    extras+=(--extra deep --extra transformers --extra finetune)
+fi
+echo; echo "Installing Python and the libraries. The first run takes 5 to 10 minutes..."
+if ! uv sync --inexact --locked "${extras[@]}"; then
+    echo; echo "The install failed. Read the message above, fix it and run this script again."; exit 1
+fi
+
+if [ "$gpu" = 1 ]; then
+    echo
+    if [ "$(uname)" = "Darwin" ]; then
+        echo "GPU on a Mac: PyTorch already uses the Mac's GPU (MPS)."
+        echo "TensorFlow and XGBoost have no official Mac GPU builds, so they use the CPU."
+    elif ! command -v nvidia-smi >/dev/null 2>&1; then
+        echo "No NVIDIA GPU found, so everything runs on the CPU. That always works."
+        echo "Another GPU (AMD, Intel)? Open https://pytorch.org/get-started/locally/, pick Pip,"
+        echo "Linux and your GPU, and run its command as: uv pip install --python .venv ..."
+        echo "Running this setup script again puts the standard build back."
+    else
+        # On Linux the locked PyTorch and XGBoost already include NVIDIA GPU support.
+        # TensorFlow adds its GPU libraries with the [and-cuda] extra (tensorflow.org/install/pip).
+        venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
+        tf=$(uv run --no-sync python -c "from importlib.metadata import version as v; print(v('tensorflow'))")
+        echo "Adding the GPU libraries for TensorFlow $tf..."
+        if uv pip install --python "$venv" "tensorflow[and-cuda]==$tf"; then
+            echo "GPU builds installed. uv.lock does not list these extra GPU libraries."
+            echo "To go back to the CPU setup, delete the .venv folder and run this script again."
+        else
+            echo "The GPU install failed. The CPU setup still works. Read the message above."
+        fi
+    fi
+fi
+
+echo
+uv run poe doctor
+status=$?
+
+where="type these here, in this folder"
+if [ "$installed" = 1 ]; then where="open a new terminal in this folder first, so it finds uv"; fi
+cat <<EOF
+
+Setup finished.
+
+Next steps ($where):
+  1. uv run poe app       open the app in your browser (stop it with Ctrl+C)
+  2. uv run dskit new 04-classification/binary_classification my-project
+                          start your own project from a template
+  3. uv run poe doctor    check the setup again at any time
+EOF
+exit $status

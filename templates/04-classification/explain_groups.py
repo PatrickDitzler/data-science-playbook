@@ -1,0 +1,240 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Explain groups template
+#
+# What sets each group apart, and which group does a new row belong to? You might want
+# to describe customer segments in plain words, or send each incoming message to the
+# right team. This template trains a model to tell the groups apart, then reads off what
+# it relies on. A model trained to mimic groups like this is called a surrogate model.
+#
+# The model is XGBoost, a method that builds many small decision trees, each one fixing
+# the mistakes of the ones before.
+# The group can be a column you already have, such as a team or product. Or k-means, a
+# method that splits rows into a set number of groups of similar rows, can find groups
+# for you. XGBoost needs a group column to learn from. It cannot find groups by itself.
+#
+# Edit only the `CONFIG` cell: your file, the feature columns and the group column (or
+# how many groups to find). Then run top to bottom. The demo finds three groups of
+# penguins and explains them.
+#
+# Steps:
+#
+# 1. Get the groups: from `GROUP_COLUMN`, or from k-means on `FEATURES`.
+# 2. Hold back 20% of rows as new rows.
+# 3. Train XGBoost and compare it with a baseline that always guesses the biggest group.
+# 4. Show recall per group (the share of each group's rows it sorts correctly). With
+#    `TEXT_COLUMN`, also show the words that help most for each group.
+# 5. Optional: SHAP per group on the new rows (`EXPLAIN` in `CONFIG`). SHAP splits each
+#    prediction into a push from each feature. It works with number features only.
+#
+# Worked example: `examples/04-classification/explain-groups-and-route-feedback/`.
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file.
+    "DATA": "penguins",
+    # Number columns that describe each row. Set to None when you use TEXT_COLUMN instead.
+    "FEATURES": ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"],
+    # A text column to learn from instead of FEATURES, such as a message body. Each word
+    # becomes a feature. Leave None for number features.
+    "TEXT_COLUMN": None,
+    # The column that holds the group, such as a team name. None lets k-means find
+    # N_GROUPS groups in FEATURES.
+    "GROUP_COLUMN": None,
+    # How many groups k-means should find. Used only when GROUP_COLUMN is None.
+    "N_GROUPS": 3,
+    # True adds the optional SHAP-per-group section at the end. It needs FEATURES, not
+    # TEXT_COLUMN. Set to False for a quicker run.
+    "EXPLAIN": True,
+    # "auto" trains XGBoost on an NVIDIA GPU if there is one, else the CPU.
+    # The DSKIT_DEVICE environment variable overrides it.
+    "DEVICE": "auto",
+}
+
+# %%
+import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import accuracy_score, recall_score
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from xgboost import XGBClassifier
+
+from dskit import device, settings
+from dskit.data import load_table
+from dskit.nlp import themes
+
+DEVICE = device.pick(CONFIG["DEVICE"], "xgboost")
+
+needed = [CONFIG["TEXT_COLUMN"]] if CONFIG["TEXT_COLUMN"] else CONFIG["FEATURES"]
+df = load_table(CONFIG["DATA"]).dropna(subset=needed).reset_index(drop=True)
+train, new = train_test_split(df, test_size=0.2, random_state=settings.SEED)
+
+if CONFIG["TEXT_COLUMN"]:
+    x_train, vectorizer = themes.tfidf_features(train[CONFIG["TEXT_COLUMN"]].astype(str))
+    x_new = vectorizer.transform(new[CONFIG["TEXT_COLUMN"]].astype(str))
+    names = vectorizer.get_feature_names_out()
+else:
+    x_train, x_new, names = train[CONFIG["FEATURES"]], new[CONFIG["FEATURES"]], CONFIG["FEATURES"]
+
+if CONFIG["GROUP_COLUMN"]:
+    encoder = LabelEncoder().fit(df[CONFIG["GROUP_COLUMN"]].astype(str))
+    y_train = encoder.transform(train[CONFIG["GROUP_COLUMN"]].astype(str))
+    y_new = encoder.transform(new[CONFIG["GROUP_COLUMN"]].astype(str))
+    groups = list(encoder.classes_)
+else:
+    # Groups are learned on the training rows only, so the new rows stay unseen.
+    scaler = StandardScaler().fit(x_train)
+    kmeans = KMeans(n_clusters=CONFIG["N_GROUPS"], n_init=20, random_state=settings.SEED)
+    y_train = kmeans.fit_predict(scaler.transform(x_train))
+    y_new = kmeans.predict(scaler.transform(x_new))
+    groups = [f"group {k + 1}" for k in range(CONFIG["N_GROUPS"])]
+print(f"{len(train):,} rows to learn from, {len(new):,} new rows, {len(groups)} groups")
+
+# %% [markdown]
+# ## How well can the groups be learned?
+#
+# Accuracy is the share of new rows put in the right group. With a `GROUP_COLUMN`, high
+# accuracy on the new rows means the groups have clear edges.
+# Accuracy close to the baseline means the column is hard to predict from these features.
+#
+# With k-means groups, a high score proves nothing about real groups. K-means draws sharp
+# borders even through pure noise, so XGBoost can always learn them. To test whether the
+# k-means groups are real, run the clustering checks in `docs/pitfalls.md` ("Clustering
+# always returns groups").
+
+# %%
+booster = XGBClassifier(
+    n_estimators=settings.pick(60, 300), max_depth=4, learning_rate=0.1, n_jobs=2,
+    random_state=settings.SEED, device=DEVICE,
+)  # fmt: skip
+booster.fit(x_train, y_train)
+booster.set_params(device="cpu")  # predicting is quick on the CPU, and a GPU would warn
+predicted = booster.predict(x_new)
+baseline = DummyClassifier(strategy="most_frequent").fit(x_train, y_train)
+print(f"accuracy on new rows: XGBoost {accuracy_score(y_new, predicted):.1%}, "
+      f"baseline {accuracy_score(y_new, baseline.predict(x_new)):.1%}")  # fmt: skip
+pd.Series(recall_score(y_new, predicted, average=None, labels=range(len(groups))),
+          index=groups, name="recall").round(2)  # fmt: skip
+
+# %% [markdown]
+# ## What defines each group?
+#
+# This table runs only with `TEXT_COLUMN`. With number features, the SHAP section below
+# answers the question. For each group a small model learns "this group or not". The
+# table shows the (up to) five words that help most. The number is each word's share of
+# the model's total gain, how much its splits improved the model's guesses.
+
+# %%
+gain_table = None
+if CONFIG["TEXT_COLUMN"]:
+    top_n = min(5, len(names))
+    rows = {}
+    for k, group in enumerate(groups):
+        model = XGBClassifier(n_estimators=settings.pick(30, 100), max_depth=3, n_jobs=2,
+                              random_state=settings.SEED, device=DEVICE)  # fmt: skip
+        model.fit(x_train, (y_train == k).astype(int))
+        top = pd.Series(model.feature_importances_, index=names).nlargest(top_n)
+        rows[group] = [f"{name} ({value:.2f})" for name, value in top.items()]
+    gain_table = pd.DataFrame(rows, index=[f"#{i + 1}" for i in range(top_n)]).T
+gain_table
+
+# %% [markdown]
+# ## Explain each group with SHAP (optional)
+#
+# Set `EXPLAIN` to `False` in `CONFIG` to skip this section. SHAP splits each
+# prediction into a push from each feature. The pushes are in the model's own score
+# for a group, not in probability. A push of +1 multiplies the group's odds by about
+# 2.7. For one row, a base value plus the pushes adds up to that score. The check below
+# confirms it for every group.
+#
+# For each group, the chart averages each feature's push towards that group, over the
+# new rows that belong to it. Red bars push towards the group, blue bars push away. A
+# long red bar marks the group out. All of it uses the new rows only, never the rows the
+# model learned from. With k-means groups, the bars describe how k-means cut the data,
+# not groups that exist in the world.
+#
+# The `new_rows` column counts the rows behind each group's bars. Bars from under about
+# 30 rows are rough: small changes in the data can reorder them.
+
+# %%
+explain_now = CONFIG["EXPLAIN"] and not CONFIG["TEXT_COLUMN"]
+if CONFIG["EXPLAIN"] and CONFIG["TEXT_COLUMN"]:
+    print("SHAP per group needs number FEATURES. It is skipped for TEXT_COLUMN.")
+if explain_now:
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from IPython.display import display
+
+    from dskit import explain
+    from dskit._progress import plain_progress_bars
+
+    plain_progress_bars()  # SHAP imports tqdm.auto, which warns in Jupyter without widgets
+    # A few hundred new rows are enough and keep the run quick.
+    explain_rows = x_new.reset_index(drop=True).head(settings.pick(100, 500))
+    row_groups = np.asarray(y_new)[: len(explain_rows)]
+    results = [explain.shap_values_for(booster, explain_rows, background=x_train, class_index=k)
+               for k in range(len(groups))]  # fmt: skip
+    unit = results[0].output
+    gap = max(explain.additivity_gap(r) for r in results)
+    print(f"additivity check, largest gap over all groups: {gap:.1e} ({unit})")
+    pushes = pd.DataFrame(
+        {
+            group: explain.shap_by_group(results[k], row_groups).get(k, np.nan)
+            for k, group in enumerate(groups)
+        }
+    ).T
+    fig, axes = plt.subplots(1, len(groups), figsize=(4 * len(groups), 3), sharex=True)
+    for ax, (group, push) in zip(np.atleast_1d(axes), pushes.iterrows(), strict=True):
+        ax.barh(push.index, push.to_numpy(), color=np.where(push > 0, "tab:red", "tab:blue"))
+        ax.axvline(0, color="black", linewidth=0.8)
+        ax.set_title(group, fontweight="bold")
+        ax.invert_yaxis()
+    fig.suptitle(f"Mean push towards own group ({unit}, new rows)", fontweight="bold")
+    plt.tight_layout()
+    plt.show()
+    counts = pd.Series(row_groups).value_counts()
+    pushes["new_rows"] = [int(counts.get(k, 0)) for k in range(len(groups))]
+    display(pushes.round(2))
+
+# %% [markdown]
+# ### SHAP next to permutation importance
+#
+# Permutation importance shuffles one feature in the new rows and measures the drop in
+# accuracy. Where it ranks features differently from SHAP, trust neither alone. Each
+# shuffle is random, so the spread column shows how much the drop moves between repeats.
+# A drop under twice its spread is marked `within_noise`: do not rank that feature. With
+# only a few dozen new rows, treat close ranks as ties. This explains the model, not the
+# world. A push is not a cause, and features that move together share credit in ways
+# that can mislead.
+
+# %%
+if explain_now:
+    from sklearn.inspection import permutation_importance
+
+    shuffled = permutation_importance(booster, explain_rows, row_groups, scoring="accuracy",
+                                      n_repeats=settings.pick(2, 10),
+                                      random_state=settings.SEED)  # fmt: skip
+    ranking = pd.DataFrame(
+        {"SHAP: mean |push|": np.mean([np.abs(r.values).mean(axis=0) for r in results], axis=0),
+         "permutation: accuracy drop": shuffled.importances_mean,
+         "permutation: spread": shuffled.importances_std},
+        index=names,
+    ).sort_values("SHAP: mean |push|", ascending=False)  # fmt: skip
+    ranking["within_noise"] = (
+        ranking["permutation: accuracy drop"] < 2 * ranking["permutation: spread"]
+    )
+    print(f"permutation uses {len(explain_rows)} new rows")
+    ranking["rank by SHAP"] = range(1, len(ranking) + 1)
+    ranking["rank by permutation"] = (
+        ranking["permutation: accuracy drop"].rank(ascending=False, method="min").astype(int)
+    )
+    display(ranking.round(3))

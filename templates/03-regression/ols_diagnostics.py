@@ -1,0 +1,192 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # OLS diagnostics template
+#
+# Which inputs go with a higher or lower value of a number, and by how much? This
+# template checks whether such an association is stable enough to report.
+#
+# It fits a straight-line model (ordinary least squares, OLS). A coefficient is the
+# difference in the target between rows one unit apart on that input, with the other
+# inputs equal. It is not what would happen if you changed the input. Edit only the
+# `CONFIG` cell: your file, the target and the input columns. Then run every cell from
+# the top. The demo describes credit-card balances. Its loader keeps only customers
+# with a balance above 0, so the results speak only for them.
+#
+# The steps:
+# 1. Set aside a test set, rows the model never sees until the final score. Then look
+#    at how the columns move together (correlate).
+# 2. Fit the full model and compute each input's VIF (variance inflation factor). VIF
+#    measures how much an input overlaps with the others. High overlap makes
+#    coefficients unreliable.
+# 3. Drop overlapping inputs, one at a time, until every VIF is under the limit. Of the
+#    two highest, drop the one whose loss raises the error least. Cross-validation
+#    measures that error: fit on part of the training rows, score on the rest, and
+#    repeat on several slices.
+# 4. Check the residuals, the gaps between predictions and real values. Good residuals
+#    look like random noise. The QQ plot compares them with a bell curve, and the count
+#    shows how many are extreme.
+# 5. Compare inputs on one scale with standardised coefficients: the difference in the
+#    target that goes with a typical-sized difference in each input.
+# 6. Score the model on the test set and show prediction intervals, the likely range
+#    for each prediction.
+#
+# In the coefficient tables, `P>|t|` is the p-value. It says how often a coefficient
+# this far from zero would turn up by chance if the input had no link at all.
+#
+# Worked example: `examples/03-regression/credit-balance-diagnostics/`.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file.
+    "DATA": "credit",
+    # The number column you want to explain (the target).
+    "TARGET": "Balance",
+    # Number columns that might explain the target. Names must work as Python names
+    # (letters, digits and underscores, no spaces), because they go into a formula.
+    "NUMERIC": ["Income", "Limit", "Rating", "Cards", "Age", "Education"],
+    # Category columns that might explain the target. Same naming rule.
+    "CATEGORICAL": ["Student", "Gender", "Married"],
+    # Inputs are dropped one at a time while any VIF is above this. 10 is a common
+    # cut-off. Use 5 if you need each coefficient to be steadier.
+    "VIF_LIMIT": 10,
+    # The share of rows kept aside for the final test (0.3 = 30%). Lower it to about
+    # 0.2 if you have thousands of rows.
+    "TEST_SIZE": 0.3,
+    # How sure the prediction ranges should be. 0.95 means the real value should fall
+    # inside the range 95% of the time. Use 0.9 for narrower, less certain ranges.
+    "LEVEL": 0.95,
+}
+
+# %%
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+from sklearn.model_selection import KFold, train_test_split
+
+from dskit import settings
+from dskit.data import load_table
+from dskit.eda.plots import correlation_heatmap
+from dskit.tabular.diagnostics import (
+    iqr_outliers,
+    prediction_table,
+    residual_diagnostic_plots,
+    standardized_coefficients,
+    standardized_residuals,
+    vif_table,
+)
+from dskit.tabular.metrics import regression_report
+
+df = load_table(CONFIG["DATA"])
+columns = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + [CONFIG["TARGET"]]
+df = df[columns].dropna()
+for col in CONFIG["CATEGORICAL"]:
+    df[col] = df[col].astype(str).str.strip()
+train, test = train_test_split(df, test_size=CONFIG["TEST_SIZE"], random_state=settings.SEED)
+print(f"{len(df):,} rows; train {len(train):,}, test {len(test):,}")
+
+
+def formula(numeric, categorical):
+    terms = list(numeric) + [f"C({c})" for c in categorical]
+    return f"{CONFIG['TARGET']} ~ " + " + ".join(terms)
+
+
+# %%
+correlation_heatmap(train[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
+plt.show()
+
+# %% [markdown]
+# ## Full model and overlapping inputs (multicollinearity)
+
+# %%
+full = smf.ols(formula(CONFIG["NUMERIC"], CONFIG["CATEGORICAL"]), data=train).fit()
+print(full.summary().tables[1])
+vif_table(full)
+
+
+# %%
+def cv_rmse(numeric, folds=5):
+    """Typical error (RMSE, in the target's units) over 5 training slices for these inputs."""
+    errors = []
+    splitter = KFold(n_splits=folds, shuffle=True, random_state=settings.SEED)
+    for fit_rows, check_rows in splitter.split(train):
+        fitted = smf.ols(formula(numeric, CONFIG["CATEGORICAL"]), data=train.iloc[fit_rows]).fit()
+        check = train.iloc[check_rows]
+        errors.append(np.sqrt(np.mean((check[CONFIG["TARGET"]] - fitted.predict(check)) ** 2)))
+    return float(np.mean(errors))
+
+
+numeric = list(CONFIG["NUMERIC"])
+model = full
+while True:
+    vifs = vif_table(model)["VIF"]
+    over = [c for c in vifs.index if c in numeric and vifs[c] > CONFIG["VIF_LIMIT"]]
+    if not over:
+        break
+    # The two highest often carry the same information. Drop the one that costs least.
+    costs = {c: cv_rmse([n for n in numeric if n != c]) for c in over[:2]}
+    for c, cost in costs.items():
+        print(f"drop {c} (VIF {vifs[c]:.1f}): CV RMSE {cost:.2f}")
+    dropped = min(costs, key=costs.get)
+    print(f"dropping {dropped}")
+    numeric.remove(dropped)
+    model = smf.ols(formula(numeric, CONFIG["CATEGORICAL"]), data=train).fit()
+print(model.summary().tables[1])
+print(f"adjusted R-squared: full {full.rsquared_adj:.3f}, reduced {model.rsquared_adj:.3f}")
+vif_table(model)
+
+# %% [markdown]
+# VIF says two inputs overlap, but not which of them predicts better. So each round
+# compares the two highest-VIF inputs. It drops the one whose removal raises the
+# cross-validated error least. CV RMSE is that error: the typical size of a miss, in the
+# target's units. Adjusted R-squared is the share of the target's variation the model
+# explains, with a small penalty for each extra input. The `credit-balance-diagnostics`
+# example shows how much this choice can matter.
+
+# %% [markdown]
+# ## Residuals, outliers and effect sizes
+#
+# The plots should show no pattern: a curve or a funnel means the straight line misses
+# something. For a funnel, refit with `.fit(cov_type="HC3")` to get standard errors
+# that allow for it. The count uses the IQR fences, a rough rule that flags values far
+# outside the middle half of the data.
+
+# %%
+residual_diagnostic_plots(model)
+plt.tight_layout()
+plt.show()
+print(
+    f"standardised residuals outside the IQR fences: {iqr_outliers(standardized_residuals(model)).sum()}"
+)
+
+# %%
+standardized_coefficients(model).sort_values(key=abs, ascending=False).to_frame()
+
+# %% [markdown]
+# ## Test set and prediction intervals
+#
+# RMSE and MAE are both typical miss sizes in the target's units. RMSE weighs big misses
+# more. R² is the share of variation explained: 1 is perfect, 0 is no better than the
+# average. The baseline always guesses the training average, so the model must beat it.
+
+# %%
+baseline = np.full(len(test), train[CONFIG["TARGET"]].mean())
+pd.DataFrame(
+    {
+        "model": regression_report(test[CONFIG["TARGET"]], model.predict(test)),
+        "baseline (training mean)": regression_report(test[CONFIG["TARGET"]], baseline),
+    }
+).T
+
+# %%
+prediction_table(model, test.head(5), level=CONFIG["LEVEL"]).join(test[CONFIG["TARGET"]].head(5))

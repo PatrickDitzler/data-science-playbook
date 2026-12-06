@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+from sklearn.utils.class_weight import compute_class_weight
+
+pytest.importorskip("keras")
+
+from dskit.deep import backprop, keras_tabular, training
+
+
+@pytest.fixture
+def xy():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(64, 4)).astype("float32")
+    y = (X[:, 0] + X[:, 1] > 0).astype(int)
+    return X, y
+
+
+# Keras tabular models
+
+
+def test_to_dense_handles_sparse():
+    from scipy import sparse
+
+    out = keras_tabular.to_dense(sparse.csr_matrix(np.eye(3)))
+    assert out.dtype == np.float32 and np.allclose(out, np.eye(3))
+
+
+def test_build_binary_and_multiclass():
+    binary = keras_tabular.build_dense_classifier(4, hidden=(8, 4))
+    assert binary.output_shape == (None, 1)
+    assert binary.count_params() == sum(keras_tabular.count_parameters(4, (8, 4), 1))
+    multi = keras_tabular.build_dense_classifier(4, hidden=(8,), n_classes=3, dropout=0.2)
+    assert multi.output_shape == (None, 3)
+    assert any(layer.__class__.__name__ == "Dropout" for layer in multi.layers)
+    with pytest.raises(ValueError):
+        keras_tabular.build_dense_classifier(4, n_classes=1)
+
+
+def test_count_parameters_formula():
+    # 116 inputs -> 128 hidden -> 1 output
+    assert keras_tabular.count_parameters(116, (128,)) == [116 * 128 + 128, 128 + 1]
+
+
+def test_summary_frame():
+    model = keras_tabular.build_dense_classifier(5, hidden=(4,), dropout=0.1)
+    table = keras_tabular.summary_frame(model)
+    assert list(table["type"]) == ["Dense", "Dropout", "Dense"]
+    assert table["parameters"].sum() == model.count_params()
+
+
+def test_predict_proba_and_save_reload(xy, tmp_path):
+    X, y = xy
+    training.set_seed(42)
+    model = keras_tabular.build_dense_classifier(4, hidden=(8,))
+    model.fit(X, y, epochs=2, batch_size=16, verbose=0)
+    proba = keras_tabular.predict_proba(model, X)
+    assert proba.shape == (64,) and ((proba >= 0) & (proba <= 1)).all()
+    _reloaded, diff = keras_tabular.save_and_reload(model, X, tmp_path / "m.keras")
+    assert diff < 1e-6 and (tmp_path / "m.keras").exists()
+    _, diff_tmp = keras_tabular.save_and_reload(model, X)
+    assert diff_tmp < 1e-6
+    with pytest.raises(ValueError):
+        keras_tabular.save_and_reload(model, X, tmp_path / "m.h5")
+
+
+# Training
+
+
+def test_balanced_class_weights_matches_sklearn():
+    y = np.array([0] * 90 + [1] * 10)
+    weights = training.balanced_class_weights(y)
+    expected = compute_class_weight("balanced", classes=np.array([0, 1]), y=y)
+    assert np.allclose([weights[0], weights[1]], expected)
+    assert set(weights) == {0, 1} and all(isinstance(k, int) for k in weights)
+
+
+def test_set_seed_repeats():
+    training.set_seed(7, deterministic=True)
+    first = np.random.rand(3)
+    training.set_seed(7)
+    assert np.allclose(first, np.random.rand(3))
+
+
+def test_early_stopping_defaults():
+    stop = training.early_stopping("val_accuracy", patience=2)
+    assert stop.monitor == "val_accuracy" and stop.patience == 2 and stop.restore_best_weights
+    assert not training.early_stopping(restore_best_weights=False).restore_best_weights
+
+
+def test_timed_fit_history_and_plot(xy):
+    X, y = xy
+    model = keras_tabular.build_dense_classifier(4, hidden=(4,))
+    history, seconds = training.timed_fit(
+        model, X, y, epochs=2, batch_size=32, validation_split=0.25, verbose=0
+    )
+    assert seconds > 0 and training.epochs_run(history) == 2
+    ax = training.plot_history(history, "accuracy")
+    assert len(ax.lines) == 2
+    with pytest.raises(KeyError):
+        training.plot_history(history.history, "auc")
+    plt.close("all")
+
+
+# Backprop
+
+INIT = dict(
+    zip(
+        backprop.PARAM_NAMES,
+        [0.2, -0.1, -0.3, 0.4, 0.1, 0.3, 0, 0, 0.5, -0.4, 0],
+        strict=True,
+    )
+)
+
+
+def target(X):
+    X = np.atleast_2d(X)
+    return np.tanh(X[:, 0] - X[:, 1]) + 0.5 * X[:, 2]
+
+
+def test_gradients_match_finite_differences():
+    for x in [(0.8, -0.6, 1.2), (-0.7, 1.2, 0.1), (0.3, -0.4, -2.0)]:
+        y = float(target(np.array(x))[0])
+        analytic = backprop.chain_rule_gradients(INIT, *x, y)
+        numeric = backprop.finite_difference_gradients(INIT, *x, y)
+        assert np.allclose([analytic[k] for k in backprop.PARAM_NAMES],
+                           [numeric[k] for k in backprop.PARAM_NAMES], atol=1e-5)  # fmt: skip
+
+
+def test_array_version_matches_named_version():
+    rng = np.random.default_rng(1)
+    X = rng.normal(size=(20, 3))
+    y = target(X)
+    p_n, hist_n = backprop.sgd_by_name(X, y, 5, INIT, lr=0.02)
+    p_a, hist_a = backprop.sgd_with_arrays(X, y, 5, INIT, lr=0.02)
+    assert np.allclose(
+        [p_n[k] for k in backprop.PARAM_NAMES], [p_a[k] for k in backprop.PARAM_NAMES]
+    )
+    assert np.allclose(hist_n, hist_a)
+    assert hist_n[-1] < hist_n[0]  # training reduces the loss
+
+
+def test_array_round_trip_and_predict():
+    m = backprop.to_arrays(INIT)
+    assert backprop.from_arrays(m) == {k: float(v) for k, v in INIT.items()}
+    X = np.array([[1.0, 0.5, -0.2], [-0.7, 1.2, 0.4]])
+    named = [backprop.predict_one(INIT, *row)["out"] for row in X]
+    assert np.allclose(backprop.predict(m, X), named)
+    y0 = float(target(X[0])[0])
+    grads = backprop.array_gradients(m, X[0], y0)
+    by_name = backprop.chain_rule_gradients(INIT, *X[0], y0)
+    assert np.allclose(backprop.from_arrays(grads)["v22"], by_name["v22"])
+
+
+def test_tanh_slope():
+    assert backprop.tanh_slope(0.0) == 1.0
+    assert backprop.tanh_slope(10.0) < 1e-6

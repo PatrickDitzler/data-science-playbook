@@ -1,0 +1,281 @@
+"""Join related tables.
+
+Three groups of helpers:
+
+* **Catalogue lookups** on the LEGO catalogue tables: sets, themes, inventories,
+  minifigures, parts and colours. Each lookup filters a table *before* it joins,
+  so it only touches the rows it needs. You pass in the dict of tables.
+* **General join tools**: a check to run on a key before you join, and a chain of
+  joins that logs each step.
+* **Workbook tools**: tidy the sheet and column names of an Excel file, and split a
+  letter code into one 0/1 column per letter.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+import pandas as pd
+
+# Catalogue lookups
+#
+# Each one takes ``lego``, the dict of tables from ``load_dataset("lego")``. Only the
+# tables a lookup uses need to be in it.
+
+
+def _names(table: pd.DataFrame, key: str, key_as: str, name_as: str) -> pd.DataFrame:
+    """The key and ``name`` columns of a table, renamed."""
+    return table[[key, "name"]].rename(columns={key: key_as, "name": name_as})
+
+
+def _inventory_ids(lego: Mapping[str, pd.DataFrame], set_num: str, version: int) -> pd.Series:
+    inventories = lego["inventories"]
+    match = (inventories["set_num"] == set_num) & (inventories["version"] == version)
+    return inventories.loc[match, "id"]
+
+
+def themes_in_year(lego: Mapping[str, pd.DataFrame], year: int) -> pd.DataFrame:
+    """Themes that released at least one set in ``year``, with how many.
+
+    Columns: ``theme_id``, ``theme_name``, ``sets``. Busiest theme first.
+    """
+    sets = lego["sets"]
+    released = sets.loc[sets["year"] == year].groupby("theme_id").size().rename("sets")
+    out = released.reset_index().merge(
+        _names(lego["themes"], "id", "theme_id", "theme_name"), on="theme_id", how="inner"
+    )
+    out = out[["theme_id", "theme_name", "sets"]]
+    return out.sort_values(["sets", "theme_name"], ascending=[False, True], ignore_index=True)
+
+
+def sets_in_theme(lego: Mapping[str, pd.DataFrame], theme_name: str) -> pd.DataFrame:
+    """Every set in any theme called ``theme_name``.
+
+    One name can belong to several theme ids, for example a sub-theme that shares its
+    parent's name. Columns: ``set_num``, ``set_name``, ``year``, ``num_parts``,
+    ``theme_id``. Newest first.
+    """
+    themes, sets = lego["themes"], lego["sets"]
+    theme_ids = themes.loc[themes["name"] == theme_name, "id"]
+    out = sets.loc[sets["theme_id"].isin(theme_ids)]
+    out = out[["set_num", "name", "year", "num_parts", "theme_id"]].rename(
+        columns={"name": "set_name"}
+    )
+    return out.sort_values(["year", "set_num"], ascending=[False, True], ignore_index=True)
+
+
+def theme_of_set(lego: Mapping[str, pd.DataFrame], set_num: str) -> str | None:
+    """Theme name of one set, or ``None`` if the set (or its theme) is unknown."""
+    sets, themes = lego["sets"], lego["themes"]
+    theme_ids = sets.loc[sets["set_num"] == set_num, "theme_id"]
+    names = themes.loc[themes["id"].isin(theme_ids), "name"]
+    return None if names.empty else str(names.iloc[0])
+
+
+def largest_set_named(lego: Mapping[str, pd.DataFrame], set_name: str) -> str:
+    """Set number of the set called ``set_name`` that has the most parts."""
+    sets = lego["sets"]
+    named = sets[sets["name"] == set_name]
+    if named.empty:
+        raise KeyError(f"no set called {set_name!r}")
+    return str(named.loc[named["num_parts"].idxmax(), "set_num"])
+
+
+def minifigs_in_set(
+    lego: Mapping[str, pd.DataFrame], set_num: str, version: int = 1
+) -> pd.DataFrame:
+    """Minifigures in one inventory version of a set.
+
+    Columns: ``fig_num``, ``minifig_name``, ``minifig_parts``, ``quantity``. By name.
+    """
+    links = lego["inventory_minifigs"]
+    links = links.loc[links["inventory_id"].isin(_inventory_ids(lego, set_num, version))]
+    figs = lego["minifigs"][["fig_num", "name", "num_parts"]].rename(
+        columns={"name": "minifig_name", "num_parts": "minifig_parts"}
+    )
+    out = links[["fig_num", "quantity"]].merge(figs, on="fig_num", how="inner")
+    out = out[["fig_num", "minifig_name", "minifig_parts", "quantity"]]
+    return out.sort_values(["minifig_name", "fig_num"], ignore_index=True)
+
+
+def minifigs_in_theme(lego: Mapping[str, pd.DataFrame], theme_id: int) -> pd.DataFrame:
+    """Every minifigure found in a set of one theme id, with how many of its sets.
+
+    Columns: ``fig_num``, ``minifig_name``, ``sets``. Most widely used first.
+    """
+    sets, inventories = lego["sets"], lego["inventories"]
+    set_nums = sets.loc[sets["theme_id"] == theme_id, "set_num"]
+    theme_inventories = inventories.loc[inventories["set_num"].isin(set_nums), ["id", "set_num"]]
+    links = lego["inventory_minifigs"].merge(
+        theme_inventories, left_on="inventory_id", right_on="id", how="inner"
+    )
+    counts = links.groupby("fig_num")["set_num"].nunique().rename("sets").reset_index()
+    out = counts.merge(
+        _names(lego["minifigs"], "fig_num", "fig_num", "minifig_name"), on="fig_num", how="inner"
+    )
+    out = out[["fig_num", "minifig_name", "sets"]]
+    return out.sort_values(["sets", "fig_num"], ascending=[False, True], ignore_index=True)
+
+
+def sets_with_minifig(lego: Mapping[str, pd.DataFrame], fig_num: str) -> pd.DataFrame:
+    """Every set, in any inventory version, that includes one minifigure.
+
+    Columns: ``set_num``, ``version``, ``set_name``, ``year``, ``quantity``. Oldest first.
+    """
+    links = lego["inventory_minifigs"]
+    links = links.loc[links["fig_num"] == fig_num, ["inventory_id", "quantity"]]
+    out = links.merge(
+        lego["inventories"][["id", "set_num", "version"]],
+        left_on="inventory_id",
+        right_on="id",
+        how="inner",
+    )
+    sets = lego["sets"][["set_num", "name", "year"]].rename(columns={"name": "set_name"})
+    out = out.merge(sets, on="set_num", how="inner")
+    out = out[["set_num", "version", "set_name", "year", "quantity"]]
+    return out.sort_values(["year", "set_num", "version"], ignore_index=True)
+
+
+def parts_list(lego: Mapping[str, pd.DataFrame], set_num: str, version: int = 1) -> pd.DataFrame:
+    """Every part and colour in one inventory version of a set.
+
+    Joins four tables: inventories, inventory parts, parts and colours. Columns:
+    ``part_num``, ``part_name``, ``colour``, ``quantity``, ``is_spare``. Most pieces
+    first.
+    """
+    lines = lego["inventory_parts"]
+    lines = lines.loc[lines["inventory_id"].isin(_inventory_ids(lego, set_num, version))]
+    out = lines.merge(
+        _names(lego["parts"], "part_num", "part_num", "part_name"), on="part_num", how="inner"
+    )
+    out = out.merge(_names(lego["colors"], "id", "color_id", "colour"), on="color_id", how="inner")
+    out = out[["part_num", "part_name", "colour", "quantity", "is_spare"]]
+    return out.sort_values(
+        ["quantity", "part_num", "colour"], ascending=[False, True, True], ignore_index=True
+    )
+
+
+def theme_roots(themes: pd.DataFrame, id_col: str = "id", parent_col: str = "parent_id"):
+    """Map every theme id to the id of its top-level theme.
+
+    Themes form a tree through ``parent_id``: "City Police" points at "City".
+    Rolling sets up to the top gives one row per product line.
+    """
+    parent = themes.set_index(id_col)[parent_col]
+    root = pd.Series(themes[id_col].to_numpy(), index=themes[id_col].to_numpy())
+    for _ in range(len(themes)):
+        step = parent.reindex(root.to_numpy())
+        has_parent = step.notna().to_numpy()
+        if not has_parent.any():
+            break
+        root[has_parent] = step[has_parent].astype(root.dtype).to_numpy()
+    return root.rename("root_id")
+
+
+# General join tools
+
+
+def key_coverage(
+    left: pd.DataFrame,
+    right: pd.DataFrame,
+    left_on: str | Sequence[str],
+    right_on: str | Sequence[str] | None = None,
+) -> dict:
+    """Check a join key before you join.
+
+    Returns the share of left rows that find a match, the number of left keys with no
+    match, and whether the right key is unique. If it is not, the join can copy left rows.
+    """
+    right_on = left_on if right_on is None else right_on
+    left_cols = [left_on] if isinstance(left_on, str) else list(left_on)
+    right_cols = [right_on] if isinstance(right_on, str) else list(right_on)
+    left_keys = pd.MultiIndex.from_frame(left[left_cols])
+    right_keys = pd.MultiIndex.from_frame(right[right_cols])
+    matched = left_keys.isin(right_keys)
+    return {
+        "left_rows": len(left),
+        "matched_share": float(matched.mean()) if len(left) else float("nan"),
+        "unmatched_keys": int(left_keys[~matched].nunique()),
+        "right_key_unique": bool(right_keys.is_unique),
+    }
+
+
+def chain_merge(
+    tables: Mapping[str, pd.DataFrame], start: str, steps: Sequence[Mapping]
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Run a chain of joins, starting from ``tables[start]``.
+
+    Each step is a dict with ``table`` (a name in ``tables``) and ``left_on``. Optional:
+    ``right_on`` (defaults to ``left_on``), ``how`` (default ``"inner"``), ``columns``
+    (right-hand columns to keep, key included), ``suffix`` and ``validate`` (for example
+    ``"many_to_one"``, which stops with an error if the right key repeats; see
+    ``pandas.merge``). Returns the joined table
+    and a log of row counts and matches after each step. The log shows where rows are
+    lost or copied.
+    """
+    frame = tables[start]
+    log = [{"step": start, "rows": len(frame), "matched_share": 1.0, "right_key_unique": True}]
+    for step in steps:
+        right = tables[step["table"]]
+        left_on = step["left_on"]
+        right_on = step.get("right_on", left_on)
+        if step.get("columns"):
+            right = right[list(step["columns"])]
+        coverage = key_coverage(frame, right, left_on, right_on)
+        frame = frame.merge(
+            right,
+            left_on=left_on,
+            right_on=right_on,
+            how=step.get("how", "inner"),
+            suffixes=("", step.get("suffix", f"_{step['table']}")),
+            validate=step.get("validate"),
+        )
+        log.append(
+            {
+                "step": step["table"],
+                "rows": len(frame),
+                "matched_share": coverage["matched_share"],
+                "right_key_unique": coverage["right_key_unique"],
+            }
+        )
+    return frame, pd.DataFrame(log)
+
+
+# Workbook tools
+
+
+def normalise_name(name: str) -> str:
+    """``"Castaway Details"`` -> ``"castaway_details"``."""
+    return str(name).strip().lower().replace(" ", "_")
+
+
+def normalise_names(tables: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Lower-case every sheet and column name and swap spaces for underscores."""
+    out = {}
+    for name, df in tables.items():
+        df = df.copy()
+        df.columns = df.columns.str.lower().str.replace(" ", "_")
+        out[normalise_name(name)] = df
+    return out
+
+
+def split_and_encode_letters(
+    codes: pd.Series, positives: Sequence[str], names: Sequence[str]
+) -> pd.DataFrame:
+    """Split letter codes into one 0/1 column per letter position.
+
+    Position ``i`` is 1 when its letter equals ``positives[i]``, else 0. A missing code
+    stays missing (``<NA>``) in every column, so a column's mean is the share of known
+    codes. For four-letter personality types, ``positives="ENFP"`` encodes E/I, N/S,
+    F/T and P/J.
+    """
+    if len(positives) != len(names):
+        raise ValueError("positives and names must be the same length")
+
+    def split_and_encode(code):
+        if pd.isnull(code):
+            return [pd.NA] * len(names)
+        return [1 if code[i] == letter else 0 for i, letter in enumerate(positives)]
+
+    encoded = codes.apply(split_and_encode)
+    return pd.DataFrame(encoded.tolist(), index=codes.index, columns=list(names)).astype("Int8")

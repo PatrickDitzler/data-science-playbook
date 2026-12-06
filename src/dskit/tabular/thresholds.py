@@ -1,0 +1,188 @@
+"""Choose a decision threshold, and rebalance data where one class is rare.
+
+A classifier gives a probability. You turn it into a yes or no by picking a threshold:
+"yes" when the probability is at or above it. These helpers try many thresholds,
+pick one by a rule you state, and plot the trade-off.
+
+Typical use::
+
+    table = threshold_table(y_true, proba)          # one row per threshold
+    best_threshold(table, "f1")                     # the row with the highest F1
+    threshold_for_recall(table, 0.80)               # highest threshold keeping recall >= 0.80
+"""
+
+from __future__ import annotations
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
+from sklearn.utils import resample
+
+from dskit.tabular.metrics import (
+    apply_threshold,
+    confusion_counts,
+    f_score,
+    precision_and_recall,
+    roc_points,
+    to_binary,
+)
+
+#: Thresholds tried by default: 0.05, 0.10, ..., 0.95
+DEFAULT_THRESHOLDS = np.round(np.arange(0.05, 1.0, 0.05), 2)
+
+
+def threshold_table(y_true, proba, thresholds=None, *, pos_label=1) -> pd.DataFrame:
+    """Counts of right and wrong answers, and scores, at each threshold.
+
+    ``y_true`` holds the true labels. ``pos_label`` says which label means "yes".
+    ``proba`` holds the predicted probability of "yes". Columns: threshold,
+    tp, fp, tn, fn, precision, recall, f1, tpr, fpr, accuracy, predicted_positive_rate.
+    """
+    y = to_binary(y_true, pos_label)
+    thresholds = DEFAULT_THRESHOLDS if thresholds is None else thresholds
+    rows = []
+    for threshold in thresholds:
+        flags = apply_threshold(proba, threshold)
+        c = confusion_counts(y, flags)
+        tp, fp, tn, fn = c["tp"], c["fp"], c["tn"], c["fn"]
+        precision, recall = precision_and_recall(y, flags)
+        total = tn + tp + fp + fn
+        rows.append({
+            "threshold": float(threshold), "tp": tp, "fp": fp, "tn": tn, "fn": fn,
+            "precision": precision, "recall": recall, "f1": float(f_score(y, flags)),
+            "tpr": recall, "fpr": fp / (fp + tn) if fp + tn else 0.0,
+            "accuracy": (tp + tn) / total if total else 0.0,
+            "predicted_positive_rate": (tp + fp) / total if total else 0.0,
+        })  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def best_threshold(table: pd.DataFrame, metric: str = "f1") -> pd.Series:
+    """The row with the highest ``metric``. On a tie, the lowest threshold wins."""
+    return table.loc[table[metric].idxmax()]
+
+
+def threshold_for_recall(table: pd.DataFrame, min_recall: float) -> pd.Series:
+    """The highest threshold that still finds at least ``min_recall`` of real cases.
+
+    A higher threshold flags fewer cases, so you get the fewest false alarms that still
+    meet the target. Raises ``ValueError`` if no threshold meets it.
+    """
+    ok = table[table["recall"] >= min_recall]
+    if ok.empty:
+        raise ValueError(f"No threshold reaches recall {min_recall}")
+    return ok.loc[ok["threshold"].idxmax()]
+
+
+def precision_recall_points(y_true, proba, *, pos_label=1) -> pd.DataFrame:
+    """Precision and recall at every possible threshold, for plotting."""
+    precision, recall, thresholds = precision_recall_curve(
+        to_binary(y_true, pos_label), np.asarray(proba)
+    )
+    # The last pair has no threshold. It is the "predict nothing" end of the curve.
+    return pd.DataFrame(
+        {"threshold": np.append(thresholds, np.nan), "precision": precision, "recall": recall}
+    )
+
+
+def ranking_scores(y_true, proba, *, pos_label=1) -> dict:
+    """Scores that cover all thresholds at once: ROC AUC and average precision.
+
+    Both run from 0 to 1, and higher means the model ranks real cases above the rest.
+    """
+    y = to_binary(y_true, pos_label)
+    return {
+        "roc_auc": float(roc_auc_score(y, proba)),
+        "average_precision": float(average_precision_score(y, proba)),
+        "positive_rate": float(y.mean()),
+    }
+
+
+def roc_plot(curves: dict, *, y_true=None, pos_label=1, title: str = "ROC curve", ax=None):
+    """Draw ROC curves on one chart.
+
+    ``curves`` maps a label to an ``(fpr, tpr)`` pair or to probabilities. For
+    probabilities, pass ``y_true`` too. The curve is then worked out at 201 thresholds.
+    """
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 5.5))
+    grid = np.linspace(0, 1, 201)
+    for label, value in curves.items():
+        if isinstance(value, tuple):
+            fpr, tpr = value
+        else:
+            fpr, tpr = roc_points(to_binary(y_true, pos_label), value, grid)
+        ax.plot(fpr, tpr, label=label, linewidth=2)
+    ax.plot([0, 1], [0, 1], color="grey", linestyle="--", linewidth=1, label="chance")
+    ax.set_xlabel("False-positive rate")
+    ax.set_ylabel("True-positive rate (recall)")
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    ax.legend(loc="lower right")
+    return ax
+
+
+def precision_recall_plot(curves: dict, *, y_true, pos_label=1, title="Precision-recall curve",
+                          ax=None):  # fmt: skip
+    """Draw precision-recall curves on one chart. ``curves`` maps a label to probabilities."""
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 5.5))
+    for label, proba in curves.items():
+        points = precision_recall_points(y_true, proba, pos_label=pos_label)
+        ax.plot(points["recall"], points["precision"], label=label, linewidth=2)
+    base_rate = to_binary(y_true, pos_label).mean()
+    ax.axhline(base_rate, color="grey", linestyle="--", linewidth=1, label="base rate")
+    ax.set_xlabel("Recall")
+    ax.set_ylabel("Precision")
+    ax.set_ylim(0, 1.02)
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    ax.legend(loc="upper right")
+    return ax
+
+
+def sweep_plot(table: pd.DataFrame, metrics=("precision", "recall", "f1"), *, marker=None,
+               title: str = "Metrics by threshold", ax=None):  # fmt: skip
+    """Plot each score against the threshold. ``marker`` adds a vertical line there."""
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 4.5))
+    for metric in metrics:
+        ax.plot(table["threshold"], table[metric], label=metric, linewidth=2)
+    if marker is not None:
+        ax.axvline(marker, color="black", linestyle=":", linewidth=1.5, label=f"t = {marker:.2f}")
+    ax.set_xlabel("Decision threshold")
+    ax.set_ylabel("Score")
+    ax.set_ylim(0, 1.02)
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    ax.legend(loc="best")
+    return ax
+
+
+def upsample_minority(X: pd.DataFrame, y: pd.Series, *, random_state: int = 42):
+    """Copy random rows of each rarer class until every class has the same count.
+
+    Returns ``(X_resampled, y_resampled)`` with a fresh index. Classes that already
+    have the largest count are kept as they are, so balanced input comes back
+    unchanged. Use it on training data only. Validation and test sets must keep the
+    real class balance.
+    """
+    counts = y.value_counts()
+    target = int(counts.max())
+    X_parts, y_parts = [], []
+    for label, count in counts.items():
+        X_class, y_class = X[y == label], y[y == label]
+        if count < target:
+            X_class, y_class = resample(
+                X_class, y_class, replace=True, n_samples=target, random_state=random_state
+            )
+        X_parts.append(X_class)
+        y_parts.append(y_class)
+    return pd.concat(X_parts, ignore_index=True), pd.concat(y_parts, ignore_index=True)
+
+
+def balanced_weights(y) -> np.ndarray:
+    """A weight per row that gives rare classes more say, as ``class_weight="balanced"`` does."""
+
+    y = np.asarray(y)
+    classes, counts = np.unique(y, return_counts=True)
+    lookup = dict(zip(classes.tolist(), (len(y) / (len(classes) * counts)).tolist(), strict=True))
+    return np.array([lookup[v] for v in y.tolist()])

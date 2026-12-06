@@ -1,0 +1,303 @@
+"""Find the main themes in a pile of short texts, and see which themes grow or shrink.
+
+No language model is used. Each text becomes word counts, weighted so that rare words
+count for more than common ones (TF-IDF). Themes then come from one of two methods:
+
+* ``"nmf"``: topic modelling (non-negative matrix factorisation). Each text is a mix of
+  themes, and it is labelled with its strongest one.
+* ``"kmeans"``: squeeze the word counts into a few summary columns (TruncatedSVD), then
+  group similar texts.
+
+Both always return the number of themes you ask for, even if the text has fewer real
+themes. Read the top words and example texts before you trust a theme.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy import sparse
+from sklearn.cluster import KMeans
+from sklearn.decomposition import NMF, TruncatedSVD
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import silhouette_score
+from sklearn.preprocessing import normalize
+
+from dskit.nlp.text import clean_text
+
+METHODS = ("nmf", "kmeans")
+EMAIL = re.compile(r"\S+@\S+")
+URL = re.compile(r"https?://\S+|www\.\S+")
+PHONE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
+
+
+def mask_contact_details(text: str) -> str:
+    """Replace email addresses, links and phone numbers, so they never show in results."""
+    text = EMAIL.sub("[email]", text)
+    text = URL.sub("[link]", text)
+    return PHONE.sub("[phone]", text)
+
+
+# Polite and filler words that turn up in every kind of message, so they never name a theme.
+FILLER_WORDS = frozenset(
+    [
+        "thanks",
+        "thank",
+        "anyone",
+        "know",
+        "would",
+        "like",
+        "could",
+        "also",
+        "please",
+        "get",
+        "one",
+        "use",
+        "hi",
+        "hello",
+        "help",
+        "really",
+        "need",
+        "want",
+        "think",
+        "see",
+        "way",
+        "something",
+        "anything",
+        "make",
+        "even",
+        "much",
+        "well",
+        "still",
+    ]
+)
+WORD = re.compile(r"^[a-z][a-z-]*[a-z]$")
+
+
+def words(text: str) -> list[str]:
+    """Lowercase words of 3 or more letters, without stop words, filler or contact details."""
+    for pattern in (EMAIL, URL, PHONE):
+        text = pattern.sub(" ", text)
+    # The word splitter cuts "can't" into "ca" and "n't". WORD drops such scraps and numbers.
+    return [t for t in clean_text(text) if len(t) > 2 and WORD.match(t) and t not in FILLER_WORDS]
+
+
+def tfidf_features(
+    texts, max_features: int = 5000, min_df: int = 2, max_df: float = 0.5
+) -> tuple[sparse.csr_matrix, TfidfVectorizer]:
+    """Word and two-word-phrase counts, weighted by how unusual each one is.
+
+    Words in more than ``max_df`` of the texts are dropped: they appear everywhere, so
+    they cannot tell themes apart. Words in fewer than ``min_df`` texts are dropped too.
+    """
+    vectorizer = TfidfVectorizer(
+        tokenizer=words,
+        token_pattern=None,
+        lowercase=False,
+        ngram_range=(1, 2),
+        min_df=min_df,
+        max_df=max_df,
+        max_features=max_features,
+    )
+    return vectorizer.fit_transform(list(texts)), vectorizer
+
+
+@dataclass
+class Themes:
+    """The result of :func:`find_themes`."""
+
+    labels: pd.Series  # theme number for each text, 1 to n. 0 means no usable words.
+    strength: pd.Series  # how strongly each text belongs to its theme (higher is clearer)
+    profile: np.ndarray  # one row per theme: the weight of every word in that theme
+    vocabulary: np.ndarray  # the word or phrase for each column of ``profile``
+    features: sparse.csr_matrix  # the TF-IDF matrix the themes were found from
+    method: str
+
+    @property
+    def n_themes(self) -> int:
+        return self.profile.shape[0]
+
+
+def _reduce(features, seed: int, n_components: int = 100) -> np.ndarray:
+    """Compress the word counts to at most ``n_components`` columns, each row of length 1."""
+    n_components = max(2, min(n_components, features.shape[1] - 1, features.shape[0] - 1))
+    svd = TruncatedSVD(n_components=n_components, random_state=seed)
+    return normalize(svd.fit_transform(features))
+
+
+def find_themes(
+    texts,
+    n_themes: int = 8,
+    method: str = "nmf",
+    seed: int = 42,
+    max_features: int = 5000,
+    min_df: int = 2,
+) -> Themes:
+    """Find ``n_themes`` themes in ``texts`` with ``method`` ("nmf" or "kmeans")."""
+    if method not in METHODS:
+        raise ValueError(f"method must be one of {METHODS}, not {method!r}.")
+    texts = pd.Series(list(texts))
+    features, vectorizer = tfidf_features(texts, max_features=max_features, min_df=min_df)
+    empty = np.asarray(features.sum(axis=1)).ravel() == 0
+
+    if method == "nmf":
+        model = NMF(n_components=n_themes, init="nndsvda", random_state=seed, max_iter=500)
+        weights = model.fit_transform(features)
+        labels = weights.argmax(axis=1) + 1
+        strength = weights.max(axis=1)
+        profile = model.components_
+    else:
+        reduced = _reduce(features, seed)
+        model = KMeans(n_clusters=n_themes, n_init=10, random_state=seed)
+        labels = model.fit_predict(reduced) + 1
+        # A theme's profile is the average word weight of its texts.
+        profile = np.vstack(
+            [np.asarray(features[labels == k].mean(axis=0)).ravel() for k in range(1, n_themes + 1)]
+        )
+        centres = normalize(model.cluster_centers_)
+        strength = (reduced * centres[labels - 1]).sum(axis=1)
+
+    labels = np.where(empty, 0, labels)
+    strength = np.where(empty, 0.0, strength)
+    return Themes(
+        labels=pd.Series(labels, index=texts.index, name="theme"),
+        strength=pd.Series(strength, index=texts.index, name="strength"),
+        profile=profile,
+        vocabulary=vectorizer.get_feature_names_out(),
+        features=features,
+        method=method,
+    )
+
+
+def top_words(themes: Themes, n: int = 8) -> dict[int, list[str]]:
+    """The ``n`` words or phrases with the most weight in each theme."""
+    order = np.argsort(-themes.profile, axis=1)[:, :n]
+    return {k + 1: [str(themes.vocabulary[j]) for j in row] for k, row in enumerate(order)}
+
+
+def name_terms(words: list[str], n: int = 3) -> list[str]:
+    """The first ``n`` words that add something new.
+
+    A word pair is skipped when both its words are already in the name, and a single word
+    is skipped when an earlier pair holds it. So "app, app keeps, keeps" gives "app keeps".
+    """
+    picked: list[str] = []
+    for word in words:
+        parts = set(word.split())
+        used = {part for term in picked for part in term.split()}
+        if parts <= used:
+            continue
+        if len(parts) > 1:  # a pair replaces the single words it contains
+            picked = [term for term in picked if term not in parts]
+        picked.append(word)
+        if len(picked) == n:
+            break
+    return picked
+
+
+def label_themes(themes: Themes, n_words: int = 8, name_words: int = 3) -> pd.DataFrame:
+    """One row per theme: a short name from its top words, its size and its top words.
+
+    The name is only a starting point. Read the examples and rename it in plain words.
+    """
+    tops = top_words(themes, n_words)
+    counts = themes.labels.value_counts()
+    total = len(themes.labels)
+    rows = [
+        {
+            "theme": k,
+            "name": " / ".join(name_terms(tops[k], name_words)),
+            "texts": int(counts.get(k, 0)),
+            "share %": round(100 * counts.get(k, 0) / total, 1),
+            "top words": ", ".join(tops[k]),
+        }
+        for k in range(1, themes.n_themes + 1)
+    ]
+    return pd.DataFrame(rows).set_index("theme")
+
+
+def example_texts(texts, themes: Themes, n: int = 3, max_chars: int = 300) -> pd.DataFrame:
+    """The ``n`` texts that fit each theme best, shortened and with contact details masked."""
+    frame = pd.DataFrame(
+        {"theme": themes.labels, "strength": themes.strength, "text": list(texts)},
+        index=themes.labels.index,
+    )
+    frame = frame[frame["theme"] > 0].sort_values("strength", ascending=False)
+    best = frame.groupby("theme", sort=True).head(n).sort_values(["theme", "strength"])
+    best["text"] = [
+        _shorten(" ".join(mask_contact_details(t).split()), max_chars) for t in best["text"]
+    ]
+    return best[["theme", "text"]].sort_values("theme", kind="stable").reset_index(drop=True)
+
+
+def _shorten(text: str, max_chars: int) -> str:
+    return text if len(text) <= max_chars else text[: max_chars - 3].rsplit(" ", 1)[0] + "..."
+
+
+def choose_n_themes(
+    texts, candidates=(4, 6, 8, 10), method: str = "nmf", seed: int = 42, n_words: int = 5
+) -> pd.DataFrame:
+    """Try several numbers of themes and score each one, so the choice is visible.
+
+    The score is the silhouette score on compressed word counts: higher means texts sit
+    closer to their own theme than to others. It is a guide, not an answer.
+    """
+    texts = list(texts)
+    features, _ = tfidf_features(texts)
+    reduced = _reduce(features, seed)
+    rng = np.random.default_rng(seed)
+    sample = rng.choice(len(texts), size=min(len(texts), 3000), replace=False)
+    rows = []
+    for k in candidates:
+        themes = find_themes(texts, k, method=method, seed=seed)
+        labels = themes.labels.to_numpy()[sample]
+        keep = labels > 0
+        score = (
+            silhouette_score(reduced[sample][keep], labels[keep], metric="cosine")
+            if len(set(labels[keep])) > 1
+            else float("nan")
+        )
+        tops = top_words(themes, n_words)
+        rows.append(
+            {
+                "themes": k,
+                "silhouette": round(float(score), 3),
+                "smallest theme %": round(
+                    100 * themes.labels[themes.labels > 0].value_counts().min() / len(texts), 1
+                ),
+                "top words of each theme": " | ".join(", ".join(w[:3]) for w in tops.values()),
+            }
+        )
+    return pd.DataFrame(rows).set_index("themes")
+
+
+def theme_trends(labels: pd.Series, when, freq: str = "M") -> pd.DataFrame:
+    """Share of texts in each theme for each time period, in percent.
+
+    ``when`` is either dates (grouped by ``freq``, such as "M" for month) or period
+    names such as "earlier" and "later", kept in the order they first appear.
+    """
+    when = pd.Series(list(when), index=labels.index)
+    if pd.api.types.is_datetime64_any_dtype(when):
+        when = when.dt.to_period(freq)
+    else:
+        when = pd.Categorical(when, categories=list(dict.fromkeys(when)), ordered=True)
+    keep = labels > 0
+    table = pd.crosstab(pd.Series(when, index=labels.index)[keep], labels[keep], normalize="index")
+    table.index.name, table.columns.name = "period", "theme"
+    return (100 * table).round(1)
+
+
+def growth_table(shares: pd.DataFrame, first: int = 3, last: int = 3) -> pd.DataFrame:
+    """How each theme's share changed from the first ``first`` periods to the last ``last``.
+
+    The change is in percentage points: from 10% to 15% is +5. Sorted from most growth down.
+    """
+    start = shares.iloc[:first].mean()
+    end = shares.iloc[-last:].mean()
+    table = pd.DataFrame({"share at start %": start, "share at end %": end})
+    table["change (points)"] = table["share at end %"] - table["share at start %"]
+    return table.round(1).sort_values("change (points)", ascending=False)

@@ -1,0 +1,112 @@
+"""Compare simple forecasts, and naive ones, on the last stretch of a real series."""
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import streamlit as st
+from charts import LINE_STYLES, MARKERS, chart_style, colors, ink, palette
+from common import data_source, dataset
+from guide import closing, controls, data_note, look_for, opening, results
+
+from dskit.timeseries.errors import accuracy_table
+from dskit.timeseries.smoothing import exponential_smoothing, moving_average
+from dskit.timeseries.trend import fit_trend
+
+opening("forecast")
+
+with controls():
+    choice = st.radio(
+        "Series",
+        ["Airline passengers (monthly)", "Airline passengers (yearly totals)"],
+        horizontal=True,
+        help="Monthly passengers repeat a pattern every year. Yearly totals have no such pattern.",
+    )
+    left, right = st.columns(2, gap="medium")
+    alpha = left.slider(
+        "Smoothing alpha",
+        min_value=0.05,
+        max_value=0.95,
+        value=0.3,
+        step=0.05,
+        help="High values follow the latest values closely. Low values smooth more.",
+    )
+    window = right.slider(
+        "Moving-average window",
+        min_value=2,
+        max_value=12,
+        value=3,
+        help="How many of the latest values the moving average uses.",
+    )
+    data_note(data_source("air_passengers"))
+
+raw = dataset("air_passengers")
+series = pd.Series(raw["passengers"].to_numpy(), index=pd.DatetimeIndex(raw["month"]))
+if choice.endswith("(monthly)"):
+    period, holdout, trend_kind = 12, 24, "seasonal"
+else:
+    series = series.groupby(series.index.year).sum()
+    period, holdout, trend_kind = None, 3, "linear"
+
+# Hold back the end of the series. The methods never see it, so the test is fair.
+train, test = series.iloc[:-holdout], series.iloc[-holdout:]
+last_ma = moving_average(train, window).iloc[-1]
+# The last smoothed value is the forecast for the next period.
+last_es = exponential_smoothing(train, alpha).iloc[-1]
+trend = fit_trend(train, trend_kind, period=period)
+
+forecasts = {
+    f"Moving average ({window})": pd.Series(last_ma, index=test.index),
+    f"Exponential smoothing (alpha {alpha:.2f})": pd.Series(last_es, index=test.index),
+    f"{trend_kind.capitalize()} trend": pd.Series(
+        trend.forecast(holdout).to_numpy(), index=test.index
+    ),
+    # Naive forecasts: any method worth using should beat these.
+    "Last value": pd.Series(train.iloc[-1], index=test.index),
+}
+if period:
+    same_month = [train.iloc[-period + i % period] for i in range(holdout)]
+    forecasts["Same month last year"] = pd.Series(same_month, index=test.index)
+
+with results():
+    with chart_style():
+        fig, ax = plt.subplots(figsize=(10, 4.5))
+        ax.plot(series.index, series.to_numpy(), color=ink(), linewidth=2.5, label="actual")
+        for i, (name, values) in enumerate(forecasts.items()):
+            ax.plot(
+                values.index,
+                values.to_numpy(),
+                color=palette()[i],
+                linestyle=LINE_STYLES[i + 1],
+                marker=MARKERS[i],
+                markersize=4,
+                label=name,
+            )
+        ax.axvspan(test.index[0], test.index[-1], color=colors()["borderColor"], alpha=0.35)
+        ax.legend()
+        ax.set_title("Held-out forecasts")
+        st.pyplot(fig)
+        plt.close(fig)
+    st.caption(
+        "The solid line is what really happened. Each forecast has its own colour, dash and "
+        "marker. The shaded part is the stretch the methods never saw."
+    )
+
+    st.markdown("**How far off each forecast was**")
+    scores = accuracy_table(test, forecasts).drop(columns="MSE")
+    st.dataframe(scores.round(2), width="stretch")
+    best = scores["MAE"].idxmin()
+    st.caption(
+        "MAE and RMSE are the typical miss in thousand passengers. MAPE is the typical miss as a "
+        "percentage. Lower is better."
+    )
+    st.markdown(
+        f"In plain words: **{best}** did best here. It was typically off by about "
+        f"{scores.loc[best, 'MAPE %']:.0f}% over the last {holdout} values."
+    )
+    st.caption(
+        "The naive rows simply repeat a past value. A method that cannot beat them is not "
+        "worth using. If you tune the sliders until a method wins here, this stretch is no "
+        "longer a fair test of it."
+    )
+look_for("forecast")
+
+closing("forecast")

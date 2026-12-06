@@ -1,0 +1,138 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Forecast baselines template
+#
+# What will the next few periods of a number look like, and which simple method predicts
+# it best? Simple methods are often hard to beat. A fancier model is only worth using if
+# it beats them. The demo forecasts monthly airline passengers.
+#
+# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA`, `TIME`,
+# `VALUE` and `PERIOD` first.
+#
+# The steps:
+# 1. Plot the series.
+# 2. Hold out the last periods (the holdout) and forecast them with each method: the
+#    naive forecast (repeat the last value), the seasonal naive (repeat the last season),
+#    a moving average, exponential smoothing and trend lines.
+# 3. Score each forecast against what really happened. MAE (mean absolute error) is the
+#    typical size of a miss, in the series' own units. RMSE (root mean squared error) is
+#    similar but punishes big misses more. MSE is RMSE squared. MAPE (mean absolute
+#    percentage error) is the typical miss as a percentage.
+# 4. Refit the best method on the whole series and forecast ahead.
+#
+# Worked example: `examples/07-time-series/forecasting-baselines/`.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file.
+    "DATA": "air_passengers",
+    # The time column: dates, or period numbers such as years.
+    "TIME": "month",
+    # The number column to forecast.
+    "VALUE": "passengers",
+    # How many periods make one repeating cycle (season): 4 for quarters, 12 for months.
+    # Set to None if the series has no repeating pattern. This skips the seasonal model.
+    "PERIOD": 12,
+    # How many of the latest periods to keep aside for scoring. Match it to HORIZON, so
+    # the test asks how well each method forecasts as far ahead as you need. Use fewer
+    # on a short series, so enough is left to learn from.
+    "HOLDOUT": 12,
+    # How many recent periods the moving average averages over. More periods give a
+    # smoother forecast that reacts more slowly.
+    "MA_N": 3,
+    # Exponential smoothing averages past values, giving recent ones more weight. These
+    # are the weights (alpha) to try, from 0 to 1. Near 1 follows recent values closely.
+    # Near 0 gives a smoother, slower forecast.
+    "ALPHAS": [0.3, 0.7],
+    # Trend models to try: "linear" (straight line), "quadratic" (a curve), "seasonal"
+    # (a straight line plus the repeating pattern).
+    "TRENDS": ["linear", "quadratic", "seasonal"],
+    # How many periods to forecast after the data ends. Errors grow the further ahead
+    # you go, so ask only for as far as you need.
+    "HORIZON": 12,
+}
+
+# %%
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from dskit.data import load_table
+from dskit.eda.plots import forecast_comparison_plot
+from dskit.timeseries.errors import accuracy_table
+from dskit.timeseries.smoothing import exponential_smoothing, flat_forecast, moving_average
+from dskit.timeseries.trend import fit_trend, future_index
+
+pd.set_option("display.precision", 2)
+df = load_table(CONFIG["DATA"])
+if not pd.api.types.is_numeric_dtype(df[CONFIG["TIME"]]):
+    df[CONFIG["TIME"]] = pd.to_datetime(df[CONFIG["TIME"]])
+series = df.sort_values(CONFIG["TIME"]).set_index(CONFIG["TIME"])[CONFIG["VALUE"]].astype(float)
+trends = [t for t in CONFIG["TRENDS"] if t != "seasonal" or CONFIG["PERIOD"]]
+print(f"{len(series)} periods, {series.index[0]} to {series.index[-1]}")
+
+ax = forecast_comparison_plot(series, {}, title=CONFIG["VALUE"])
+plt.show()
+
+
+# %%
+def forecasts_for(train, index):
+    """Every configured method's forecasts for the periods in ``index``."""
+    # The naive forecast repeats the last value. Every other method has to beat it.
+    out = {"Naive (last value)": pd.Series(float(train.iloc[-1]), index=index)}
+    if CONFIG["PERIOD"]:
+        # Seasonal naive: each period repeats the same period of the last season seen.
+        last_season = train.iloc[-CONFIG["PERIOD"] :].to_numpy()
+        out["Seasonal naive"] = pd.Series(
+            [last_season[i % CONFIG["PERIOD"]] for i in range(len(index))], index=index
+        )
+    out[f"Moving average (n={CONFIG['MA_N']})"] = flat_forecast(
+        moving_average(train, n=CONFIG["MA_N"]), index
+    )
+    for alpha in CONFIG["ALPHAS"]:
+        out[f"Exp. smoothing (alpha={alpha})"] = flat_forecast(
+            exponential_smoothing(train, alpha), index
+        )
+    for kind in trends:
+        out[f"{kind} trend"] = fit_trend(train, kind, period=CONFIG["PERIOD"]).forecast(len(index))
+    return out
+
+
+# %% [markdown]
+# ## Score on the holdout
+
+# %%
+train, test = series.iloc[: -CONFIG["HOLDOUT"]], series.iloc[-CONFIG["HOLDOUT"] :]
+holdout = forecasts_for(train, test.index)
+scores = accuracy_table(test, holdout).sort_values("RMSE")
+scores
+
+# %%
+forecast_comparison_plot(
+    series, holdout, split_at=test.index[0], title="Holdout forecasts", ylabel=CONFIG["VALUE"]
+)
+plt.show()
+
+# %% [markdown]
+# ## Forecast ahead with the best method
+#
+# Keep a method only if it beats both naive rows above. One holdout is one test: treat
+# methods within a few percent of each other as a tie. For a firmer choice, repeat the
+# holdout at several end points, as the worked example does.
+
+# %%
+best = scores.index[0]
+naive_rows = [name for name in scores.index if "naive" in name.lower()]
+ahead = forecasts_for(series, future_index(series.index, CONFIG["HORIZON"]))[best]
+print(f"best on the holdout: {best} (RMSE {scores.loc[best, 'RMSE']:.1f})")
+print(f"best naive row: RMSE {scores.loc[naive_rows, 'RMSE'].min():.1f}")
+ahead.to_frame(f"forecast ({best})")

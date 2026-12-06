@@ -1,0 +1,171 @@
+"""Principal component analysis (PCA) written out step by step, plus plots.
+
+PCA finds the few directions along which your data varies most. The steps:
+standardise, build the covariance matrix, find its eigenvectors (the directions) and
+eigenvalues (how much spread each holds), sort them, and project the data.
+An eigenvector can point either way, so :func:`align_signs` picks one direction
+before you compare with scikit-learn, which chooses its own.
+
+Standardising uses ``ddof=1`` to match ``np.cov``. Then the covariance matrix of the
+standardised data equals the correlation matrix.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+
+
+def standardise(X, ddof: int = 1):
+    """Put each column on one scale (0 = average). Returns a frame or array, as given."""
+    if isinstance(X, pd.DataFrame):
+        X = X.astype(float)
+        return (X - X.mean()) / X.std(ddof=ddof)
+    X = np.asarray(X, dtype=float)
+    return (X - X.mean(axis=0)) / X.std(axis=0, ddof=ddof)
+
+
+def covariance_matrix(Z) -> np.ndarray:
+    """How each pair of columns of ``Z`` varies together (the covariance matrix)."""
+    return np.cov(np.asarray(Z, dtype=float), rowvar=False)
+
+
+def sorted_eigen(cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Eigenvalues, largest first, and their eigenvectors as columns.
+
+    ``eigh`` is the solver for symmetric matrices, such as a covariance matrix.
+    """
+    evals, evecs = np.linalg.eigh(np.asarray(cov, dtype=float))
+    idx = np.argsort(evals)[::-1]
+    return evals[idx], evecs[:, idx]
+
+
+def align_signs(vectors: np.ndarray, reference: np.ndarray | None = None) -> np.ndarray:
+    """Flip columns where needed so they always point the same way.
+
+    With ``reference`` (same shape), each column is flipped to point the same way as
+    its reference column. Without it, each column is flipped so its biggest entry is
+    positive.
+    """
+    vectors = np.array(vectors, dtype=float, copy=True)
+    if vectors.ndim == 1:
+        return align_signs(vectors[:, None], None if reference is None else
+                           np.asarray(reference)[:, None])[:, 0]  # fmt: skip
+    if reference is not None:
+        signs = np.sign(np.sum(vectors * np.asarray(reference, dtype=float), axis=0))
+    else:
+        rows = np.argmax(np.abs(vectors), axis=0)
+        signs = np.sign(vectors[rows, np.arange(vectors.shape[1])])
+    signs[signs == 0] = 1
+    return vectors * signs
+
+
+def project(Z, evecs: np.ndarray, n_components: int | None = None) -> np.ndarray:
+    """Each row's position on the main directions: standardised data times eigenvectors."""
+    evecs = np.asarray(evecs)
+    if n_components is not None:
+        evecs = evecs[:, :n_components]
+    return np.dot(np.asarray(Z, dtype=float), evecs)
+
+
+@dataclass
+class PCAResult:
+    """Everything :func:`pca_from_scratch` works out."""
+
+    eigenvalues: np.ndarray
+    components: np.ndarray  # eigenvectors as columns, sorted, signs aligned
+    scores: np.ndarray
+    explained_variance_ratio: np.ndarray
+    feature_names: list[str]
+
+    def loadings(self) -> pd.DataFrame:
+        """How much each column feeds each component (rows = columns, then PC1, PC2, ...)."""
+        cols = [f"PC{i + 1}" for i in range(self.components.shape[1])]
+        return pd.DataFrame(self.components, index=self.feature_names, columns=cols)
+
+
+def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCAResult:
+    """Run every PCA step: standardise, find directions, sort, align signs, project."""
+    names = list(X.columns) if isinstance(X, pd.DataFrame) else [
+        f"x{i}" for i in range(np.asarray(X).shape[1])
+    ]  # fmt: skip
+    Z = np.asarray(standardise(X, ddof=ddof))
+    evals, evecs = sorted_eigen(covariance_matrix(Z))
+    evecs = align_signs(evecs)
+    k = n_components or len(evals)
+    return PCAResult(
+        eigenvalues=evals,
+        components=evecs[:, :k],
+        scores=project(Z, evecs, k),
+        explained_variance_ratio=evals / evals.sum(),
+        feature_names=names,
+    )
+
+
+def explained_variance_table(eigenvalues) -> pd.DataFrame:
+    """For each component: its eigenvalue, its share of the spread, and the running total."""
+    evals = np.asarray(eigenvalues, dtype=float)
+    ratio = evals / evals.sum()
+    return pd.DataFrame(
+        {"eigenvalue": evals, "variance_ratio": ratio, "cumulative": np.cumsum(ratio)},
+        index=pd.Index([f"PC{i + 1}" for i in range(len(evals))], name="component"),
+    )
+
+
+def scree_plot(explained_variance_ratio, ax=None, title: str = "Scree plot"):
+    """Bar chart of how much of the spread each component holds."""
+    ratio = np.asarray(explained_variance_ratio, dtype=float)
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 4.5))
+    positions = np.arange(1, len(ratio) + 1)
+    ax.bar(positions, ratio, color=sns.color_palette("colorblind")[0])
+    ax.plot(positions, ratio, color="black", marker="o", linewidth=1)
+    ax.set_xticks(positions)
+    ax.set_xlabel("Principal component")
+    ax.set_ylabel("Share of total variance")
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    return ax
+
+
+def cumulative_variance_plot(
+    explained_variance_ratio, threshold: float | None = 0.9, ax=None,
+    title: str = "Cumulative explained variance",
+):  # fmt: skip
+    """Plot the share of spread kept as you keep more components."""
+    cumulative = np.cumsum(np.asarray(explained_variance_ratio, dtype=float))
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 4.5))
+    positions = np.arange(1, len(cumulative) + 1)
+    ax.plot(positions, cumulative, marker="o")
+    if threshold is not None:
+        ax.axhline(threshold, color="grey", linestyle="--", linewidth=1)
+    ax.set_ylim(0, 1.05)
+    ax.set_xticks(positions)
+    ax.set_xlabel("Number of components")
+    ax.set_ylabel("Cumulative share of variance")
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    return ax
+
+
+def embedding_scatter(coords, labels=None, ax=None, title: str = "", axis_prefix: str = "dim"):
+    """Plot data squeezed to two dimensions (by PCA, t-SNE and so on), coloured by ``labels``."""
+
+    coords = np.asarray(coords, dtype=float)
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 5.5))
+    frame = pd.DataFrame({"x": coords[:, 0], "y": coords[:, 1]})
+    if labels is not None:
+        frame["label"] = np.asarray(labels).astype(str)
+        sns.scatterplot(data=frame, x="x", y="y", hue="label", palette="colorblind",
+                        alpha=0.7, s=20, ax=ax)  # fmt: skip
+        ax.legend(title=getattr(labels, "name", None) or "label")
+    else:
+        ax.scatter(frame["x"], frame["y"], alpha=0.7, s=20)
+    ax.set_xlabel(f"{axis_prefix} 1")
+    ax.set_ylabel(f"{axis_prefix} 2")
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    return ax

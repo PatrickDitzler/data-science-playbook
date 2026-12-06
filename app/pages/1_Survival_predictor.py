@@ -1,0 +1,139 @@
+"""Titanic survival predictor: logistic regression on age, sex and passenger class."""
+
+import matplotlib.pyplot as plt
+import streamlit as st
+from charts import chart_style, push_bars, rank_bars
+from common import (
+    BACKGROUND_ROWS,
+    data_source,
+    survival_model,
+    survival_probability,
+    survival_ranking,
+    survival_why,
+)
+from guide import (
+    closing,
+    controls,
+    data_note,
+    explain_look_for,
+    explain_opening,
+    look_for,
+    opening,
+    panel,
+    results,
+    tile,
+)
+
+NAMES = {"age": "Age", "sex": "Sex", "pclass": "Passenger class"}
+CLASSES = {1: "First", 2: "Second", 3: "Third"}
+
+
+def show(fig) -> None:
+    st.pyplot(fig)
+    plt.close(fig)
+
+
+opening("survival")
+
+model = survival_model()
+
+with controls():
+    col1, col2, col3 = st.columns(3)
+    age = col1.number_input(
+        "Age (years)",
+        min_value=0.0,
+        max_value=100.0,
+        value=30.0,
+        step=1.0,
+        help="Any age from 0 to 100.",
+    )
+    sex = col2.radio(
+        "Sex",
+        options=["female", "male"],
+        horizontal=True,
+        help="As written on the passenger list.",
+    )
+    pclass = col3.selectbox(
+        "Passenger class",
+        options=[1, 2, 3],
+        format_func=CLASSES.get,
+        help="First class was the most expensive ticket. Third was the cheapest.",
+    )
+    data_note(data_source("titanic"))
+
+probability = survival_probability(model, age, sex, pclass)
+with results():
+    left, right = st.columns([1, 2], gap="medium", vertical_alignment="center")
+    with left:
+        tile(
+            "Estimated chance of survival",
+            f"{probability:.0%}",
+            f"In plain words: the model thinks about {round(probability * 10)} in 10 "
+            "passengers like this survived.",
+        )
+    with right:
+        st.progress(probability)
+        st.caption(
+            "This is a teaching model of a historical event. It is not a prediction about any "
+            "person."
+        )
+        st.caption(
+            f"On passengers it did not learn from, the model guesses survival right "
+            f"{model.held_out_accuracy_:.0%} of the time."
+        )
+look_for("survival")
+
+why = survival_why(age, sex, pclass)
+with panel("Why this prediction?", ":material/help:"):
+    explain_opening("survival_why")
+    base, chance, shap_table = why["base"], why["chance"], why["shap"]
+    labels = [f"{NAMES[f]} = {CLASSES.get(int(v), v) if f == 'pclass' else v}"
+              for f, v in zip(shap_table["feature"], shap_table["value"], strict=True)]  # fmt: skip
+    with chart_style():
+        fig, ax = plt.subplots(figsize=(7, 2.6))
+        push_bars(
+            ax,
+            labels,
+            shap_table["contribution"] * 100,
+            xlabel="push on the chance (percentage points)",
+            title=f"From the average passenger ({base:.0%}) to yours ({chance:.0%})",
+        )
+        show(fig)
+    st.markdown(
+        f"In plain words: the average passenger had a {base:.0%} chance. The three SHAP bars "
+        f"sum to {shap_table['contribution'].sum() * 100:+.1f} points. Added to the average, "
+        f"they give this passenger's {chance:.0%}."
+    )
+    st.caption(f"SHAP's average is over {BACKGROUND_ROWS} sampled passengers with a known age.")
+    with st.expander("Show the numbers"):
+        st.dataframe(
+            shap_table.assign(
+                fact=shap_table["feature"].map(NAMES),
+                value=shap_table["value"].astype(str),
+                shap_points=(shap_table["contribution"] * 100).round(1),
+            )[["fact", "value", "shap_points"]],
+            hide_index=True,
+        )
+    explain_look_for("survival_why")
+
+ranking = survival_ranking()
+with panel("Across everyone", ":material/groups:"):
+    explain_opening("survival_everyone")
+    with chart_style():
+        fig, ax = plt.subplots(figsize=(7, 2.2))
+        rank_bars(
+            ax,
+            ranking["feature"].map(NAMES),
+            ranking["mean_abs_shap"] * 100,
+            xlabel="average push, either way (percentage points)",
+            title=f"How far each fact moves the chance, over {ranking['passengers'][0]} passengers",
+        )
+        show(fig)
+    st.caption(
+        "Each bar is the average size of one fact's SHAP push, ignoring its direction. "
+        "The passengers are a fixed random sample of the ones the model learned from, so "
+        "the ranking stays put as you change the controls."
+    )
+    explain_look_for("survival_everyone")
+
+closing("survival")

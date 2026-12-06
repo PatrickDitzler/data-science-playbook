@@ -1,0 +1,61 @@
+name: ci
+
+# Pushes to master and pull requests. A branch push alone does not run, so a pull request runs once.
+# "Run workflow" on the Actions page (workflow_dispatch) also runs the macOS job.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The full check: lint, format, unit tests and every notebook in FAST mode.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # Pinned by version tag, which is easy to read and update. The job only reads the repo.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the scrub test reads every commit, not only the latest
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install Python from .python-version
+        run: uv python install
+      - name: Run the setup script with every extra (it also runs poe doctor)
+        run: bash setup.sh --full
+      - name: Lint, format, unit tests and FAST-mode notebooks
+        run: uv run poe check
+
+  # Windows and macOS: the setup script (which runs poe doctor) and the unit tests only,
+  # so CI stays cheap. macOS minutes cost more than Linux minutes on a private repo, so
+  # macOS (Apple silicon) runs only when the workflow is started by hand.
+  other-systems:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest", "macos-latest"]') || fromJSON('["windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install Python from .python-version
+        run: uv python install
+      - name: Run the setup script with every extra (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File setup.ps1 -Full
+      - name: Run the setup script with every extra (macOS)
+        if: runner.os == 'macOS'
+        run: bash setup.sh --full
+      - name: Unit tests
+        run: uv run pytest tests/unit -n 2

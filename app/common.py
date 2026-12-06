@@ -1,0 +1,247 @@
+"""Shared helpers for the Streamlit pages: data loading and model training.
+
+Models use scikit-learn only, so the app runs on a free host without TensorFlow or
+PyTorch. Each one trains in seconds on first use, then Streamlit keeps it in memory
+(``st.cache_resource``) for every later visitor.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+APP_DIR = Path(__file__).resolve().parent
+ROOT = APP_DIR.parent
+if str(ROOT / "src") not in sys.path:  # allow `streamlit run` without an installed package
+    sys.path.insert(0, str(ROOT / "src"))
+
+from dskit import settings
+from dskit.data import load_dataset, registry
+from dskit.data.loaders import is_stand_in
+
+
+@st.cache_data(show_spinner=False)
+def dataset(name: str):
+    """Load a listed dataset once, then keep it in memory (full data, sample or made up).
+
+    If the full data is not on this computer, it is downloaded once into data/raw when
+    that is possible. Otherwise the small shared sample or made-up data is used.
+    """
+    return load_dataset(name)
+
+
+def data_source(name: str) -> str:
+    """One plain line saying which data a page is using, and how to get the full data."""
+    entry = registry.get(name)
+    frame = dataset(name)
+    rows = len(frame)
+    if not settings.FAST and entry.is_cached() and not is_stand_in(frame):
+        return f"Data: the full dataset, {rows:,} rows, saved on this computer in data/raw."
+    kind = "made-up data with the same columns" if is_stand_in(frame) else "a small sample"
+    get = (
+        "The full data is not redistributable; bring your own copy (see docs/data-sources.md)."
+        if entry.kind == "local"
+        else f"For the full data, run `{entry.how_to_get()}`."
+    )
+    return f"Data: {kind}, {rows:,} rows, because the full data is not on this computer. {get}"
+
+
+# Survival model
+
+SURVIVAL_FEATURES = ["age", "sex", "pclass"]
+
+
+def train_survival_model():
+    """Logistic regression on age, sex and passenger class, as one Pipeline."""
+    from sklearn.compose import ColumnTransformer
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import cross_val_score
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+    titanic = dataset("titanic")
+    X = titanic[SURVIVAL_FEATURES].astype({"pclass": "string", "sex": "string"})
+    y = titanic["survived"].astype(int)
+    prep = ColumnTransformer(
+        [
+            (
+                "age",
+                Pipeline(
+                    [("impute", SimpleImputer(strategy="median")), ("scale", StandardScaler())]
+                ),
+                ["age"],
+            ),
+            ("cat", OneHotEncoder(handle_unknown="ignore"), ["sex", "pclass"]),
+        ]
+    )
+    model = Pipeline([("prep", prep), ("model", LogisticRegression(max_iter=1000))])
+    # Accuracy on passengers held out from training: 5 rounds, each holding out a fifth.
+    held_out_accuracy = cross_val_score(model, X, y, cv=5, scoring="accuracy").mean()
+    model.fit(X, y)
+    model.held_out_accuracy_ = held_out_accuracy
+    return model
+
+
+@st.cache_resource(show_spinner="Training the survival model...")
+def survival_model():
+    return train_survival_model()
+
+
+def survival_inputs(frame: pd.DataFrame) -> pd.DataFrame:
+    """The model's three inputs, with sex and class as text, as the model expects them."""
+    return frame[SURVIVAL_FEATURES].astype({"age": float, "pclass": "string", "sex": "string"})
+
+
+def survival_row(age: float, sex: str, pclass: int) -> pd.DataFrame:
+    """One passenger as a one-row table of model inputs."""
+    return survival_inputs(pd.DataFrame({"age": [age], "sex": [sex], "pclass": [str(pclass)]}))
+
+
+def survival_probability(model, age: float, sex: str, pclass: int) -> float:
+    return float(model.predict_proba(survival_row(age, sex, pclass))[0, 1])
+
+
+# Explanations. Each one is cached, so moving a control only explains what changed.
+
+#: made-up reviews LIME scores around one review
+LIME_TEXT_SAMPLES = 500
+#: passengers explained for the "Across everyone" ranking
+SHAP_SAMPLE = 200
+#: passengers that stand for "typical" in SHAP's average
+BACKGROUND_ROWS = 100
+
+
+@st.cache_data(show_spinner=False)
+def survival_background() -> pd.DataFrame:
+    """A fixed sample of passengers with a known age: SHAP's typical passengers."""
+    passengers = survival_inputs(dataset("titanic")).dropna()
+    rows = min(len(passengers), BACKGROUND_ROWS)
+    return passengers.sample(rows, random_state=settings.SEED).reset_index(drop=True)
+
+
+@st.cache_data(show_spinner="Working out why...")
+def survival_why(age: float, sex: str, pclass: int) -> dict:
+    """SHAP for one passenger, in probability units.
+
+    Returns the SHAP table (``shap_row``), the base value (the average chance over the
+    background passengers) and the model's chance for this passenger.
+    """
+    from dskit.explain import shap_row, shap_values_for
+
+    model, background = survival_model(), survival_background()
+    result = shap_values_for(
+        model, survival_row(age, sex, pclass), background=background, seed=settings.SEED
+    )
+    return {
+        "shap": shap_row(result, 0),
+        "base": result.base_value,
+        "chance": float(result.model_output[0]),
+    }
+
+
+@st.cache_data(show_spinner="Ranking the inputs across passengers...")
+def survival_ranking() -> pd.DataFrame:
+    """SHAP's overall ranking: the mean size of each input's push over sampled passengers."""
+    from dskit.explain import shap_importance, shap_values_for
+
+    passengers = survival_inputs(dataset("titanic"))
+    sample = passengers.sample(min(len(passengers), SHAP_SAMPLE), random_state=settings.SEED)
+    result = shap_values_for(
+        survival_model(), sample, background=survival_background(), seed=settings.SEED
+    )
+    return shap_importance(result).assign(passengers=len(sample))
+
+
+# Income model
+
+INCOME_NUMERIC = ["age", "education_num", "hours_per_week", "capital_gain", "capital_loss"]
+INCOME_CATEGORICAL = ["workclass", "marital_status", "occupation", "relationship", "sex"]
+
+
+def train_income_model():
+    """Logistic regression for income > 50K. Returns the model and scores on held-back rows."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import train_test_split
+
+    from dskit.tabular.pipelines import build_preprocessor, make_pipeline
+
+    adult = dataset("adult_income").copy()
+    for col in INCOME_CATEGORICAL:  # missing values become their own "nan" level
+        adult[col] = adult[col].astype("str")
+    y = (adult["class"].astype("str").str.strip().str.rstrip(".") == ">50K").astype(int)
+    X = adult[INCOME_NUMERIC + INCOME_CATEGORICAL]
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.3, random_state=settings.SEED, stratify=y
+    )
+    model = make_pipeline(
+        build_preprocessor(INCOME_NUMERIC, INCOME_CATEGORICAL), LogisticRegression(max_iter=2000)
+    ).fit(X_train, y_train)
+    return {"model": model, "y_test": y_test.to_numpy(), "proba": model.predict_proba(X_test)[:, 1]}
+
+
+@st.cache_resource(show_spinner="Training the income classifier...")
+def income_model():
+    return train_income_model()
+
+
+# Sentiment model
+
+
+def train_sentiment_model():
+    """TF-IDF plus logistic regression on movie reviews, the standard simple approach.
+
+    A fifth of the reviews is held back to measure accuracy, which the page shows.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import train_test_split
+    from sklearn.pipeline import Pipeline
+
+    reviews = dataset("imdb_reviews")
+    reviews = reviews.sample(n=min(len(reviews), 20_000), random_state=settings.SEED)
+    train, test = train_test_split(
+        reviews, test_size=0.2, random_state=settings.SEED, stratify=reviews["label"]
+    )
+    model = Pipeline(
+        [
+            ("tfidf", TfidfVectorizer(min_df=2, ngram_range=(1, 2), sublinear_tf=True)),
+            ("model", LogisticRegression(max_iter=2000, C=4.0)),
+        ]
+    )
+    model.fit(train["text"].astype(str), train["label"].astype(int))
+    model.n_reviews_ = len(train)  # the page says how many reviews the model learned from
+    model.n_test_ = len(test)
+    model.test_accuracy_ = model.score(test["text"].astype(str), test["label"].astype(int))
+    return model
+
+
+@st.cache_resource(show_spinner="Training the sentiment model...")
+def sentiment_model():
+    return train_sentiment_model()
+
+
+def word_contributions(model, text: str, top: int = 10) -> pd.DataFrame:
+    """Words in ``text`` with the largest positive and negative contributions to the score."""
+    tfidf, clf = model.named_steps["tfidf"], model.named_steps["model"]
+    row = tfidf.transform([text])
+    names = tfidf.get_feature_names_out()
+    contrib = row.multiply(clf.coef_[0]).tocsr()
+    frame = pd.DataFrame(
+        {"term": names[contrib.indices], "contribution": contrib.data}
+    ).sort_values("contribution")
+    frame["direction"] = frame["contribution"].map(lambda v: "positive" if v > 0 else "negative")
+    picked = pd.concat([frame.head(top), frame.tail(top)]).drop_duplicates("term")
+    return picked.sort_values("contribution", ascending=False).reset_index(drop=True)
+
+
+@st.cache_data(show_spinner="Working out which words mattered...")
+def sentiment_why(text: str) -> pd.DataFrame:
+    """LIME's word weights for one review, positive towards a positive review."""
+    from dskit.explain import lime_text
+
+    model = sentiment_model()
+    return lime_text(model.predict_proba, text, num_samples=LIME_TEXT_SAMPLES, seed=settings.SEED)

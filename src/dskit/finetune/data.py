@@ -1,0 +1,210 @@
+"""Turn data tables into what the trainers need.
+
+* :func:`test_subset` / :func:`training_split`: the fixed test rows, and a training and
+  validation split from the rest. Both keep the same label mix as the data (stratified).
+* :func:`tokenize_frame`: turn text and label columns into a ``datasets.Dataset`` of tokens.
+* :func:`make_sentiment_pairs`, :func:`chat_prompt`, :func:`chat_dataset`: question and
+  answer pairs in the model's own chat format. The model learns from the answer only.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pandas as pd
+from sklearn.model_selection import train_test_split
+
+from dskit import settings
+
+#: Number of movie reviews in the shared test subset (the classical models use it too)
+TEST_SUBSET_SIZE = 1_000
+#: Instruction put before every review in the LoRA task
+SENTIMENT_INSTRUCTION = (
+    "Classify the sentiment of the movie review below. Answer with exactly one line: "
+    "'sentiment: positive' or 'sentiment: negative'."
+)
+SENTIMENT_NAMES = ("negative", "positive")
+_BREAKS = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_SPACES = re.compile(r"\s+")
+
+
+def clean_review(text: str) -> str:
+    """Replace HTML line breaks with spaces and squeeze repeated spaces to one."""
+    return _SPACES.sub(" ", _BREAKS.sub(" ", str(text))).strip()
+
+
+def test_subset(
+    df: pd.DataFrame,
+    n: int = TEST_SUBSET_SIZE,
+    *,
+    label_column: str = "label",
+    split_column: str = "split",
+    seed: int = settings.SEED,
+) -> pd.DataFrame:
+    """The fixed test subset: ``n // 2`` reviews per label from the ``test`` split.
+
+    Rule: keep rows whose ``split`` is ``"test"`` (all rows if there is no split column).
+    Then ``groupby(label).sample(n=n // 2, random_state=seed)`` and sort by the original
+    index. The index stays, so other notebooks can line up with the same rows.
+    """
+    pool = df[df[split_column] == "test"] if split_column in df.columns else df
+    per_label = n // 2
+    smallest = pool[label_column].value_counts().min()
+    if smallest < per_label:
+        raise ValueError(f"only {smallest} rows in the smallest class, but {per_label} are needed")
+    return pool.groupby(label_column).sample(n=per_label, random_state=seed).sort_index()
+
+
+def training_pool(
+    df: pd.DataFrame, exclude: pd.DataFrame | None = None, *, split_column: str = "split"
+) -> pd.DataFrame:
+    """Rows you can train on: the ``train`` split if there is one, else all rows.
+
+    Rows whose index is in ``exclude``, such as the test subset, are always dropped.
+    """
+    pool = df
+    if split_column in df.columns and (df[split_column] == "train").any():
+        pool = df[df[split_column] == "train"]
+    if exclude is not None:
+        pool = pool.drop(index=exclude.index, errors="ignore")
+    return pool
+
+
+def training_split(
+    pool: pd.DataFrame,
+    n_train: int,
+    n_eval: int,
+    *,
+    label_column: str = "label",
+    seed: int = settings.SEED,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Draw ``n_train`` training and ``n_eval`` validation rows, keeping the label mix."""
+    wanted = n_train + n_eval
+    if wanted > len(pool):
+        raise ValueError(f"asked for {wanted} rows but the pool has {len(pool)}")
+    if wanted < len(pool):
+        pool, _ = train_test_split(
+            pool, train_size=wanted, stratify=pool[label_column], random_state=seed
+        )
+    train, valid = train_test_split(
+        pool, test_size=n_eval, stratify=pool[label_column], random_state=seed
+    )
+    return train, valid
+
+
+def tokenize_frame(
+    df: pd.DataFrame,
+    tokenizer,
+    text_column: str,
+    label_column: str | None = None,
+    *,
+    max_length: int = 256,
+):
+    """Build a ``datasets.Dataset`` of ``input_ids``, ``attention_mask`` and ``labels``.
+
+    Texts are cut to ``max_length`` tokens. Padding happens later, batch by batch.
+    """
+    from datasets import Dataset
+
+    enc = tokenizer(
+        [str(t) for t in df[text_column]], truncation=True, max_length=max_length, padding=False
+    )
+    columns = {"input_ids": enc["input_ids"], "attention_mask": enc["attention_mask"]}
+    if label_column is not None:
+        columns["labels"] = [int(v) for v in df[label_column]]
+    return Dataset.from_dict(columns)
+
+
+def make_sentiment_pairs(
+    df: pd.DataFrame,
+    text_column: str = "text",
+    label_column: str = "label",
+    *,
+    instruction: str = SENTIMENT_INSTRUCTION,
+    names: tuple[str, str] = SENTIMENT_NAMES,
+) -> pd.DataFrame:
+    """Build ``prompt`` (instruction plus review) and ``response`` pairs.
+
+    The response is the single line ``sentiment: positive`` or ``sentiment: negative``.
+    The original label stays in a ``label`` column, and the index is kept.
+    """
+    prompts = [f"{instruction}\n\nReview: {clean_review(t)}" for t in df[text_column]]
+    responses = [f"sentiment: {names[int(v)]}" for v in df[label_column]]
+    return pd.DataFrame(
+        {"prompt": prompts, "response": responses, "label": df[label_column].astype(int)},
+        index=df.index,
+    )
+
+
+def _ids(tokenizer, text: str) -> list[int]:
+    return tokenizer(text, add_special_tokens=False)["input_ids"]
+
+
+def chat_prompt(prompt: str, tokenizer) -> str:
+    """Wrap ``prompt`` as a user message in the model's chat format, ready for an answer."""
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True
+    )
+
+
+def _chat_parts(prompt: str, response: str, tokenizer) -> tuple[str, str]:
+    """Split one formatted chat into its prompt part and answer part."""
+    head = chat_prompt(prompt, tokenizer)
+    full = tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}, {"role": "assistant", "content": response}],
+        tokenize=False,
+    )
+    if full.startswith(head):
+        return head, full[len(head) :]
+    return head, response + (tokenizer.eos_token or "")
+
+
+def prompt_token_budget(tokenizer, max_length: int, response: str = "sentiment: negative") -> int:
+    """Tokens left for the user prompt after the chat format and the answer."""
+    head, tail = _chat_parts("", response, tokenizer)
+    overhead = len(_ids(tokenizer, head)) + len(_ids(tokenizer, tail))
+    budget = max_length - overhead
+    if budget < 8:
+        raise ValueError(
+            f"max_length {max_length} leaves only {budget} tokens for the prompt. Raise max_length"
+        )
+    return budget
+
+
+def clip_prompt(prompt: str, tokenizer, max_tokens: int) -> str:
+    """Keep the first ``max_tokens`` tokens of ``prompt``, turned back into text."""
+    ids = _ids(tokenizer, prompt)
+    if len(ids) <= max_tokens:
+        return prompt
+    return tokenizer.decode(ids[:max_tokens], skip_special_tokens=True)
+
+
+def chat_dataset(
+    df: pd.DataFrame,
+    tokenizer,
+    prompt_column: str = "prompt",
+    response_column: str = "response",
+    *,
+    max_length: int = 256,
+):
+    """Build a ``datasets.Dataset`` to train a text-generating model on chat pairs.
+
+    Each prompt is cut so prompt plus answer fit in ``max_length`` tokens. The prompt's
+    ``labels`` are ``-100``, so the model is graded on the answer only.
+    """
+    from datasets import Dataset
+
+    longest = max((str(r) for r in df[response_column]), key=len)
+    budget = prompt_token_budget(tokenizer, max_length, longest)
+    input_ids, masks, labels = [], [], []
+    for prompt, response in zip(df[prompt_column], df[response_column], strict=True):
+        head, tail = _chat_parts(
+            clip_prompt(str(prompt), tokenizer, budget), str(response), tokenizer
+        )
+        head_ids, tail_ids = _ids(tokenizer, head), _ids(tokenizer, tail)
+        ids = (head_ids + tail_ids)[:max_length]
+        lab = ([-100] * len(head_ids) + tail_ids)[:max_length]
+        input_ids.append(ids)
+        masks.append([1] * len(ids))
+        labels.append(lab)
+    return Dataset.from_dict({"input_ids": input_ids, "attention_mask": masks, "labels": labels})

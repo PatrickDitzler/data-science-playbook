@@ -1,0 +1,228 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Keras classifier for tabular data template
+#
+# Can a small neural network predict a yes/no outcome from a table? On tables, tree
+# models such as gradient boosting often do as well or better. So fit one of those
+# first (`binary_classification`), and use this template when you want to compare, or
+# when the network is part of a larger system.
+#
+# A neural network is layers of simple units that each weigh their inputs. Training
+# nudges the weights, a small batch of rows at a time, to cut the errors. Edit only the
+# `CONFIG` cell: your file, the column to predict, its "yes" value and the input
+# columns. Then run every cell from the top. The demo predicts which Titanic passengers
+# survived, the same data as `binary_classification`. So you can compare the two
+# templates' test ROC AUC directly. That comparison is your baseline.
+#
+# The steps:
+# 1. Split the rows into training, validation and test sets. Validation rows watch
+#    training. Test rows stay unseen until the final score.
+# 2. Prepare the columns, learning the preparation from the training rows only. Numbers
+#    are put on one scale. Text columns become 0/1 columns. PCA (principal component
+#    analysis) can shrink many inputs into fewer combined ones.
+# 3. Train the network. Early stopping ends training once the validation score stops
+#    improving, before the network starts to memorise the training rows (overfitting).
+#    Class weights can make rare cases count for more.
+# 4. Choose a threshold on the validation rows, the probability at or above which the
+#    model says "yes".
+# 5. Score the model on the test set.
+# 6. Save the model, load it again and check it gives the same answers.
+#
+# Worked examples: `examples/04-classification/mushroom-safety/` and
+# `examples/04-classification/symptom-screening/`.
+
+# %%
+# If the libraries this notebook needs are missing, stop here and show the install command.
+from dskit.extras import require
+
+require("deep")
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file.
+    "DATA": "titanic",
+    # The yes/no column to predict.
+    "TARGET": "survived",
+    # The value in TARGET that means "yes" (class 1). Here 1 means the passenger survived.
+    "POSITIVE_LABEL": 1,
+    # Number columns to use as inputs. Use [] if you have none.
+    "NUMERIC": ["age", "sibsp", "parch", "fare"],
+    # Text columns to use as inputs.
+    "CATEGORICAL": ["sex", "embarked", "who", "class"],
+    # The network's hidden layers, as the number of units in each. [64] is one layer
+    # of 64. Add layers, such as [64, 32], only if a simpler network falls short.
+    "HIDDEN": [64],
+    # Dropout switches off this share of units at random while training, which helps
+    # stop the network memorising the training rows. Try 0.2 if the validation loss
+    # rises while the training loss keeps falling. 0 means none.
+    "DROPOUT": 0.0,
+    # Set to a share such as 0.95 to shrink the inputs with PCA first, keeping 95% of
+    # the variation. Try it when you have hundreds of input columns. None skips it.
+    "PCA_VARIANCE": None,
+    # Set to "balanced" to make the rarer answer count for more. Use it when "yes" is rare.
+    "CLASS_WEIGHTS": None,
+    # The model says "yes" when its probability is at least this. Lower it to catch more
+    # "yes" cases, at the cost of more false alarms. Set it from the validation table.
+    "THRESHOLD": 0.5,
+    # The most passes over the training data (epochs). Early stopping can end sooner.
+    "EPOCHS": 50,
+    # How many rows the network sees before each update. 32 is a common default.
+    "BATCH_SIZE": 32,
+    # The share of rows kept aside for the final test (0.2 = 20%).
+    "TEST_SIZE": 0.2,
+    # The share of the remaining rows used for validation, to watch training and set
+    # the threshold.
+    "VAL_SIZE": 0.2,
+    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Set to None to use every row.
+    "MAX_ROWS": 50_000,
+    # "auto" uses a GPU if TensorFlow can (not on native Windows), else the CPU.
+    # "cpu" or "gpu" forces one. The DSKIT_DEVICE environment variable overrides it.
+    "DEVICE": "auto",
+}
+
+# %%
+from dskit import device
+
+DEVICE = device.pick(CONFIG["DEVICE"], "keras")  # before TensorFlow loads
+
+import matplotlib.pyplot as plt
+from sklearn.decomposition import PCA
+from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+
+from dskit import settings
+from dskit.data import load_table
+from dskit.deep.keras_tabular import (
+    build_dense_classifier,
+    predict_proba,
+    save_and_reload,
+    summary_frame,
+    to_dense,
+)
+from dskit.deep.training import (
+    balanced_class_weights,
+    early_stopping,
+    epochs_run,
+    plot_history,
+    set_seed,
+)
+from dskit.eda.plots import confusion_heatmap
+from dskit.tabular.pipelines import build_preprocessor
+from dskit.tabular.thresholds import threshold_table
+
+set_seed(settings.SEED)
+df = load_table(CONFIG["DATA"])
+# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
+text_cols = df.select_dtypes("string").columns
+df[text_cols] = df[text_cols].astype("str")
+if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
+    df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
+df = df.dropna(subset=[CONFIG["TARGET"]])
+features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
+X = df[features]
+y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
+
+X_rest, X_test, y_rest, y_test = train_test_split(
+    X, y, test_size=CONFIG["TEST_SIZE"], stratify=y, random_state=settings.SEED
+)
+X_train, X_val, y_train, y_val = train_test_split(
+    X_rest, y_rest, test_size=CONFIG["VAL_SIZE"], stratify=y_rest, random_state=settings.SEED
+)
+print(f"{len(df):,} rows; train {len(X_train):,}, validation {len(X_val):,}, test {len(X_test):,}")
+print(f"share of class 1 ({CONFIG['POSITIVE_LABEL']!r}) in train: {y_train.mean():.3f}")
+
+# %% [markdown]
+# ## Preprocess
+#
+# The preparation is learned from the training rows only, then applied to the
+# validation and test rows. This keeps the test rows unseen.
+
+# %%
+steps = [("prep", build_preprocessor(CONFIG["NUMERIC"], CONFIG["CATEGORICAL"]))]
+if CONFIG["PCA_VARIANCE"]:
+    steps.append(("pca", PCA(n_components=CONFIG["PCA_VARIANCE"], random_state=settings.SEED)))
+preprocess = Pipeline(steps)
+
+X_train_t = to_dense(preprocess.fit_transform(X_train))
+X_val_t = to_dense(preprocess.transform(X_val))
+X_test_t = to_dense(preprocess.transform(X_test))
+print(f"{X.shape[1]} columns -> {X_train_t.shape[1]} model inputs")
+
+# %% [markdown]
+# ## Train
+#
+# Loss is the network's error score while it learns: lower is better. In the charts,
+# training and validation lines that stay close are a good sign. A validation line that
+# turns upward means the network is memorising the training rows.
+
+# %%
+model = build_dense_classifier(X_train_t.shape[1], CONFIG["HIDDEN"], dropout=CONFIG["DROPOUT"])
+class_weight = balanced_class_weights(y_train) if CONFIG["CLASS_WEIGHTS"] == "balanced" else None
+print("class weights:", class_weight)
+
+history = model.fit(
+    X_train_t, y_train.to_numpy(),
+    validation_data=(X_val_t, y_val.to_numpy()),
+    epochs=settings.pick(2, CONFIG["EPOCHS"]), batch_size=CONFIG["BATCH_SIZE"],
+    class_weight=class_weight, callbacks=[early_stopping(patience=5)], verbose=0,
+)  # fmt: skip
+print(f"trained {epochs_run(history)} epochs")
+summary_frame(model)
+
+# %%
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+plot_history(history, "loss", ax=axes[0])
+plot_history(history, "accuracy", ax=axes[1])
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ## Choose a threshold on the validation rows
+#
+# This table shows how the two kinds of error change with the threshold. It uses the
+# validation rows, so the test rows stay unseen. Set `THRESHOLD` in `CONFIG` from it.
+
+# %%
+p_val = predict_proba(model, X_val_t)
+table = threshold_table(y_val, p_val, [0.1, 0.3, 0.5, 0.7, 0.9])
+table[["threshold", "fn", "fp", "precision", "recall"]].rename(
+    columns={"fn": "missed class 1", "fp": "false alarms"}
+)
+
+# %% [markdown]
+# ## Evaluate on the test set
+#
+# Score the test rows once, with the threshold you chose above. ROC AUC says how well
+# the scores rank "yes" above "no": 0.5 is guessing, 1 is perfect. In the report, recall
+# is the share of real cases found and precision is the share of flags that are right.
+# F1 balances the two.
+
+# %%
+p_test = predict_proba(model, X_test_t)
+y_pred = (p_test >= CONFIG["THRESHOLD"]).astype(int)
+labels = [f"not {CONFIG['POSITIVE_LABEL']}", str(CONFIG["POSITIVE_LABEL"])]
+print(f"ROC AUC: {roc_auc_score(y_test, p_test):.4f}  (threshold {CONFIG['THRESHOLD']})")
+print(classification_report(y_test, y_pred, target_names=labels, digits=4, zero_division=0))
+confusion_heatmap(confusion_matrix(y_test, y_pred), labels, title="Test set")
+plt.show()
+
+# %% [markdown]
+# ## Save and reload
+#
+# This saves to a temporary folder. To keep the model, pass a path ending in `.keras`
+# under `data/processed/`. Save the fitted `preprocess` pipeline next to it, because the
+# model needs its inputs prepared the same way. Never commit model files.
+
+# %%
+_, max_difference = save_and_reload(model, X_test_t)
+print(f"largest prediction difference after reload: {max_difference:.2e}")

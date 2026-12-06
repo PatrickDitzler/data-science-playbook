@@ -1,0 +1,442 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # A hypothesis-testing cookbook: penguins and restaurant tips
+#
+# **Is this difference real, or could it be luck?** It is the most common question in
+# data work. Get it wrong and you act on noise, or miss something that matters.
+#
+# To answer it, you pick a statistical test that fits your data. This notebook covers
+# the everyday cases on two small public datasets:
+#
+# * Is an average different from a target value?
+# * Do two groups differ?
+# * Do paired measurements differ?
+# * Do counts match what you expected?
+# * Are two categories related?
+# * Do several groups differ?
+#
+# Every test reports a p-value. That is the chance of seeing a difference at least this
+# big if there were really none. Small (below 0.05 here) means a difference this big
+# would be rare if there were really none. It is not the chance that the difference is
+# real.
+#
+# On a big sample, a tiny p-value can come from a difference too small to matter. So
+# every test also reports an effect size, which says how big the difference is. You
+# also check each test's assumptions before trusting its result.
+#
+# The effect sizes you meet here:
+# * Cohen's d (d_z for paired data): the gap between averages, in standard deviations.
+# * Rank-biserial r: from -1 to 1, how often values in one group beat the other's.
+# * Cohen's w and Cramer's V: how far counts sit from "no link", from 0 upwards.
+# * Eta squared and epsilon squared: the share of variation that lines up with the group.
+#
+# Labels such as "small" or "large" are rough conventions, not rules.
+#
+# **Data:** Palmer penguins (CC0) and the restaurant tips data from Bryant and Smith
+# (1995), both loaded through seaborn.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy import stats
+from statsmodels.stats.multitest import multipletests
+from statsmodels.stats.power import TTestIndPower
+
+from dskit.data import load_dataset
+from dskit.eda.plots import box_by_group
+from dskit.stats.tests import (
+    chi_square_gof,
+    chi_square_independence,
+    compare_groups,
+    decision_table,
+    equal_variance,
+    kruskal_wallis,
+    mann_whitney,
+    normality_by_group,
+    one_sample_t,
+    one_way_anova,
+    paired_t,
+    results_table,
+    tukey_hsd,
+    two_sample_t,
+    wilcoxon_signed_rank,
+)
+
+pd.set_option("display.precision", 4)
+pd.set_option("display.max_colwidth", 120)
+ALPHA = 0.05
+
+# %% [markdown]
+# ## Choosing a test
+#
+# Start from your question and the type of data. Most questions have two tests:
+#
+# * The **parametric** test assumes the data in each group is roughly normal (a
+#   bell-shaped curve), or that the groups are large.
+# * The **rank-based** test replaces values with their rank order, so it needs no bell
+#   curve. The cost: it finds real differences a little less often when the data
+#   really is normal.
+
+# %%
+decision_table()
+
+# %% [markdown]
+# ## The data
+
+# %%
+penguins = load_dataset("penguins").dropna().reset_index(drop=True)
+tips = load_dataset("tips")
+tips["tip_pct"] = tips["tip"] / tips["total_bill"] * 100
+print(f"penguins: {len(penguins)} complete rows; tips: {len(tips)} restaurant bills")
+tips[["total_bill", "tip", "tip_pct", "size"]].describe()
+
+# %%
+fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
+axes[0].hist(tips["tip_pct"], bins=30)
+axes[0].axvline(15, color="black", linestyle="--")
+axes[0].set(xlabel="tip as % of bill", ylabel="bills", title="Tip percentage")
+box_by_group(penguins, "species", "flipper_length_mm", ax=axes[1])
+axes[1].set_title("Flipper length by species")
+box_by_group(tips, "day", "tip_pct", ax=axes[2], order=["Thur", "Fri", "Sat", "Sun"])
+axes[2].set_title("Tip percentage by day")
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ## Is a mean different from a benchmark? One-sample t-test
+#
+# A common rule of thumb is a 15% tip. Do these diners tip 15% on average? The
+# one-sample t-test compares one average with a fixed value.
+
+# %%
+tip_vs_15 = one_sample_t(tips["tip_pct"], 15, alpha=ALPHA, name="mean tip percentage")
+print(tip_vs_15)
+
+# %% [markdown]
+# The t-test assumes the average would follow a bell curve if you repeated the sample.
+# With a few hundred bills, that holds even though tip percentages are lopsided. A Q-Q
+# plot compares the data with a bell curve. If they match, the dots form a straight
+# line. Here the line bends at the top because of a few unusually generous tips.
+#
+# The table runs the Shapiro-Wilk test, which asks whether the data could come from a
+# bell curve. As a rank-based check, run the Wilcoxon signed-rank test against 15.
+
+# %%
+normality_by_group(tips, None, "tip_pct")
+
+# %%
+fig, ax = plt.subplots(figsize=(5.5, 4.5))
+stats.probplot(tips["tip_pct"], dist="norm", plot=ax)
+ax.set_title("Q-Q plot: tip percentage")
+plt.show()
+
+tip_vs_15_rank = wilcoxon_signed_rank(tips["tip_pct"], np.full(len(tips), 15.0),
+                                      alpha=ALPHA, labels=("tip percentage", "15%"))  # fmt: skip
+print(tip_vs_15_rank)
+
+# %% [markdown]
+# ## Do two independent groups differ? Welch's t-test and Mann-Whitney
+#
+# Do smokers and non-smokers tip a different share of the bill? Use Welch's t-test by
+# default. Unlike the classic Student's t-test, it does not assume both groups have the
+# same variance (spread). So it stays correct when they do not.
+#
+# Levene's test checks whether the spreads differ. Mann-Whitney is the rank-based
+# version of the two-group comparison.
+
+# %%
+smokers = tips.loc[tips["smoker"] == "Yes", "tip_pct"]
+non_smokers = tips.loc[tips["smoker"] == "No", "tip_pct"]
+
+print(equal_variance(tips, "smoker", "tip_pct", alpha=ALPHA))
+normality_by_group(tips, "smoker", "tip_pct")
+
+# %%
+smoker_t = two_sample_t(smokers, non_smokers, alpha=ALPHA, labels=("smokers", "non-smokers"))
+smoker_mw = mann_whitney(smokers, non_smokers, alpha=ALPHA, labels=("smokers", "non-smokers"))
+print(smoker_t)
+print(smoker_mw)
+
+# %% [markdown]
+# A test that finds nothing only rules out gaps it could detect. The minimum
+# detectable effect is the smallest gap this sample finds 80% of the time. That 80% is
+# called the power of the test.
+#
+# The gap is given as Cohen's d: the difference in averages divided by the standard
+# deviation (the typical spread). It lets you compare gaps measured in different units.
+
+# %%
+mde_d = TTestIndPower().solve_power(
+    nobs1=len(smokers), ratio=len(non_smokers) / len(smokers), alpha=ALPHA, power=0.8
+)
+mde_points = mde_d * tips["tip_pct"].std()
+print(f"minimum detectable effect: d = {mde_d:.2f}, about {mde_points:.1f} percentage points")
+
+# %% [markdown]
+# Here is a clearer case: the body mass of male and female Adelie penguins.
+
+# %%
+adelie = penguins[penguins["species"] == "Adelie"]
+adelie_sex_t = two_sample_t(
+    adelie.loc[adelie["sex"] == "Male", "body_mass_g"],
+    adelie.loc[adelie["sex"] == "Female", "body_mass_g"],
+    alpha=ALPHA, labels=("male Adelie", "female Adelie"),
+)  # fmt: skip
+print(adelie_sex_t)
+
+# %% [markdown]
+# ## Do paired measurements differ? Paired t-test and Wilcoxon signed-rank
+#
+# For each bill, compare the actual tip with what a 15% tip would have been. Both
+# numbers come from the same party, so they are paired. The test looks at each party's
+# difference. That removes the large swings from one bill to the next. A paired t-test
+# is the same as a one-sample t-test of those differences against zero.
+
+# %%
+standard_tip = tips["total_bill"] * 0.15
+tip_paired = paired_t(tips["tip"], standard_tip, alpha=ALPHA,
+                      labels=("the actual tip", "a 15% tip"))  # fmt: skip
+tip_paired_rank = wilcoxon_signed_rank(tips["tip"], standard_tip, alpha=ALPHA,
+                                       labels=("the actual tip", "a 15% tip"))  # fmt: skip
+print(tip_paired)
+print(tip_paired_rank)
+print("same as a one-sample t on the differences:",
+      np.isclose(stats.ttest_1samp(tips["tip"] - standard_tip, 0).statistic,
+                 tip_paired.statistic))  # fmt: skip
+
+# %% [markdown]
+# The two tip tests ask different questions. The one-sample test averages each party's
+# tip *percentage*. So a small bill with a generous tip counts as much as a large bill.
+# The paired test averages the *dollar* gap between the actual tip and 15% of the bill.
+# So large bills count for more. Say exactly what you want to know, and that tells you
+# which test is right.
+#
+# To see which bills carry the percentage result, split the bills at the median bill.
+# Then test each half against 15%.
+
+# %%
+median_bill = tips["total_bill"].median()
+bill_halves = {
+    f"bill <= {median_bill:.2f}": tips.loc[tips["total_bill"] <= median_bill, "tip_pct"],
+    f"bill > {median_bill:.2f}": tips.loc[tips["total_bill"] > median_bill, "tip_pct"],
+}
+pd.DataFrame(
+    [{"bills": name, "n": len(x), "mean_tip_pct": x.mean(),
+      "p_value_vs_15": stats.ttest_1samp(x, 15).pvalue} for name, x in bill_halves.items()]
+).set_index("bills")  # fmt: skip
+
+# %% [markdown]
+# How fragile is the percentage result? Drop the most generous tips a few at a time
+# and rerun the t-test. A bootstrap confidence interval shows the plausible range for
+# the mean. It draws a new sample of bills from the data many times, allowing the same
+# bill to be picked twice. The spread of those means shows how much the mean could
+# move.
+
+# %%
+tip_sorted = tips["tip_pct"].sort_values(ascending=False)
+pd.DataFrame(
+    [{"top tips dropped": k, "mean_tip_pct": tip_sorted.iloc[k:].mean(),
+      "p_value_vs_15": stats.ttest_1samp(tip_sorted.iloc[k:], 15).pvalue}
+     for k in [0, 1, 3, 5]]
+).set_index("top tips dropped")  # fmt: skip
+
+# %%
+rng = np.random.default_rng(0)
+boot_means = [rng.choice(tips["tip_pct"].to_numpy(), len(tips)).mean() for _ in range(5000)]
+boot_low, boot_high = np.percentile(boot_means, [2.5, 97.5])
+print(f"95% bootstrap CI for the mean tip percentage: {boot_low:.1f}% to {boot_high:.1f}%")
+
+# %% [markdown]
+# ## Do counts match expected shares? Chi-square goodness of fit
+#
+# Were the recorded bills spread evenly over the four days the restaurant was watched?
+# The goodness-of-fit test compares counts with the counts you expected.
+
+# %%
+day_counts = tips["day"].value_counts().reindex(["Thur", "Fri", "Sat", "Sun"])
+days_even = chi_square_gof(day_counts, alpha=ALPHA)
+print(days_even)
+days_even.details["table"]
+
+# %% [markdown]
+# ## Are two categorical variables related? Chi-square test of independence
+#
+# This test checks whether knowing one category tells you about the other. It needs
+# expected counts of about 5 or more in most cells of the table. So each result also
+# shows the share of cells below 5.
+
+# %%
+species_island = chi_square_independence(penguins, "species", "island", alpha=ALPHA)
+print(species_island)
+print("share of expected counts below 5:",
+      round(species_island.details["share_expected_below_5"], 2))  # fmt: skip
+species_island.details["table"]
+
+# %%
+smoker_time = chi_square_independence(tips, "smoker", "time", alpha=ALPHA)
+print(smoker_time)
+smoker_time.details["table"]
+
+# %% [markdown]
+# ## Do three or more groups differ? One-way ANOVA with Tukey HSD
+#
+# Does flipper length differ between the three penguin species? ANOVA (analysis of
+# variance) answers "is at least one average different?". Tukey HSD (honestly
+# significant difference) then compares
+# every pair. It keeps the overall chance of a false alarm at 5%, even across many
+# comparisons.
+#
+# The ANOVA effect size is eta squared: the share of all the variation in flipper
+# length that lines up with species. 0 means none, 1 means all of it.
+
+# %%
+print(equal_variance(penguins, "species", "flipper_length_mm", alpha=ALPHA))
+normality_by_group(penguins, "species", "flipper_length_mm")
+
+# %% [markdown]
+# Gentoo fails the Shapiro-Wilk check, but you keep ANOVA here. Its skew is mild, the
+# groups are large and the spreads match, and ANOVA tolerates that well. The
+# Kruskal-Wallis test below is the rank-based check on that choice.
+
+# %%
+flipper_anova = one_way_anova(penguins, "species", "flipper_length_mm", alpha=ALPHA)
+print(flipper_anova)
+print(kruskal_wallis(penguins, "species", "flipper_length_mm", alpha=ALPHA))
+tukey_hsd(penguins, "species", "flipper_length_mm", alpha=ALPHA)
+
+# %% [markdown]
+# ## When the assumptions fail: Kruskal-Wallis
+#
+# Tip percentages are lopsided, with a few extreme values. So use the rank-based
+# Kruskal-Wallis test to compare days. ANOVA is shown beside it for comparison.
+
+# %%
+normality_by_group(tips, "day", "tip_pct")
+
+# %%
+day_kw = kruskal_wallis(tips, "day", "tip_pct", alpha=ALPHA)
+day_anova = one_way_anova(tips, "day", "tip_pct", alpha=ALPHA)
+print(day_kw)
+print(day_anova)
+
+# %% [markdown]
+# ## One call: check assumptions and pick the test
+#
+# `compare_groups` checks for a bell curve and for equal spread. It then picks the
+# parametric or the rank-based test. A group of 30 or more rows with mild skew counts
+# as bell-shaped enough, the same judgement as for flipper length above. It returns
+# both tests, so you can check its choice. The checks it ran are in the result too.
+
+# %%
+bill_by_species = compare_groups(penguins, "species", "bill_length_mm", alpha=ALPHA)
+print(bill_by_species["equal_variance"])
+bill_by_species["normality"]
+
+# %%
+print("chosen:     ", bill_by_species["chosen"])
+print("alternative:", bill_by_species["alternative"])
+
+# %% [markdown]
+# Its `posthoc` table is always Tukey HSD, the parametric follow-up to ANOVA. When
+# Kruskal-Wallis is chosen, use a rank-based follow-up instead. Run Mann-Whitney on
+# each pair, then adjust the p-values with Holm's method. That keeps the overall
+# false-alarm rate at 5%, like Tukey does.
+
+# %%
+bill_groups = {
+    k: g["bill_length_mm"].to_numpy() for k, g in penguins.groupby("species", observed=True)
+}
+pair_names = [(a, b) for i, a in enumerate(bill_groups) for b in list(bill_groups)[i + 1 :]]
+pair_rows = []
+for a, b in pair_names:
+    res = stats.mannwhitneyu(bill_groups[a], bill_groups[b])
+    pair_rows.append({"group_a": a, "group_b": b,
+                      "median_diff": np.median(bill_groups[a]) - np.median(bill_groups[b]),
+                      "p_value": res.pvalue})  # fmt: skip
+rank_posthoc = pd.DataFrame(pair_rows)
+rank_posthoc["p_holm"] = multipletests(rank_posthoc["p_value"], alpha=ALPHA, method="holm")[1]
+rank_posthoc["reject"] = rank_posthoc["p_holm"] < ALPHA
+rank_posthoc
+
+# %%
+print("Tukey HSD (parametric follow-up, for comparison):")
+bill_by_species["posthoc"]
+
+# %% [markdown]
+# ## All results side by side
+
+# %%
+summary = results_table(
+    [tip_vs_15, tip_vs_15_rank, smoker_t, smoker_mw, adelie_sex_t, tip_paired,
+     tip_paired_rank, days_even, species_island, smoker_time, flipper_anova, day_kw,
+     day_anova],
+)  # fmt: skip
+summary.index = [
+    "tip % vs 15 (t)", "tip % vs 15 (signed-rank)", "smokers vs non-smokers (Welch t)",
+    "smokers vs non-smokers (Mann-Whitney)", "Adelie male vs female mass (Welch t)",
+    "actual vs 15% tip (paired t)", "actual vs 15% tip (signed-rank)", "bills per day (GOF)",
+    "species x island", "smoker x time", "flipper length by species (ANOVA)",
+    "tip % by day (Kruskal-Wallis)", "tip % by day (ANOVA)",
+]  # fmt: skip
+summary[["statistic", "p_value", "effect_name", "effect_size"]]
+
+# %% [markdown]
+# ## Findings
+#
+# These numbers come from the run on the full data (the executed notebook in this
+# folder).
+#
+# * **This waiter's diners tip a little above 15% per party, but not per dollar.** The
+#   average tip is 16.1% of the bill (one-sample t p = 0.006; signed-rank p = 0.016).
+#   The 95% bootstrap interval runs from 15.3% to 16.9%. The effect is tiny (Cohen's
+#   d 0.18). d is the gap in standard deviations, and below 0.2 counts as negligible.
+#   In dollars against 15% of each bill, the average gap is $0.03 (paired t p = 0.665).
+# * **The percentage result sits in the small bills and is fragile.** Bills at or
+#   below the median ($17.80) average 17.7% (p < 0.001). Larger bills average 14.5%
+#   (p = 0.254). Dropping the 5 most generous tips moves p to 0.0497. This is one
+#   waiter's tables, so it says little about tips elsewhere.
+# * **No evidence that smokers and non-smokers tip a different share.** 16.3% against
+#   15.9% (Welch p = 0.682, d = 0.06). Smokers' tips vary far more (Levene p < 0.001,
+#   variance ratio 4.5). This sample detects gaps of d = 0.37 or more, about 2.3
+#   percentage points, 80% of the time. A smaller gap could go unseen. There is no
+#   evidence of a gap by day either (Kruskal-Wallis p = 0.607, epsilon squared 0.008).
+#   Epsilon squared is the rank-based share of variation tied to the day, so day
+#   accounts for almost none of it. Only 19 meals fall on a Friday.
+# * **Species goes with most of the variation in penguin flipper length.** One-way
+#   ANOVA gives eta squared = 0.775: species lines up with about 78% of the variation in
+#   flipper length. Gentoo fails the bell-curve check (Shapiro
+#   p = 0.0018), but its skew is mild and Kruskal-Wallis agrees (p < 0.001). Tukey HSD
+#   separates all three pairs. The gaps run from 5.7 mm (Adelie against Chinstrap) to
+#   27.1 mm (Adelie against Gentoo).
+# * **Species and island are strongly linked** (Cramer's V 0.65, on a 0 to 1 scale
+#   where 0 means no link and 1 means island fully tells you species). In this sample,
+#   Gentoo penguins were seen only on Biscoe and Chinstraps only on Dream. Male Adelie
+#   penguins outweigh females (4,043 g against 3,369 g, d = 2.17). That gap is more than
+#   two standard deviations, a very large effect.
+# * The recorded bills are not spread evenly across days (goodness of fit p < 0.001,
+#   Cohen's w 0.42; only 19 Friday bills). Cohen's w measures how far the counts sit
+#   from an even split, and 0.42 is a medium-to-large gap. That tells you more about
+#   when the data was collected than about the restaurant.
+# * `compare_groups` makes the same call you make by hand. For bill length by species,
+#   Gentoo fails the bell-curve check (Shapiro p = 0.0199), but its skew is mild and the
+#   group is large. So `compare_groups` picks ANOVA (eta squared 0.707). Kruskal-Wallis
+#   agrees (epsilon squared 0.714). The rank-based pairwise follow-up with Holm
+#   separates all three pairs, as Tukey does.
+#
+# ## Reuse
+#
+# * Template: `templates/02-statistics/compare_groups.py`
+# * Functions: `dskit.stats.tests.compare_groups`, `one_sample_t`, `two_sample_t`,
+#   `paired_t`, `mann_whitney`, `wilcoxon_signed_rank`, `chi_square_gof`,
+#   `chi_square_independence`, `one_way_anova`, `tukey_hsd`, `kruskal_wallis`,
+#   `normality_by_group`, `equal_variance`, `decision_table`, `results_table`.

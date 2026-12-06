@@ -1,0 +1,299 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Tabular regression template
+#
+# How well can you predict a number, such as a price or a grade, from the other columns
+# in a table? A good guess lets you plan, price or spot cases that look unusual. This
+# template also tells you how far off its guesses tend to be, so you know how much to
+# trust them.
+#
+# Edit only the `CONFIG` cell: your file, the column to predict and the input columns.
+# Then run every cell from the top. The demo predicts diamond prices.
+#
+# The steps:
+# 1. Set aside a test set first, rows that stay unseen until the final score.
+# 2. Look at the training data.
+# 3. Prepare each column type for the models.
+# 4. Compare models with cross-validation, which fits and scores each model on several
+#    slices of the training data. The "dummy" model always guesses the average. It is
+#    the baseline every real model must beat.
+# 5. Tune one model by trying a grid of settings.
+# 6. Score the tuned model once on the test set and plot its errors (residuals).
+# 7. Optional: explain the tuned model with SHAP (`EXPLAIN` in `CONFIG`).
+#
+# Scoring the test set only once matters. A model can learn quirks of the rows it saw
+# and do worse on new ones (overfitting). Only unseen rows show that.
+#
+# Worked example: `examples/03-regression/early-warning-grades/`.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file.
+    "DATA": "diamonds",
+    # The number column to predict.
+    "TARGET": "price",
+    # Number columns to use as inputs.
+    "NUMERIC": ["carat", "depth", "table", "x", "y", "z"],
+    # Text columns whose values have no order, such as colour or country.
+    "CATEGORICAL": ["color"],
+    # Text columns whose values have an order, with the values listed from low to high.
+    "ORDINAL": {
+        "cut": ["Fair", "Good", "Very Good", "Premium", "Ideal"],
+        "clarity": ["I1", "SI2", "SI1", "VS2", "VS1", "VVS2", "VVS1", "IF"],
+    },
+    # The models to compare. Choose any of: dummy, linear, ridge, lasso, svr,
+    # random_forest, hist_gb, xgboost, lightgbm. Keep "dummy" as the baseline.
+    # Drop slow ones (svr, random_forest) if a run takes too long. ridge and lasso use a
+    # default strength (alpha), so tune it before you judge them.
+    "MODELS": ["dummy", "linear", "random_forest", "hist_gb"],
+    # The model to tune, and the settings to try. Each key is a setting name of that
+    # model, and each list holds the values to try. Pick the model that did best in
+    # the comparison.
+    "TUNE": ("hist_gb", {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31]}),
+    # The share of rows kept aside for the final test (0.2 = 20%). Raise it to 0.3 if
+    # you have only a few hundred rows, so the test score is steadier.
+    "TEST_SIZE": 0.2,
+    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Set to None to use every row.
+    "MAX_ROWS": 20_000,
+    # True adds the optional "Explain the model" section at the end (SHAP).
+    # Set to False for a quicker run when you only need the scores.
+    "EXPLAIN": True,
+}
+
+# %%
+import matplotlib.pyplot as plt
+import pandas as pd
+from sklearn.model_selection import train_test_split
+
+from dskit import settings
+from dskit.data import load_table
+from dskit.eda.plots import correlation_heatmap, residual_plot, target_vs_feature_grid
+from dskit.tabular.metrics import regression_report
+from dskit.tabular.model_selection import compare_models, regressors, tune
+from dskit.tabular.pipelines import build_preprocessor, make_pipeline
+
+df = load_table(CONFIG["DATA"])
+if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
+    df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
+df = df.dropna(subset=[CONFIG["TARGET"]])
+ordinal_cols = list(CONFIG["ORDINAL"])
+features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_cols
+X, y = df[features], df[CONFIG["TARGET"]]
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=CONFIG["TEST_SIZE"], random_state=settings.SEED
+)
+print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}")
+
+# %% [markdown]
+# ## Explore the training set
+#
+# Look for impossible values first. In the demo, some diamonds have an x, y or z of 0 mm.
+
+# %%
+train = X_train.join(y_train)
+train.describe(include="all").T
+
+# %%
+correlation_heatmap(train[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
+plt.show()
+
+# %%
+target_vs_feature_grid(CONFIG["TARGET"], train, CONFIG["NUMERIC"], "numeric", num_cols=3)
+if CONFIG["CATEGORICAL"] + ordinal_cols:
+    target_vs_feature_grid(
+        CONFIG["TARGET"], train, CONFIG["CATEGORICAL"] + ordinal_cols, "categorical", num_cols=3
+    )
+
+# %% [markdown]
+# ## Compare models
+#
+# Each score is the error on slices of the training rows the model did not fit on.
+# RMSE (root mean squared error) is the typical size of a miss, in the target's units.
+# Lower is better, and a real model should sit well below the dummy. The `std` column
+# shows how much the score moves from slice to slice. A lopsided target such as price
+# handicaps straight-line models. Wrapping one in scikit-learn's
+# `TransformedTargetRegressor(func=np.log, inverse_func=np.exp)` often makes it competitive.
+
+# %%
+preprocessor = build_preprocessor(
+    CONFIG["NUMERIC"],
+    CONFIG["CATEGORICAL"],
+    ordinal_cols,
+    ordinal_categories=[CONFIG["ORDINAL"][c] for c in ordinal_cols] or "auto",
+)
+comparison = compare_models(regressors(CONFIG["MODELS"]), X_train, y_train, preprocessor)
+comparison
+
+# %% [markdown]
+# ## Tune one model and evaluate on the test set
+#
+# MAE (mean absolute error) is the average miss, in the target's units. RMSE weighs big
+# misses more. R² is the share of the target's ups and downs the model explains: 1 is
+# perfect, 0 is no better than the average. In the residual plot, a shapeless cloud
+# around zero is good. A curve or a funnel means the model misses a pattern.
+
+# %%
+name, grid = CONFIG["TUNE"]
+grid = {f"model__{k}": (v[:1] if settings.FAST else v) for k, v in grid.items()}
+search = tune(make_pipeline(preprocessor, regressors([name])[name]), grid, X_train, y_train)
+print("best parameters:", search.best_params_)
+
+y_pred = search.best_estimator_.predict(X_test)
+pd.DataFrame({"test": regression_report(y_test, y_pred)}).T
+
+# %%
+residual_plot(y_test, y_pred, title=f"Residuals: tuned {name}")
+plt.show()
+
+# %% [markdown]
+# ## Explain the model (optional)
+#
+# This section answers "why did the model predict that?". Set `EXPLAIN` to `False` in
+# `CONFIG` to skip it. It uses SHAP (SHapley Additive exPlanations). SHAP splits each
+# prediction into a contribution from each input. The average prediction (the base
+# value) plus the contributions add up to the prediction.
+#
+# SHAP explains the whole pipeline (column preparation plus model) on your original
+# columns. So it works for any model in `MODELS`, and text columns keep their own names.
+# Every explanation uses test rows the model never trained on.
+
+# %%
+if CONFIG["EXPLAIN"]:
+    import numpy as np
+    from IPython.display import display
+    from sklearn.inspection import permutation_importance
+
+    from dskit._progress import plain_progress_bars
+
+    plain_progress_bars()  # SHAP imports tqdm.auto, which warns in Jupyter without widgets
+    from dskit.explain import (
+        additivity_gap,
+        dependence_table,
+        shap_importance,
+        shap_row,
+        shap_values_for,
+        top_inputs_agree,
+    )
+
+    def push_plot(table, value, label, title, ax):
+        """Horizontal bars pushing right (up) or left (down) from zero."""
+        table = table.iloc[::-1]
+        colors = np.where(table[value] > 0, "tab:red", "tab:blue")
+        ax.barh(table[label].astype(str), table[value], color=colors)
+        ax.axvline(0, color="black", linewidth=0.8)
+        ax.set_title(title, fontweight="bold")
+
+    model = search.best_estimator_
+    # SHAP on 100 test rows keeps the run quick. The training rows (the background) set
+    # the average prediction that each explanation starts from.
+    explain_X = X_test.sample(n=min(len(X_test), settings.pick(30, 100)),
+                              random_state=settings.SEED)  # fmt: skip
+    shap_result = shap_values_for(model, explain_X, background=X_train)
+    gap = additivity_gap(shap_result)
+    print(f"SHAP explains the tuned {name} for {len(explain_X)} test rows.")
+    print(f"base value (average prediction): {shap_result.base_value:,.2f}")
+    print(f"additivity check, largest gap: {gap:.1e} (about 0 means the parts add up)")
+
+# %% [markdown]
+# ### Which inputs matter most, by two methods
+#
+# SHAP's ranking is the mean size of each input's contribution. Permutation importance
+# shuffles one input on the test set and measures how much RMSE grows. SHAP asks "how
+# much does this input move the prediction?". Permutation asks "how much does the model
+# need it?". So read the two side by side. Where they differ, trust neither alone.
+#
+# Each shuffle is random, so `rmse_rise_spread` shows how much the rise moves between
+# repeats. An input whose rise is under twice its spread is marked `within_noise`. Do not
+# rank those inputs against each other.
+
+# %%
+if CONFIG["EXPLAIN"]:
+    shap_rank = shap_importance(shap_result)
+    perm = permutation_importance(model, X_test, y_test, scoring="neg_root_mean_squared_error",
+                                  n_repeats=settings.pick(2, 5),
+                                  random_state=settings.SEED)  # fmt: skip
+    perm_rank = pd.DataFrame(
+        {"feature": X_test.columns, "rmse_rise": perm.importances_mean,
+         "rmse_rise_spread": perm.importances_std}
+    ).sort_values("rmse_rise", ascending=False, ignore_index=True)  # fmt: skip
+    perm_rank["within_noise"] = perm_rank["rmse_rise"] < 2 * perm_rank["rmse_rise_spread"]
+    ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
+        perm_rank.assign(perm_rank=perm_rank.index + 1), on="feature"
+    )
+    display(ranks.set_index("feature").round(3))
+    print(
+        f"top 3 inputs shared by SHAP and permutation: {top_inputs_agree(shap_rank, perm_rank):.2f}"
+    )
+    print("top 5 by SHAP:", ", ".join(shap_rank["feature"].head(5)))
+    print("top 5 by permutation:", ", ".join(perm_rank["feature"].head(5)))
+    moved = ranks.loc[ranks["shap_rank"] != ranks["perm_rank"], "feature"]
+    print("inputs ranked differently (1 place or more):", ", ".join(moved) or "none")
+    noisy = perm_rank.loc[perm_rank["within_noise"], "feature"]
+    print("rise under twice its spread (do not rank these):", ", ".join(noisy) or "none")
+
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
+    push_plot(shap_rank, "mean_abs_shap", "feature", "SHAP: mean size of contribution", axes[0])
+    push_plot(perm_rank, "rmse_rise", "feature", "Permutation: RMSE rise (test)", axes[1])
+    plt.tight_layout()
+    plt.show()
+
+# %% [markdown]
+# ### How the top input moves the prediction
+#
+# Each dot is one test row: its value of the top input against that input's
+# contribution. Above the line the input pushes the prediction up, below it down.
+# For a text column, the bars show the average contribution of each value.
+
+# %%
+if CONFIG["EXPLAIN"]:
+    top = shap_rank["feature"].iloc[0]
+    dep = dependence_table(shap_result, top)
+    fig, ax = plt.subplots(figsize=(7, 4))
+    if pd.api.types.is_numeric_dtype(dep[top]):
+        ax.scatter(dep[top], dep["contribution"], alpha=0.5, color="tab:blue")
+        ax.axhline(0, color="black", linewidth=0.8)
+        ax.set_xlabel(top)
+        ax.set_ylabel(f"contribution to {CONFIG['TARGET']}")
+    else:
+        means = dep.groupby(top)["contribution"].mean().sort_values(ascending=False)
+        push_plot(means.rename("contribution").reset_index(), "contribution", top, "", ax)
+    ax.set_title(f"SHAP dependence: {top}", fontweight="bold")
+    plt.tight_layout()
+    plt.show()
+
+# %% [markdown]
+# ### Single rows
+#
+# Two test rows: the lowest and the highest prediction among the explained rows. Red
+# bars push the prediction up, blue bars push it down. The base value plus the bars
+# adds up to the prediction. For a second, rougher view of one row, see LIME in
+# `docs/explaining-models.md`.
+
+# %%
+if CONFIG["EXPLAIN"]:
+    preds = pd.Series(shap_result.model_output)
+    picks = {"lowest prediction": int(preds.idxmin()), "highest prediction": int(preds.idxmax())}
+    fig, axes = plt.subplots(1, len(picks), figsize=(13, 3.6))
+    for (label, i), ax in zip(picks.items(), axes, strict=True):
+        title = f"SHAP, {label} ({preds[i]:,.0f})"
+        push_plot(shap_row(shap_result, i), "contribution", "feature", title, ax)
+    plt.tight_layout()
+    plt.show()
+
+# %% [markdown]
+# **Read this before you report it.** SHAP explains the model, not the world.
+# A large contribution is not a cause. Inputs that move together share credit in ways
+# that can mislead. In the diamond demo, `carat`, `x`, `y` and `z` all measure size, so
+# the credit for size is split among them. Report them as one group (size), not as a
+# ranking among themselves. Say where SHAP and permutation importance disagree.

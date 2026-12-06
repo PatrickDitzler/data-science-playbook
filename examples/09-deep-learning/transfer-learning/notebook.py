@@ -1,0 +1,454 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Transfer learning to classes the network has never seen
+#
+# Can a network trained on some kinds of object help you recognise kinds it has never
+# seen? If so, you can add new classes cheaply, without training a whole image model
+# again. This notebook tests that on three new classes and checks whether the help is
+# real.
+#
+# A convolutional neural network (CNN) is a network built for images. It scans small
+# patches of the picture for patterns. One trained to recognise seven kinds of object
+# also learns general visual features, such as edges, patches of colour and textures.
+# Reusing a trained network's features for a new task is called transfer learning.
+#
+# This notebook trains a small CNN on seven CIFAR-10 classes, leaving out horses, ships
+# and trucks. It then cuts off the image-reading part as a fixed feature extractor. Its
+# layers are frozen: their weights, the numbers the network learned, no longer change.
+# On top it trains only a small "head". That is a few new layers that sort the features
+# into all ten classes.
+#
+# **Data:** CIFAR-10 (Krizhevsky, 2009), 60,000 small colour images (32x32 pixels) in
+# ten classes, loaded through `keras.datasets`. Quick test runs use a small made-up
+# stand-in with the same shapes instead.
+
+# %%
+# Stop here with the install command if the libraries this notebook needs are missing.
+from dskit.extras import require
+
+require("deep")
+
+# %%
+from dskit import device
+
+DEVICE = device.pick("auto", "keras")  # before TensorFlow loads; DSKIT_DEVICE overrides "auto"
+
+import dskit.deep  # noqa: F401  (selects the Keras backend; import before keras)
+
+# isort: split
+import itertools
+
+import keras
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.metrics import confusion_matrix
+
+from dskit import settings
+from dskit.data import load_dataset
+from dskit.deep.keras_tabular import summary_frame
+from dskit.deep.training import early_stopping, epochs_run, plot_history, set_seed
+from dskit.eda.plots import confusion_heatmap
+
+set_seed(42, deterministic=True)
+pd.set_option("display.precision", 3)
+
+# %% [markdown]
+# ## Load the images
+
+# %%
+cifar = load_dataset("cifar10")
+x_train, y_train = cifar["x_train"], cifar["y_train"].astype(int)
+x_test, y_test = cifar["x_test"], cifar["y_test"].astype(int)
+
+# Quick runs use at most 2,000 training images to stay fast.
+n_images = settings.pick(2_000, len(x_train))
+x_train, y_train = x_train[:n_images], y_train[:n_images]
+
+class_names = ["airplane", "automobile", "bird", "cat", "deer",
+               "dog", "frog", "horse", "ship", "truck"]  # fmt: skip
+seen_classes = list(range(7))  # airplane ... frog
+unseen_classes = [7, 8, 9]  # horse, ship, truck
+print(f"train images: {len(x_train):,}, test images: {len(x_test):,}, shape {x_train.shape[1:]}")
+
+# %%
+fig, axes = plt.subplots(2, 10, figsize=(15, 3.4))
+for label in range(10):
+    for row, idx in enumerate(np.flatnonzero(y_train == label)[:2]):
+        axes[row, label].imshow(x_train[idx])
+        axes[row, label].set_xticks([])
+        axes[row, label].set_yticks([])
+    axes[0, label].set_title(
+        class_names[label], fontsize=10, color="tab:red" if label in unseen_classes else "black"
+    )
+fig.suptitle("Two training images per class (red: held back from the base network)")
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ## Train a base network on seven classes
+#
+# The base network sees only airplanes, automobiles, birds, cats, deer, dogs and frogs.
+# It has three blocks that scan the image for patterns and shrink it. Together they
+# turn each 32x32 image into a 4x4 grid with 64 features per cell. That layer is named
+# `bottleneck`.
+#
+# After it comes a small classifier with dropout. Dropout switches off random units
+# during training so the network memorises less. The model rescales pixel values to
+# 0-1 itself.
+#
+# 10% of the training images are held out for validation: the network never trains on
+# them, so they show how it does on new images. Training runs in epochs, one full pass
+# over the training images each. Early stopping ends training once the validation score
+# stops improving.
+
+# %%
+seen_mask = np.isin(y_train, seen_classes)
+x_seen, y_seen = x_train[seen_mask], y_train[seen_mask]
+
+base_model = keras.Sequential(
+    [
+        keras.Input(shape=(32, 32, 3)),
+        keras.layers.Rescaling(1 / 255),
+        keras.layers.Conv2D(32, 3, padding="same", activation="relu"),
+        keras.layers.MaxPooling2D(),
+        keras.layers.Conv2D(64, 3, padding="same", activation="relu"),
+        keras.layers.MaxPooling2D(),
+        keras.layers.Conv2D(64, 3, padding="same", activation="relu"),
+        keras.layers.MaxPooling2D(name="bottleneck"),
+        keras.layers.Flatten(),
+        keras.layers.Dropout(0.3),
+        keras.layers.Dense(128, activation="relu"),
+        keras.layers.Dropout(0.3),
+        keras.layers.Dense(len(seen_classes), activation="softmax"),
+    ],
+    name="base_model",
+)
+base_model.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+summary_frame(base_model)
+
+# %%
+base_history = base_model.fit(
+    x_seen, y_seen, validation_split=0.1, epochs=settings.pick(1, 8),
+    batch_size=64, callbacks=[early_stopping(patience=2)], verbose=0,
+)  # fmt: skip
+print(f"{len(x_seen):,} images, {epochs_run(base_history)} epochs")
+
+test_seen = np.isin(y_test, seen_classes)
+_, base_test_accuracy = base_model.evaluate(x_test[test_seen], y_test[test_seen], verbose=0)
+print(f"base network test accuracy on the seven seen classes: {base_test_accuracy:.3f}")
+plot_history(base_history, "accuracy", title="Base network (seven classes)")
+plt.show()
+
+# %% [markdown]
+# The base network can answer only with one of its seven classes. So when you show it a
+# ship, it has to call it something else.
+
+# %%
+ship_index = int(np.flatnonzero(y_test == 8)[0])
+x = np.expand_dims(x_test[ship_index], axis=0)
+y = base_model.predict(x, verbose=0)
+print("base network's top guesses for a ship:",
+      {class_names[i]: round(float(y[0, i]), 3) for i in np.argsort(y[0])[::-1][:3]})  # fmt: skip
+
+# %%
+# Across the whole test set: what does the base network call the classes it never saw?
+unseen_test = np.isin(y_test, unseen_classes)
+guesses = base_model.predict(x_test[unseen_test], verbose=0).argmax(axis=1)
+pd.crosstab(
+    pd.Series([class_names[i] for i in y_test[unseen_test]], name="true class"),
+    pd.Series([class_names[i] for i in guesses], name="base network's guess"),
+    normalize="index",
+).round(2)
+
+# %% [markdown]
+# ## Cut out the feature extractor
+#
+# Keep every layer up to and including `bottleneck`, with its trained weights. Throw
+# away the base network's own classifier.
+#
+# Then pass every image, from all ten classes, through the extractor once and store
+# the features. The new head can then train on these small arrays. It does not have to
+# re-run the image layers on every pass.
+
+# %%
+model = keras.Model(inputs=base_model.inputs, outputs=base_model.get_layer("bottleneck").output)
+
+x_train_features = model.predict(x_train, verbose=0)
+x_test_features = model.predict(x_test, verbose=0)
+print("feature shape per image:", x_train_features.shape[1:])
+
+# %% [markdown]
+# ## Train a new head on all ten classes
+#
+# The head lays the features out in one row, then adds one wide layer. A final softmax
+# layer turns the scores into a probability for each of the ten classes.
+#
+# Dropout and early stopping guard against overfitting. Overfitting means the model
+# memorises the images it studied and then does worse on new ones. The cap is 60 epochs,
+# high enough that early stopping ends every head. The head on the untrained extractor
+# learns slowly and needs the room.
+#
+# `validation_split=0.1` holds back the last 10% of rows, unshuffled. CIFAR-10 comes
+# shuffled, so that is safe here. On sorted data, shuffle first.
+
+
+# %%
+def build_head(input_shape, *, rescale=False, name="classification"):
+    """The same small head for every set of features: flatten, one wide layer, softmax."""
+    layers = [keras.Input(shape=input_shape)]
+    if rescale:  # raw pixels arrive as 0-255
+        layers.append(keras.layers.Rescaling(1 / 255))
+    layers += [
+        keras.layers.Flatten(),
+        keras.layers.Dense(1024, activation="relu"),
+        keras.layers.Dropout(0.5),
+        keras.layers.Dense(10, activation="softmax"),
+    ]
+    head = keras.Sequential(layers, name=name)
+    head.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+    return head
+
+
+def fit_head(head, features, labels):
+    return head.fit(
+        features, labels, validation_split=0.1, epochs=settings.pick(1, 60),
+        batch_size=64, callbacks=[early_stopping(patience=3)], verbose=0,
+    )  # fmt: skip
+
+
+classification = build_head(model.output_shape[1:])
+hist = fit_head(classification, x_train_features, y_train)
+print(f"{epochs_run(hist)} epochs")
+best = int(np.argmin(hist.history["val_loss"]))
+print(f"kept epoch {best + 1}: training accuracy {hist.history['accuracy'][best]:.3f}, "
+      f"validation accuracy {hist.history['val_accuracy'][best]:.3f}")  # fmt: skip
+print(f"last epoch {epochs_run(hist)}: training accuracy {hist.history['accuracy'][-1]:.3f}, "
+      f"validation accuracy {hist.history['val_accuracy'][-1]:.3f}")  # fmt: skip
+plot_history(hist, "accuracy", title="New head (ten classes)")
+plt.show()
+
+# %% [markdown]
+# ## Evaluate on the test set
+#
+# Accuracy is the share of test images labelled correctly. For one class, the share of
+# its images the model gets right is called recall. The confusion matrix below shows,
+# for each true class, which class the model picked.
+
+# %%
+pred = classification.predict(x_test_features, verbose=0).argmax(axis=1)
+per_class = pd.DataFrame(
+    {
+        "class": class_names,
+        "seen by base network": [c in seen_classes for c in range(10)],
+        "test accuracy (recall)": [(pred[y_test == c] == c).mean() for c in range(10)],
+    }
+)
+print(f"overall test accuracy: {(pred == y_test).mean():.3f}")
+print(per_class.groupby("seen by base network")["test accuracy (recall)"].mean().round(3))
+per_class
+
+# %%
+fig, ax = plt.subplots(figsize=(8, 7))
+confusion_heatmap(confusion_matrix(y_test, pred, labels=range(10)), class_names,
+                  title="Transfer model, test set", ax=ax)  # fmt: skip
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ## Baselines: is it the transfer, or just the head?
+#
+# A baseline is a simple comparison that tells you whether the clever part adds anything.
+# A wide head trained on 45,000 images (50,000 less the 10% held back) can learn a lot
+# by itself. So train the same head
+# twice more, with the same settings and the same 60-epoch cap:
+#
+# * on the **raw pixels**, with no extractor at all;
+# * on features from an **untrained extractor**: the same layers as the base network,
+#   with random weights.
+#
+# If these also do better on horse, ship and truck, the seen/unseen gap is linked with
+# how hard each class is, not with transfer.
+
+# %%
+set_seed(42, deterministic=True)
+untrained = keras.models.clone_model(base_model)  # same layers, fresh random weights
+untrained_extractor = keras.Model(
+    inputs=untrained.inputs, outputs=untrained.get_layer("bottleneck").output
+)
+baselines = {
+    "raw pixels": (x_train, x_test, True),
+    "untrained extractor": (
+        untrained_extractor.predict(x_train, verbose=0),
+        untrained_extractor.predict(x_test, verbose=0),
+        False,
+    ),
+}
+recall = {"trained extractor (transfer)": per_class["test accuracy (recall)"].to_numpy()}
+overall = {"trained extractor (transfer)": (pred == y_test).mean()}
+for name, (train_x, test_x, rescale) in baselines.items():
+    head = build_head(train_x.shape[1:], rescale=rescale, name=name.replace(" ", "_"))
+    head_hist = fit_head(head, train_x, y_train)
+    base_pred = head.predict(test_x, verbose=0).argmax(axis=1)
+    recall[name] = np.array([(base_pred[y_test == c] == c).mean() for c in range(10)])
+    overall[name] = (base_pred == y_test).mean()
+    kept = int(np.argmin(head_hist.history["val_loss"])) + 1
+    print(f"{name}: {epochs_run(head_hist)} epochs, kept epoch {kept}")
+
+recall = pd.DataFrame(recall, index=pd.Index(class_names, name="class"))
+seen = recall.index.isin([class_names[c] for c in seen_classes])
+summary = pd.DataFrame(
+    {
+        "all ten classes": overall,
+        "seven seen classes": recall[seen].mean(),
+        "three unseen classes": recall[~seen].mean(),
+    }
+)
+summary["unseen minus seen"] = summary["three unseen classes"] - summary["seven seen classes"]
+summary
+
+# %%
+recall.round(3)
+
+# %% [markdown]
+# How much does transfer add on each class? The gain is the transfer head's recall minus
+# the recall of the head on the untrained extractor.
+#
+# Only three classes are unseen, so a gap between the two groups could be chance. To
+# check, take every possible set of three classes out of ten. Count how often such a set
+# shows a gain gap at least as unfavourable as horse, ship and truck. A high share means
+# the real gap is ordinary.
+
+# %%
+gain = recall["trained extractor (transfer)"] - recall["untrained extractor"]
+observed_gap = gain[~seen].mean() - gain[seen].mean()
+subset_gaps = []
+for picked in itertools.combinations(range(10), 3):
+    mask = np.isin(np.arange(10), picked)
+    subset_gaps.append(gain[mask].mean() - gain[~mask].mean())
+share = np.mean(np.array(subset_gaps) <= observed_gap + 1e-12)
+print(f"gain on unseen minus gain on seen: {observed_gap:+.3f}")
+print(f"sets of 3 classes (of {len(subset_gaps)}) with a gap this low or lower: {share:.1%}")
+gain.rename("gain from transfer").round(3).to_frame()
+
+# %% [markdown]
+# ## Does the result hold for other seeds?
+#
+# One run with one seed can be lucky. A seed is the starting number for the random
+# choices in training. So retrain the transfer head and the head on the untrained
+# extractor with a few more seeds. Both read the stored features, so each run is quick.
+#
+# The base network and the untrained extractor stay the same. Only the head's starting
+# weights and the order of the training images change.
+
+# %%
+sweep_seeds = settings.pick([0], [0, 1, 2])
+sweep_inputs = {
+    "trained extractor (transfer)": (x_train_features, x_test_features, False),
+    "untrained extractor": baselines["untrained extractor"],
+}
+sweep_rows, sweep_gains = [], []
+for seed in sweep_seeds:
+    seed_recall = {}
+    for name, (train_x, test_x, rescale) in sweep_inputs.items():
+        set_seed(seed, deterministic=True)
+        head = build_head(train_x.shape[1:], rescale=rescale, name=name.split(" ")[0])
+        head_hist = fit_head(head, train_x, y_train)
+        seed_pred = head.predict(test_x, verbose=0).argmax(axis=1)
+        seed_recall[name] = np.array([(seed_pred[y_test == c] == c).mean() for c in range(10)])
+        sweep_rows.append(
+            {
+                "seed": seed,
+                "head": name,
+                "epochs run": epochs_run(head_hist),
+                "all ten classes": (seed_pred == y_test).mean(),
+                "seven seen classes": seed_recall[name][seen].mean(),
+                "three unseen classes": seed_recall[name][~seen].mean(),
+            }
+        )
+    sweep_gains.append(
+        seed_recall["trained extractor (transfer)"] - seed_recall["untrained extractor"]
+    )
+
+sweep = pd.DataFrame(sweep_rows)
+print(sweep.round(3).to_string(index=False))
+score_cols = ["all ten classes", "seven seen classes", "three unseen classes"]
+sweep.groupby("head")[score_cols].agg(["mean", "min", "max"]).round(3).T
+
+# %%
+# Gain from transfer per seed: on the seven seen classes, the three unseen, and each class.
+sweep_gains = pd.DataFrame(
+    sweep_gains, columns=class_names, index=pd.Index(sweep_seeds, name="seed")
+)
+sweep_gains.insert(0, "three unseen", sweep_gains.loc[:, ~seen].mean(axis=1))
+sweep_gains.insert(0, "seven seen", sweep_gains.loc[:, class_names].loc[:, seen].mean(axis=1))
+sweep_gains.agg(["mean", "min", "max"]).T.round(3)
+
+# %% [markdown]
+# Now send the ship from earlier through the extractor and the new head.
+
+# %%
+features = model.predict(x, verbose=0)
+predictions = classification.predict(features, verbose=0)
+print(f"probability of 'ship': {predictions[0][8]:.3f}; "
+      f"predicted class: {class_names[int(predictions[0].argmax())]}")  # fmt: skip
+
+# %% [markdown]
+# ## Findings
+#
+# The numbers below come from the full-data run (the executed notebook in this folder).
+#
+# * **Borrowed features carry most of the score.** The new head sits on the frozen
+#   features of a seven-class CNN. It gets **71.9%** of test images right across all
+#   ten classes, about three in four. The same head scores 59.8% on an untrained
+#   extractor and 41.7% on raw pixels. So the borrowed features, not the head alone, earn
+#   most of the score. Early stopping, not the 60-epoch cap, ended every head. They kept
+#   epochs 5 (transfer), 34 (untrained extractor) and 17 (raw pixels). No network was
+#   trained on all ten classes here, so 71.9% does not measure the cost of never seeing
+#   three. For scale, the base network scores 72.4% on its own seven classes.
+# * **The result holds across seeds.** Over three more seeds for the head, transfer
+#   averages 72.1% (71.6% to 72.4%). The untrained extractor averages 60.2% (60.1% to
+#   60.4%). These seeds change only the head, not the base network.
+# * **Transfer helps the new classes about as much as the old ones.** Over the three
+#   seeds, the gain from transfer averages 0.123 on the seven seen classes. That means
+#   transfer labels an extra 12.3% of each seen class's test images correctly. On horse,
+#   ship and truck the gain averages 0.107. Per class it varies far more: 0.019 on ship,
+#   0.150 on horse, 0.153 on truck. In the seed-42 run, 34.2% of all 3-class sets show a
+#   gain gap this low or lower. So a gap this size is common by chance. With only three
+#   unseen classes, you cannot tell the two groups apart. One asymmetry remains. The base
+#   network trained on the seen-class training images, so the head's validation score is
+#   a little optimistic for those classes. The test images are new to every network.
+# * **Horse, ship and truck are easier for every head.** All three heads score higher on
+#   them than on the other seven. The gap in recall is 0.080 with transfer, 0.162 on raw
+#   pixels and 0.100 on the untrained extractor. So the gap is linked with how hard these
+#   classes are, not with transfer. Cats remain the hardest class (46.1%): the head
+#   labels fewer than half the test cats correctly.
+# * **Never seen does not mean unfamiliar.** Before transfer, the base network called 71%
+#   of test ships airplanes and 70% of trucks automobiles. It split horses mainly between
+#   deer and dog. The features already grouped these objects by shape and setting.
+# * **Single images can still fail.** The example ship goes to automobile. The head gives
+#   "ship" a probability of only 0.17, less than one chance in five.
+# * **The head overfits a little.** At the kept epoch, training accuracy is 0.790 and
+#   validation 0.739. So it does somewhat better on images it trained on than on new
+#   ones. By the last epoch training reaches 0.844 while validation stays at 0.744.
+#   Dropout is on while training accuracy is measured, so the real gap is larger.
+# * **Cheap to train.** The base CNN trains in minutes on a CPU (35,000 images, 8
+#   epochs). The transfer head trains on stored features faster still, because each
+#   image passes through the base only once.
+#
+# ## Reuse
+#
+# * Pattern: `keras.Model(inputs=base.inputs, outputs=base.get_layer(name).output)` cuts a
+#   feature extractor from any trained network. Compute the features once, then train a
+#   small head. In real work, start from a network pretrained on millions of images, such
+#   as one from `keras.applications`, and cut it the same way.
+# * Functions: `dskit.deep.training.early_stopping`, `epochs_run`,
+#   `plot_history`, `set_seed`; `dskit.deep.keras_tabular.summary_frame`;
+#   `dskit.eda.plots.confusion_heatmap`.

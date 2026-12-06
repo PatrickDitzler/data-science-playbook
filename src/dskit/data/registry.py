@@ -1,0 +1,74 @@
+"""Read the dataset list in ``datasets.toml`` and report which ones you have locally."""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+from dskit import settings
+
+REGISTRY_FILE = Path(__file__).with_name("datasets.toml")
+KINDS = {"library", "url", "local"}
+RETURNS = {"frame", "tables", "arrays"}
+
+
+@dataclass(frozen=True)
+class Dataset:
+    name: str
+    kind: str
+    source: str
+    license: str
+    commit_sample: bool
+    returns: str
+    description: str = ""
+    local_file: str | None = None
+
+    @property
+    def raw_path(self) -> Path:
+        """Where the downloaded copy goes in ``data/raw``. A folder for multi-table data."""
+        suffix = {"frame": ".parquet", "tables": "", "arrays": ".npz"}[self.returns]
+        return settings.RAW_DIR / f"{self.name}{suffix}"
+
+    @property
+    def sample_path(self) -> Path:
+        """Where the shared sample goes in ``data/sample``. A folder for multi-table data."""
+        suffix = ".csv" if self.returns == "frame" else ""
+        return settings.SAMPLE_DIR / f"{self.name}{suffix}"
+
+    def is_cached(self) -> bool:
+        path = self.raw_path
+        return path.is_dir() and any(path.iterdir()) if self.returns == "tables" else path.exists()
+
+    def has_sample(self) -> bool:
+        path = self.sample_path
+        return path.is_dir() and any(path.iterdir()) if self.returns == "tables" else path.exists()
+
+    def how_to_get(self) -> str:
+        if self.kind == "local":
+            return (
+                f"not redistributable; bring your own {self.local_file} with the stand-in data's columns,"
+                " then run uv run poe import-data --from <its folder>"
+            )
+        return f"uv run poe fetch --only {self.name}"
+
+
+@cache
+def _load() -> dict[str, Dataset]:
+    with REGISTRY_FILE.open("rb") as fh:
+        raw = tomllib.load(fh)
+    return {name: Dataset(name=name, **fields) for name, fields in raw.items()}
+
+
+def names() -> list[str]:
+    """All registered dataset names, in file order."""
+    return list(_load())
+
+
+def get(name: str) -> Dataset:
+    """Look up one dataset. A typo gets an error that lists the real names."""
+    datasets = _load()
+    if name not in datasets:
+        raise KeyError(f"Unknown dataset {name!r}. Known names: {', '.join(datasets)}")
+    return datasets[name]

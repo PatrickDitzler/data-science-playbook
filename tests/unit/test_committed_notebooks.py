@@ -1,0 +1,120 @@
+"""Every committed .ipynb is a real run of its .py source, not a hand edit.
+
+The checks: the cells match the source, every code cell ran, every number in a Findings
+cell is in the notebook's own outputs, and `metrics.json` agrees with the outputs too.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+import jupytext
+import pytest
+
+from dskit import nbrun, settings
+
+BUILT = [p for p in nbrun.notebook_sources() if p.with_suffix(".ipynb").exists()]
+METRICS = sorted(settings.ROOT.glob("examples/*/*/metrics.json"))
+
+#: a number worth checking: has a decimal point, or has 3+ digits (commas allowed)
+QUOTED_RE = re.compile(r"(?<![\w.])(\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,})(?!\w)")
+NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?(?:e[-+]\d+)?")
+YEAR_RE = re.compile(r"(19|20)\d\d")
+
+
+def _id(path):
+    return path.relative_to(settings.ROOT).with_suffix("").as_posix()
+
+
+def _load(source):
+    return json.loads(source.with_suffix(".ipynb").read_text(encoding="utf-8"))
+
+
+def _output_numbers(nb: dict) -> list[str]:
+    """Every number printed by the notebook: streams, plain text and HTML tables."""
+    chunks = []
+    for cell in nb["cells"]:
+        for output in cell.get("outputs", []):
+            chunks.append("".join(output.get("text", [])))
+            for mime, value in output.get("data", {}).items():
+                if mime.startswith("text/"):
+                    chunks.append(value if isinstance(value, str) else "".join(value))
+    return NUMBER_RE.findall("\n".join(chunks))
+
+
+def _decimals(text: str) -> int:
+    """Decimal places, so 5.16e-04 has 6."""
+    mantissa, _, exponent = text.partition("e")
+    places = len(mantissa.split(".")[1]) if "." in mantissa else 0
+    return max(0, places - int(exponent or 0))
+
+
+def _rounds_to(precise: str, shown: str) -> bool:
+    """True when ``shown`` is ``precise`` rounded to the decimals ``shown`` has.
+
+    A share may be shown as a percentage, so 0.9124 rounds to 91.2, and the other way round.
+    """
+    p, s = float(precise.replace(",", "")), float(shown.replace(",", ""))
+    tolerance = 0.5 * 10 ** -_decimals(shown) + 1e-9
+    return min(abs(p - s), abs(p * 100 - s), abs(p - s * 100)) <= tolerance
+
+
+@pytest.mark.parametrize("source", BUILT, ids=[_id(p) for p in BUILT])
+def test_notebook_was_executed_from_its_source(source):
+    built = _load(source)
+    code = [c for c in built["cells"] if c["cell_type"] == "code"]
+    unrun = [i for i, c in enumerate(code) if c.get("execution_count") is None]
+    assert not unrun, f"code cells never run: {unrun}. Rebuild with uv run poe build"
+    expected = [(c.cell_type, c.source) for c in jupytext.read(source).cells]
+    actual = [(c["cell_type"], "".join(c["source"])) for c in built["cells"]]
+    assert actual == expected, "the .ipynb cells (code or markdown) differ from notebook.py"
+
+
+@pytest.mark.parametrize("source", BUILT, ids=[_id(p) for p in BUILT])
+def test_findings_numbers_are_in_the_outputs(source):
+    """Every number quoted under "## Findings" was printed by the same notebook.
+
+    Years (1900 to 2099) are skipped. A sum or difference of printed numbers fails too:
+    print it, so a reader can see where it came from.
+    """
+    built = _load(source)
+    printed = _output_numbers(built)
+    missing = []
+    for cell in built["cells"]:
+        text = "".join(cell["source"])
+        if cell["cell_type"] != "markdown" or not text.lstrip().startswith("## Findings"):
+            continue
+        for claim in QUOTED_RE.findall(text):
+            if not YEAR_RE.fullmatch(claim) and not any(_rounds_to(p, claim) for p in printed):
+                missing.append(claim)
+    assert not missing, f"Findings numbers not in any output of this notebook: {missing}"
+
+
+def _numbers(value, key=""):
+    """(key, number as text) for every number in a parsed JSON value."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _numbers(v, k)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _numbers(v, key)
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        yield key, repr(value)
+
+
+def _shows(value: str, printed: str) -> bool:
+    """A printed number shows ``value``: a whole number must match it exactly."""
+    if _decimals(printed) == 0:
+        return float(printed.replace(",", "")) == float(value)
+    return _rounds_to(value, printed)
+
+
+@pytest.mark.parametrize("path", METRICS, ids=[_id(p.parent) for p in METRICS])
+def test_metrics_json_matches_the_notebook(path):
+    """Each number in metrics.json is printed by the notebook or set in its code."""
+    source = path.parent / "notebook.py"
+    printed = _output_numbers(_load(source)) + NUMBER_RE.findall(source.read_text("utf-8"))
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    missing = [f"{k}={v}" for k, v in _numbers(metrics) if not any(_shows(v, p) for p in printed)]
+    assert not missing, f"metrics.json values not in the notebook outputs: {missing}"

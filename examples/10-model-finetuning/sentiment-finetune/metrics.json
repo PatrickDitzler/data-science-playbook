@@ -1,0 +1,39 @@
+{
+  "base_model": "distilbert/distilbert-base-uncased",
+  "device": "cpu",
+  "train_rows": 4000,
+  "validation_rows": 500,
+  "test_rows": 1000,
+  "test_subset_rule": "imdb_reviews rows with split == 'test'; groupby('label').sample(n=500, random_state=42); sorted by original index",
+  "max_length": 256,
+  "inference_max_length": 512,
+  "inference_length_rule": "higher accuracy on the validation rows; a tie keeps the shorter",
+  "epochs": 2,
+  "batch_size": 16,
+  "test_metrics": {
+    "Fine-tuned DistilBERT (ours)": {
+      "accuracy": 0.912,
+      "precision": 0.9274,
+      "recall": 0.894,
+      "f1": 0.9104
+    },
+    "TF-IDF + logistic regression (25,000 rows)": {
+      "accuracy": 0.911,
+      "precision": 0.9135,
+      "recall": 0.908,
+      "f1": 0.9107
+    },
+    "Off-the-shelf DistilBERT (SST-2)": {
+      "accuracy": 0.899,
+      "precision": 0.9236,
+      "recall": 0.87,
+      "f1": 0.896
+    },
+    "TF-IDF + logistic regression (4,000 rows)": {
+      "accuracy": 0.872,
+      "precision": 0.878,
+      "recall": 0.864,
+      "f1": 0.871
+    }
+  }
+}

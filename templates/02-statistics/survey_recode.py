@@ -1,0 +1,188 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Coded survey recoding template
+#
+# What does a coded survey really say about the population? Many surveys store answers
+# as number codes. For example, 1 = "Excellent", 7777 = "don't know", and 9000 + kg for a
+# weight given in kilograms. Read a code as a number and "don't know" becomes a weight of
+# 7,777 pounds.
+#
+# Edit only the `CONFIG` cell. Describe each column's codes once in `CODEBOOK`, copied
+# from the survey's own codebook (the document that explains every code). The
+# notebook then:
+# 1. reports how many answers are usable,
+# 2. turns the codes into real values,
+# 3. removes extreme values (outliers) per measurement,
+# 4. summarises the result, with and without survey weights.
+#
+# The demo uses the 2021 BRFSS (Behavioral Risk Factor Surveillance System), a large
+# yearly US health survey.
+#
+# Each codebook entry can use these keys. All are optional.
+# - `map`: code -> value.
+# - `ranges`: a list of `(low, high, convert)`. `convert` turns the codes in that range into values.
+# - `missing`: codes that mean no real answer, such as "don't know" or "refused".
+# - `categories` and `ordered`: the answer labels, in order, for a ranked answer.
+#
+# Codes that no rule covers become missing.
+#
+# Worked example: `examples/02-statistics/blood-pressure-survey/`.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    "DATA": "brfss_2021",
+    # How to read each coded column. Copy the codes from the survey's codebook.
+    "CODEBOOK": {
+        # General health: 1 excellent to 5 poor. 7 is don't know, 9 is refused.
+        "GENHLTH": {
+            "map": {1: "Excellent", 2: "Very good", 3: "Good", 4: "Fair", 5: "Poor"},
+            "categories": ["Excellent", "Very good", "Good", "Fair", "Poor"],
+            "ordered": True,
+            "missing": [7, 9],
+        },
+        # Years since the last routine check-up. 1 is within a year, 4 is 5+ years, 8 is never.
+        "CHECKUP1": {
+            "map": {1: "< 1 year", 2: "1-2 years", 3: "2-5 years", 4: "5+ years", 8: "Never"},
+            "categories": ["< 1 year", "1-2 years", "2-5 years", "5+ years", "Never"],
+            "ordered": True,
+            "missing": [7, 9],
+        },
+        # Fruit eaten, turned into times per day. 1xx is per day, 2xx per week, 3xx per
+        # month. 300 means less than monthly, 555 means never.
+        "FRUIT2": {
+            "map": {555: 0, 300: 1 / 60},
+            "ranges": [
+                (101, 199, lambda v: v - 100),
+                (201, 299, lambda v: (v - 200) / 7),
+                (301, 399, lambda v: (v - 300) / 30),
+            ],
+            "missing": [777, 999],
+        },
+        # Weight in pounds, or 9000 + kilograms. Kilograms are turned into pounds.
+        "WEIGHT2": {
+            "ranges": [
+                (50, 776, lambda v: v),
+                (9023, 9352, lambda v: ((v - 9000) * 2.20462).round()),
+            ],
+            "missing": [7777, 9999],
+        },
+    },
+    # How to remove extreme values (outliers) in each number column. Give a (low, high)
+    # range you trust, "auto" to let the notebook pick a cut-off (a fence), or None to
+    # keep every value. A range from the codebook or common sense beats "auto". The
+    # worked example shows that "auto" removes real heavy people from WEIGHT2.
+    "OUTLIERS": {"FRUIT2": (0, 8), "WEIGHT2": None},
+    # Used by "auto". Skew measures how lopsided the values are (0 is balanced). Above
+    # this limit the notebook uses the IQR fence, built from the middle half of the
+    # values. Below it, it uses the 3-SD fence: three standard deviations (the typical
+    # distance from the average) either side of the mean. Keep 0.5 unless you have a reason.
+    "SKEW_LIMIT": 0.5,
+    # The survey weight column. Each weight says how many people in the population one
+    # answer stands for, so the sample can speak for the whole population.
+    # Set to None if your survey has no weights.
+    "WEIGHT": "_LLCPWT",
+}
+
+# %%
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+
+from dskit.data import load_table
+from dskit.eda.summaries import describe_numeric
+from dskit.wrangle.cleaning import (
+    choose_outlier_rule,
+    codebook_report,
+    compare_outlier_rules,
+    outlier_bounds,
+    recode_with_codebook,
+)
+
+raw = load_table(CONFIG["DATA"])
+print(f"{len(raw):,} rows")
+codebook_report(raw, CONFIG["CODEBOOK"])
+
+# %% [markdown]
+# ## Recode
+#
+# Rows with a missing, refused or unexpected answer in any codebook column are dropped.
+
+# %%
+df = recode_with_codebook(raw, CONFIG["CODEBOOK"])
+print(f"complete rows: {len(df):,} of {len(raw):,}")
+df.head()
+
+# %% [markdown]
+# ## Outliers
+
+# %%
+rows_before = len(df)
+for column, rule in CONFIG["OUTLIERS"].items():
+    if rule is None:
+        continue
+    if rule == "auto":
+        print(column)
+        print(compare_outlier_rules(df[column]).round(3), end="\n\n")
+        method = choose_outlier_rule(df[column], skew_limit=CONFIG["SKEW_LIMIT"])
+        low, high = outlier_bounds(df[column], method)
+        print(f"{column}: {method} fence {low:.3g} to {high:.3g}")
+    else:
+        low, high = rule
+        print(f"{column}: fixed range {low} to {high}")
+    df = df[df[column].between(low, high)]
+print(f"rows removed as outliers: {rows_before - len(df):,} ({1 - len(df) / rows_before:.1%})")
+
+# %% [markdown]
+# ## Summaries
+
+# %%
+numeric = df.select_dtypes("number").columns.tolist()
+categorical = [c for c in df.columns if c not in numeric]
+describe_numeric(df[numeric])
+
+# %%
+fig, axes = plt.subplots(1, len(numeric), figsize=(6 * len(numeric), 4), squeeze=False)
+for ax, column in zip(axes[0], numeric, strict=True):
+    sns.histplot(df[column], bins=40, ax=ax)
+    ax.set_title(column, fontsize=13, fontweight="bold")
+plt.tight_layout()
+plt.show()
+
+# %%
+for column in categorical:
+    shares = df[column].value_counts(normalize=True).sort_index().rename("share")
+    print(shares.round(3).to_frame(), end="\n\n")
+
+# %% [markdown]
+# ## Weighted versus unweighted
+#
+# Unweighted numbers describe the people who answered. Weighted numbers estimate the
+# whole population the survey stands for. A large gap means the people who answered
+# differ from the population on that measure. Report the weighted number for the population.
+
+# %%
+if CONFIG["WEIGHT"]:
+    weights = raw.loc[df.index, CONFIG["WEIGHT"]]
+    rows = {}
+    for column in numeric:
+        rows[f"mean {column}"] = (df[column].mean(), np.average(df[column], weights=weights))
+    for column in categorical:
+        top = df[column].value_counts().index[0]
+        is_top = (df[column] == top).astype(float)
+        rows[f"share {column} = {top}"] = (is_top.mean(), np.average(is_top, weights=weights))
+    display_table = pd.DataFrame(rows, index=["unweighted", "weighted"]).T
+else:
+    display_table = pd.DataFrame()
+display_table

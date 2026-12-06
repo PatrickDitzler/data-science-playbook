@@ -1,0 +1,91 @@
+[project]
+name = "dskit"
+version = "0.1.0"
+description = "Reusable data-science helpers behind the data-science-playbook templates and worked examples."
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "Patrick Ditzler", email = "4515163+PatrickDitzler@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "lime",
+    "matplotlib",
+    "numpy",
+    "openpyxl",
+    "pandas",
+    "pyarrow",
+    "requests",
+    "scikit-learn",
+    "scipy",
+    "seaborn",
+    "shap",
+    "statsmodels",
+]
+
+[project.urls]
+Repository = "https://github.com/PatrickDitzler/data-science-playbook"
+
+[project.scripts]
+dskit = "dskit.cli:main"
+
+[project.optional-dependencies]
+boosting = ["lightgbm", "xgboost"]
+nlp = ["nltk"]
+deep = ["keras", "tensorflow"]
+transformers = ["datasets", "torch", "transformers"]
+app = ["streamlit"]
+finetune = ["accelerate", "datasets", "evaluate", "peft", "torch", "transformers"]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel",
+    "jupytext",
+    "nbclient",
+    "poethepoet",
+    "pytest",
+    "pytest-xdist",
+    "ruff",
+]
+
+# ---------------------------------------------------------------- tooling
+
+[tool.ruff]
+line-length = 100
+# projects/ holds your own copies of templates (dskit new); it is git-ignored too
+extend-exclude = ["*.ipynb", "projects"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.ruff.lint.per-file-ignores]
+# notebooks (jupytext percent files) import mid-file and end cells with bare expressions
+"examples/**/*.py" = ["E402", "B018"]
+"templates/**/*.py" = ["E402", "B018"]
+"app/**/*.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -rs"  # -rs prints the reason for every skipped test
+filterwarnings = [
+    "error::FutureWarning:dskit.*",
+    "error::DeprecationWarning:dskit.*",
+]
+
+[tool.poe.tasks]
+lint = { cmd = "ruff check .", help = "Lint with ruff" }
+fmt = { cmd = "ruff format .", help = "Format with ruff" }
+fmt-check = { cmd = "ruff format --check .", help = "Check formatting" }
+test = { cmd = "pytest tests --ignore=tests/notebooks -n auto --maxprocesses 4", help = "Every test except the notebook runs (offline)" }
+test-notebooks = { cmd = "pytest tests/notebooks -n auto --maxprocesses 4", env = { DSKIT_FAST = "1" }, help = "Execute every template and example in FAST mode" }
+test-full = { cmd = "pytest tests/notebooks -n 2", env = { DSKIT_FAST = "0", DSKIT_STRICT = "1", DSKIT_NB_TIME_LIMIT = "3600" }, help = "Execute every notebook with full data (needs fetched data)" }
+check = { sequence = ["lint", "fmt-check", "test", "test-notebooks"], help = "Everything CI runs" }
+doctor = { script = "dskit.doctor:main", help = "Check the setup and show how to fix anything missing" }
+fetch = { cmd = "python -m dskit.fetch_data", help = "Download every auto-downloadable dataset into data/raw/ (--only NAME ...)" }
+import-data = { cmd = "python -m dskit.import_local_data", help = "Copy your own files for local-only datasets into data/raw/ (--from FOLDER)" }
+build = { cmd = "python -m dskit.build_notebooks", env = { DSKIT_STRICT = "1" }, help = "Rebuild every executed .ipynb with full data (--only TEXT, --fast)" }
+app = { cmd = "streamlit run app/Home.py", help = "Start the Streamlit app" }

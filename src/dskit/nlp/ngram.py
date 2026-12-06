@@ -1,0 +1,207 @@
+"""Language models that predict the next word or character by counting.
+
+A token is one unit of text: a word or a single character. An n-gram is a run of n
+tokens in a row. ``AddKBackoffLM`` counts n-grams in training
+text and predicts the next token from the ``n - 1`` before it. It works on words or
+characters.
+
+* With ``k = 0`` and ``backoff=False`` it is the plain counting model: the most common
+  next token after the exact history, or ``<UNK>`` if that history never appeared.
+* With ``k > 0`` it adds k to every count so unseen tokens keep some chance. With
+  ``backoff=True`` (the default) it falls back to a shorter history when the full one
+  was never seen. It also reports perplexity, a score of how surprised the model is by
+  new text (lower is better).
+
+``delete_tokens``, ``fill_gaps`` and ``restoration_accuracy`` set up and score a
+word-restoration task: blank out some words, then let a model guess them back.
+"""
+
+from __future__ import annotations
+
+import collections
+import math
+import random
+from collections import Counter
+from collections.abc import Iterable, Sequence
+
+DELETED = "<DELETED>"
+BOS, EOS, UNK = "<s>", "</s>", "<UNK>"
+
+
+def delete_tokens(tokens: Sequence, rate: float = 0.1, seed: int = 42) -> list:
+    """Copy ``tokens`` and replace a random ``rate`` share of them with ``<DELETED>``."""
+    rng = random.Random(seed)
+    return [DELETED if rng.random() < rate else token for token in tokens]
+
+
+def fill_gaps(tokens: Sequence, model) -> list:
+    """Replace each ``<DELETED>`` token with ``model``'s best guess, left to right.
+
+    ``model`` is a fitted ``AddKBackoffLM``. Each filled-in word becomes part of the
+    history for later gaps. Near the start, the history is padded with ``<s>``.
+    """
+    filled = list(tokens)
+    for i, token in enumerate(filled):
+        if token == DELETED:
+            filled[i] = model.predict_next(filled[max(0, i - model.n + 1) : i])[0]
+    return filled
+
+
+def restoration_accuracy(corrupted: Sequence, restored: Sequence, original: Sequence) -> float:
+    """Share of ``<DELETED>`` gaps where the restored token matches the original."""
+    if not len(corrupted) == len(restored) == len(original):
+        raise ValueError("corrupted, restored and original must have the same length")
+    gaps = [i for i, token in enumerate(corrupted) if token == DELETED]
+    if not gaps:
+        return 0.0
+    return sum(restored[i] == original[i] for i in gaps) / len(gaps)
+
+
+class AddKBackoffLM:
+    """n-gram language model that adds ``k`` to counts and backs off to shorter histories.
+
+    The history ``h`` is the previous ``n - 1`` tokens. If ``h`` was seen in training:
+
+    * a word seen after ``h`` gets ``(count(h, w) + k) / (count(h) + k * V)``;
+    * the leftover probability, ``k * (V - distinct words seen after h) / (count(h) + k * V)``,
+      goes to all other words. It is split in line with the model one token shorter
+      (Katz-style backoff), not equally.
+
+    If ``h`` was never seen, the model drops its oldest token and tries again. With no
+    history left it uses ``(count(w) + k) / (N + k * V)``. ``V`` counts every token the
+    model can predict: the training words, ``</s>`` and ``<UNK>``. Tokens seen fewer than
+    ``min_count`` times become ``<UNK>``. With ``k > 0`` the probabilities after each
+    history sum to one. With ``k = 0`` the model uses plain counts.
+
+    ``backoff`` only changes ``predict_next``. With ``backoff=False`` it answers ``<UNK>``
+    when the full history was never seen, instead of trying a shorter one.
+    """
+
+    def __init__(self, n: int = 3, k: float = 0.01, min_count: int = 2, backoff: bool = True):
+        if n < 1:
+            raise ValueError("n must be at least 1")
+        self.n, self.min_count, self.backoff = n, min_count, backoff
+        self.k = k
+
+    @property
+    def k(self) -> float:
+        return self._k
+
+    @k.setter
+    def k(self, value: float) -> None:
+        if value < 0:
+            raise ValueError("k must be non-negative")
+        self._k = value
+        self._alpha = {}  # cached backoff weights depend on k, so clear them
+
+    def fit(self, sequences: Iterable[Sequence]) -> AddKBackoffLM:
+        sequences = [list(s) for s in sequences]
+        counts = Counter(token for s in sequences for token in s)
+        self.vocab = {t for t, c in counts.items() if c >= self.min_count} | {EOS, UNK}
+        # tables[m][history of length m] -> Counter of next tokens
+        self.tables = [collections.defaultdict(Counter) for _ in range(self.n)]
+        for seq in sequences:
+            padded = self._pad(seq)
+            for i in range(self.n - 1, len(padded)):
+                word = padded[i]
+                for m in range(self.n):
+                    self.tables[m][tuple(padded[i - m : i])][word] += 1
+        self.totals = [{h: sum(c.values()) for h, c in table.items()} for table in self.tables]
+        self._alpha = {}
+        return self
+
+    def _map(self, token):
+        return token if token in self.vocab or token == BOS else UNK
+
+    def _pad(self, seq: Sequence) -> list:
+        return [BOS] * (self.n - 1) + [self._map(t) for t in seq] + [EOS]
+
+    @property
+    def vocab_size(self) -> int:
+        return len(self.vocab)
+
+    def _history(self, context: Sequence) -> tuple:
+        context = [self._map(t) for t in context][-(self.n - 1) :] if self.n > 1 else []
+        return tuple([BOS] * (self.n - 1 - len(context)) + context)
+
+    def _seen_order(self, history: tuple) -> int:
+        """Length of the longest tail of ``history`` seen in training."""
+        for m in range(len(history), 0, -1):
+            if history[len(history) - m :] in self.totals[m]:
+                return m
+        return 0
+
+    def prob(self, word, context: Sequence = ()) -> float:
+        """``P(word | context)``. Only the last ``n - 1`` context tokens count."""
+        return self._prob(self._map(word), self._history(context))
+
+    def _prob(self, word, h: tuple) -> float:
+        m = len(h)
+        V = self.vocab_size
+        if m == 0:
+            denominator = self.totals[0].get((), 0) + self.k * V
+            return (self.tables[0][()][word] + self.k) / denominator if denominator else 0.0
+        if h not in self.totals[m]:
+            return self._prob(word, h[1:])
+        count = self.tables[m][h][word]
+        if count > 0:
+            return (count + self.k) / (self.totals[m][h] + self.k * V)
+        return self._backoff_weight(h) * self._prob(word, h[1:])
+
+    def _backoff_weight(self, h: tuple) -> float:
+        """Scale that shares ``h``'s leftover probability out in line with the shorter model."""
+        if h not in self._alpha:
+            seen = self.tables[len(h)][h]
+            reserved = self.k * (self.vocab_size - len(seen))
+            reserved /= self.totals[len(h)][h] + self.k * self.vocab_size
+            lower_unseen = 1.0 - sum(self._prob(w, h[1:]) for w in seen)
+            self._alpha[h] = reserved / lower_unseen if lower_unseen > 1e-12 else 0.0
+        return self._alpha[h]
+
+    def logprob(self, word, context: Sequence = ()) -> float:
+        p = self.prob(word, context)
+        return math.log(p) if p > 0 else -math.inf
+
+    def predict_next(self, context: Sequence = (), top_n: int = 1) -> list:
+        """The ``top_n`` most frequent next tokens after the longest history seen in training.
+
+        It leaves out ``<UNK>`` and ``</s>``. It counts, so ``k`` does not change the answer.
+        """
+        history = self._history(context)
+        # Without backoff, only the full history counts. If it was never seen: <UNK>.
+        orders = range(self._seen_order(history), -1, -1) if self.backoff else [len(history)]
+        for m in orders:
+            h = history[len(history) - m :]
+            continuations = self.tables[m].get(h, Counter())
+            candidates = [w for w, _ in continuations.most_common(top_n + 2) if w not in (UNK, EOS)]
+            if candidates:
+                return candidates[:top_n]
+        return [UNK]
+
+    def sequence_logprob(self, seq: Sequence) -> tuple[float, int]:
+        """Total natural-log probability of ``seq`` (end symbol included) and its token count."""
+        padded = self._pad(seq)
+        total = 0.0
+        for i in range(self.n - 1, len(padded)):
+            total += self.logprob(padded[i], padded[i - self.n + 1 : i] if self.n > 1 else ())
+        return total, len(padded) - (self.n - 1)
+
+    def next_token_accuracy(self, sequences: Iterable[Sequence]) -> float:
+        """Share of tokens (not counting ``</s>``) that ``predict_next`` guesses right."""
+        correct = total = 0
+        for seq in sequences:
+            padded = self._pad(seq)[:-1]
+            for i in range(self.n - 1, len(padded)):
+                history = padded[i - self.n + 1 : i] if self.n > 1 else ()
+                correct += self.predict_next(history)[0] == padded[i]
+                total += 1
+        return correct / total if total else math.nan
+
+    def perplexity(self, sequences: Iterable[Sequence]) -> float:
+        """Perplexity, ``exp(-mean log P)`` over every predicted token. Lower is better."""
+        total, count = 0.0, 0
+        for seq in sequences:
+            lp, c = self.sequence_logprob(seq)
+            total += lp
+            count += c
+        return math.exp(-total / count) if count else math.nan

@@ -1,0 +1,145 @@
+"""Backpropagation by hand for a tiny network: 3 inputs, 2 tanh hidden units, 1 output.
+
+Backpropagation works out how much each parameter adds to the error. Stochastic gradient
+descent (SGD) then nudges each parameter to shrink the error, one sample at a time.
+
+The same method is written two ways:
+
+* the named version gives every parameter its own name and applies the chain rule one
+  parameter at a time;
+* the array version keeps the same numbers in arrays and does each layer in one line.
+
+Both update after every sample, so they give the same numbers.
+
+Names: ``v11`` is the weight from input 1 to hidden unit 1, ``v32`` from input 3 to
+hidden unit 2, and so on. ``c1`` and ``c2`` are the hidden biases. ``u1`` and ``u2`` link
+the hidden units to the output, and ``c0`` is the output bias. Hidden units use tanh,
+which squashes any number into the range -1 to 1. The output is not transformed. The
+loss for one sample is the squared error ``(out - y)**2``.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+PARAM_NAMES = ("v11", "v12", "v21", "v22", "v31", "v32", "c1", "c2", "u1", "u2", "c0")
+
+
+def tanh_slope(z):
+    """Slope of tanh at ``z``: ``1 - tanh(z)**2``."""
+    return 1 - np.tanh(z) ** 2
+
+
+def predict_one(params: dict, x1, x2, x3) -> dict:
+    """One forward pass for one sample.
+
+    Returns the hidden values before (``z1``, ``z2``) and after (``h1``, ``h2``) tanh,
+    and the output ``out``.
+    """
+    p = params
+    z1 = p["v11"] * x1 + p["v21"] * x2 + p["v31"] * x3 + p["c1"]
+    z2 = p["v12"] * x1 + p["v22"] * x2 + p["v32"] * x3 + p["c2"]
+    h1, h2 = np.tanh(z1), np.tanh(z2)
+    out = p["u1"] * h1 + p["u2"] * h2 + p["c0"]
+    return {"z1": z1, "z2": z2, "h1": h1, "h2": h2, "out": out}
+
+
+def chain_rule_gradients(params: dict, x1, x2, x3, y) -> dict:
+    """Gradient of the squared error for every named parameter, by the chain rule."""
+    p, f = params, predict_one(params, x1, x2, x3)
+    d_out = 2 * (f["out"] - y)  # dL/d out
+    d_z1 = d_out * p["u1"] * tanh_slope(f["z1"])  # dL/d z1
+    d_z2 = d_out * p["u2"] * tanh_slope(f["z2"])  # dL/d z2
+    return {
+        "v11": d_z1 * x1, "v12": d_z2 * x1,
+        "v21": d_z1 * x2, "v22": d_z2 * x2,
+        "v31": d_z1 * x3, "v32": d_z2 * x3,
+        "c1": d_z1, "c2": d_z2,
+        "u1": d_out * f["h1"], "u2": d_out * f["h2"],
+        "c0": d_out,
+    }  # fmt: skip
+
+
+def sgd_by_name(X, y, epochs: int, start: dict, lr: float = 0.05):
+    """Train with SGD, updating each named parameter after every sample.
+
+    ``X`` has three columns. Returns ``(params, history)``: the trained parameters and
+    the mean loss of each epoch (each sample's loss is measured before its update).
+    """
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    params = {k: float(start[k]) for k in PARAM_NAMES}
+    history = []
+    for _epoch in range(epochs):
+        losses = []
+        for (x1, x2, x3), target in zip(X, y, strict=True):
+            losses.append(float((predict_one(params, x1, x2, x3)["out"] - target) ** 2))
+            grads = chain_rule_gradients(params, x1, x2, x3, target)
+            params = {k: float(params[k] - lr * grads[k]) for k in PARAM_NAMES}
+        history.append(float(np.mean(losses)))
+    return params, np.array(history)
+
+
+def to_arrays(params: dict) -> dict:
+    """Pack the parameters into ``V`` (3x2), ``c`` (2,), ``u`` (2,) and ``c0`` (a number)."""
+    p = params
+    return {
+        "V": np.array([[p["v11"], p["v12"]], [p["v21"], p["v22"]], [p["v31"], p["v32"]]]),
+        "c": np.array([p["c1"], p["c2"]], dtype=float),
+        "u": np.array([p["u1"], p["u2"]], dtype=float),
+        "c0": float(p["c0"]),
+    }
+
+
+def from_arrays(m: dict) -> dict:
+    """Undo :func:`to_arrays`."""
+    values = [*m["V"].ravel(), *m["c"], *m["u"], m["c0"]]
+    return {k: float(v) for k, v in zip(PARAM_NAMES, values, strict=True)}
+
+
+def predict(m: dict, X) -> np.ndarray:
+    """Predict every row of ``X`` (shape ``(n, 3)``) at once."""
+    X = np.atleast_2d(np.asarray(X, dtype=float))
+    return np.tanh(X @ m["V"] + m["c"]) @ m["u"] + m["c0"]
+
+
+def array_gradients(m: dict, x, y) -> dict:
+    """Gradients for one sample ``x`` (shape ``(3,)``), as arrays."""
+    x = np.asarray(x, dtype=float)
+    z = x @ m["V"] + m["c"]  # hidden values before tanh, shape (2,)
+    h = np.tanh(z)
+    d_out = 2 * (h @ m["u"] + m["c0"] - y)
+    d_z = d_out * m["u"] * tanh_slope(z)
+    return {"V": np.outer(x, d_z), "c": d_z, "u": d_out * h, "c0": d_out}
+
+
+def sgd_with_arrays(X, y, epochs: int, start: dict, lr: float = 0.05):
+    """The same SGD as :func:`sgd_by_name`, written with arrays. Same return values."""
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    m = to_arrays(start)
+    history = []
+    for _epoch in range(epochs):
+        losses = []
+        for x_i, y_i in zip(X, y, strict=True):
+            losses.append(float((predict(m, x_i)[0] - y_i) ** 2))
+            grads = array_gradients(m, x_i, y_i)
+            m = {k: m[k] - lr * grads[k] for k in m}
+        history.append(float(np.mean(losses)))
+    return from_arrays(m), np.array(history)
+
+
+def finite_difference_gradients(params: dict, x1, x2, x3, y, eps: float = 1e-6) -> dict:
+    """Estimate each gradient by nudging that parameter up and down by ``eps``.
+
+    Use it to check :func:`chain_rule_gradients`.
+    """
+    grads = {}
+    for name in PARAM_NAMES:
+        up, down = dict(params), dict(params)
+        up[name] += eps
+        down[name] -= eps
+        loss_up = (predict_one(up, x1, x2, x3)["out"] - y) ** 2
+        loss_down = (predict_one(down, x1, x2, x3)["out"] - y) ** 2
+        grads[name] = float((loss_up - loss_down) / (2 * eps))
+    return grads

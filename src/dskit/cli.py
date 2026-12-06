@@ -1,0 +1,143 @@
+"""Start and run projects from the playbook templates.
+
+``dskit new <category>/<template> <name>`` copies a template into ``projects/<name>/``.
+``projects/`` is git-ignored, so your work stays out of the playbook's history.
+``dskit run <file>`` runs a notebook source and saves the result as ``.ipynb`` next to it.
+``--set KEY=VALUE`` (repeatable) or an environment variable ``DSKIT_SET_<KEY>`` changes one
+CONFIG value for that run, without editing the file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+from pathlib import Path
+
+from dskit import extras, settings
+
+README = """# {name}
+
+Started from `templates/{template}.py` in the data-science-playbook.
+
+1. Edit the `CONFIG` cell at the top of `{file}` to point at your data.
+2. Run it from the playbook folder: `uv run dskit run {folder}/{file}`.
+   This saves `{stem}.ipynb`, with every output, next to the file.
+   You can also open the file in VS Code or Jupyter and run it there.
+   If this folder is outside the playbook folder, add `--project <playbook folder>` after `uv run`.
+3. Replace this README with your question, data source and findings.
+"""
+
+
+def templates_dir() -> Path:
+    return settings.ROOT / "templates"
+
+
+def available() -> list[str]:
+    return sorted(
+        p.relative_to(templates_dir()).with_suffix("").as_posix()
+        for p in templates_dir().glob("*/*.py")
+    )
+
+
+def projects_dir() -> Path:
+    """Where ``dskit new`` puts projects. Git ignores this folder."""
+    return settings.ROOT / "projects"
+
+
+def _show(path: Path) -> str:
+    """``path`` relative to the playbook folder when it is inside it."""
+    try:
+        return path.resolve().relative_to(projects_dir().parent.resolve()).as_posix()
+    except ValueError:
+        return path.resolve().as_posix()
+
+
+def new(template: str, dest: str) -> Path:
+    """Copy a template. A plain name goes into ``projects/``; a path is used as given."""
+    source = templates_dir() / f"{template.removesuffix('.py')}.py"
+    if not source.exists():
+        raise SystemExit(f"No template {template!r}. Available:\n  " + "\n  ".join(available()))
+    target = Path(dest) if len(Path(dest).parts) > 1 else projects_dir() / dest
+    if target.exists() and any(target.iterdir()):
+        raise SystemExit(f"{_show(target)} already exists and is not empty")
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target / source.name)
+    readme = README.format(
+        name=target.name,
+        template=template.removesuffix(".py"),
+        file=source.name,
+        folder=_show(target),
+        stem=source.stem,
+    )
+    (target / "README.md").write_text(readme, encoding="utf-8")
+    return target
+
+
+def run(file: str, timeout: int, settings_to_change: list[str] | None = None) -> Path:
+    """Run a notebook source in its own folder and save the executed ``.ipynb`` next to it."""
+    import nbformat
+
+    from dskit import nbrun
+
+    source = Path(file).resolve()
+    if not source.exists():
+        raise SystemExit(f"No file {file!r}.")
+    missing = nbrun.missing_optional(source)
+    blocked = [extras.no_build(e) for e in missing if extras.no_build(e)]
+    if blocked:
+        raise SystemExit(blocked[0])
+    if missing:
+        raise SystemExit(
+            f"This notebook needs the {', '.join(missing)} extra. Install it with: "
+            f"uv sync --inexact --extra {' --extra '.join(missing)}"
+        )
+    overrides = nbrun.parse_overrides(settings_to_change)
+    print(f"Running {source.name}; this can take a minute or two.", flush=True)
+    result = nbrun.execute(source, fast=settings.FAST, timeout=timeout, overrides=overrides)
+    target = source.with_suffix(".ipynb")
+    nbformat.write(result.notebook, target)
+    print(f"Ran {source.name} in {result.seconds:.0f} seconds.")
+    for line in result.warnings:
+        print(f"Warning in {line}")
+    return target
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="dskit", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    make = sub.add_parser("new", help="copy a template into a new project folder")
+    make.add_argument("template", help="e.g. 04-classification/binary_classification")
+    make.add_argument("dest", help="project name, created as projects/<name>")
+    sub.add_parser("list", help="list available templates")
+    sub.add_parser("doctor", help="check the setup, the GPU and the data (same as poe doctor)")
+    execute = sub.add_parser("run", help="run a notebook .py file and save it as .ipynb")
+    execute.add_argument("file", help="e.g. projects/my-project/tabular_regression.py")
+    execute.add_argument(
+        "--timeout", type=int, default=3600, help="seconds one cell may run (default 3600)"
+    )
+    execute.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="change one CONFIG value for this run; repeat for more (e.g. --set TEST_SIZE=0.2)",
+    )
+    args = parser.parse_args(argv)
+    if args.command == "doctor":
+        from dskit import doctor
+
+        doctor.main([])
+    elif args.command == "list":
+        print("\n".join(available()))
+    elif args.command == "run":
+        print(f"Saved {_show(run(args.file, args.timeout, args.set))}")
+    else:
+        target = new(args.template, args.dest)
+        file = _show(target / Path(args.template).with_suffix(".py").name)
+        print(f"Created {_show(target)}")
+        print(f"Next: edit the CONFIG cell in {file}, then run: uv run dskit run {file}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

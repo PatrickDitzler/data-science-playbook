@@ -1,0 +1,46 @@
+# environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
+
+# data and run outputs that are never committed (DSKIT_OUTPUT_DIR defaults to data/outputs/)
+data/raw/
+data/processed/
+data/outputs/
+# older output folders, still ignored so an old copy is never committed
+app/models/
+models/
+
+# model binaries
+*.h5
+*.keras
+*.pkl
+*.pickle
+*.joblib
+*.dill
+*.onnx
+*.weights
+*.weights.h5
+*.safetensors
+*.bin
+
+# documents
+*.pdf
+
+# your own projects from `dskit new` (see README)
+projects/
+
+# local-only word list for tests/test_scrub.py
+tests/private_terms.txt

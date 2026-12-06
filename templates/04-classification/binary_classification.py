@@ -1,0 +1,202 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Binary classification template
+#
+# Which cases will turn out "yes": the customer who leaves, the claim that is fraud, the
+# patient who needs a follow-up? A model gives each case a score. You choose the
+# threshold, the score at or above which it says "yes". That choice sets how many cases it
+# misses and how many false alarms it raises.
+#
+# Edit only the `CONFIG` cell: your file, the column to predict, its "yes" value and the
+# input columns. Then run every cell from the top. The demo predicts which Titanic
+# passengers survived.
+#
+# The steps:
+# 1. Set aside a test set, rows kept unseen until the final score. It keeps the same
+#    share of "yes" cases as the rest.
+# 2. Look at the training data and prepare each column type for the models.
+# 3. Compare models by ROC AUC, using cross-validation (fitting and scoring on several
+#    slices of the training data). The "dummy" model always guesses the most common
+#    answer. It is the baseline every real model must beat.
+# 4. Try every threshold on predictions for rows each model did not train on
+#    (out-of-fold predictions), and pick one.
+# 5. Score the model on the test set, at the default threshold of 0.5 and at yours.
+#
+# To ask why the model decides, use the `explain_a_model` template next.
+# Worked example: `examples/04-classification/income-threshold/`.
+#
+# This notebook runs on the CPU; its libraries do not use a GPU.
+
+# %%
+CONFIG = {
+    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
+    # or a path to your own CSV, Parquet or Excel file.
+    "DATA": "titanic",
+    # The yes/no column to predict.
+    "TARGET": "survived",
+    # The value in TARGET that means "yes", the case you want to find.
+    "POSITIVE_LABEL": 1,
+    # Number columns to use as inputs.
+    "NUMERIC": ["age", "sibsp", "parch", "fare"],
+    # Text columns whose values have no order, such as sex or port.
+    "CATEGORICAL": ["sex", "embarked", "who"],
+    # Text columns whose values have an order, with the values listed from low to high.
+    "ORDINAL": {"class": ["Third", "Second", "First"]},
+    # The models to compare. Choose any of: dummy, logistic, tree, svc, random_forest,
+    # hist_gb, xgboost, lightgbm. "tree" is one decision tree. random_forest, hist_gb,
+    # xgboost and lightgbm combine many trees. svc is a support vector machine. Keep
+    # "dummy" as the baseline. Drop slow ones (svc, random_forest) if a run takes too long.
+    "MODELS": ["dummy", "logistic", "random_forest", "hist_gb"],
+    # How to pick the threshold.
+    # ("f1", None) picks the best F1. F1 balances recall (the share of real "yes" cases
+    # found) and precision (the share of "yes" flags that are right).
+    # ("recall", 0.8) makes sure the model finds at least 80% of real "yes" cases,
+    # with as few false alarms as possible. Use it when a miss is costly.
+    "THRESHOLD_RULE": ("f1", None),
+    # The share of rows kept aside for the final test (0.2 = 20%). Raise it to 0.3 if
+    # you have under about 100 "yes" cases, so the test score is steadier.
+    "TEST_SIZE": 0.2,
+    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Set to None to use every row.
+    "MAX_ROWS": 20_000,
+}
+
+# %%
+import matplotlib.pyplot as plt
+import pandas as pd
+from IPython.display import display
+from sklearn.model_selection import cross_val_predict, train_test_split
+
+from dskit import settings
+from dskit.data import load_table
+from dskit.eda.plots import confusion_heatmap
+from dskit.tabular.metrics import (
+    apply_threshold,
+    classification_summary,
+    confusion_array,
+    to_binary,
+)
+from dskit.tabular.model_selection import classifiers, compare_models
+from dskit.tabular.pipelines import build_preprocessor, make_pipeline
+from dskit.tabular.thresholds import (
+    best_threshold,
+    precision_recall_plot,
+    ranking_scores,
+    roc_plot,
+    sweep_plot,
+    threshold_for_recall,
+    threshold_table,
+)
+
+df = load_table(CONFIG["DATA"])
+# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
+text_cols = df.select_dtypes("string").columns
+df[text_cols] = df[text_cols].astype("str")
+if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
+    df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
+df = df.dropna(subset=[CONFIG["TARGET"]])
+ordinal_cols = list(CONFIG["ORDINAL"])
+features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_cols
+X = df[features]
+y = to_binary(df[CONFIG["TARGET"]], CONFIG["POSITIVE_LABEL"])
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=CONFIG["TEST_SIZE"], stratify=y, random_state=settings.SEED
+)
+print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}; "
+      f"positive rate {y.mean():.3f}")  # fmt: skip
+
+# %% [markdown]
+# ## Explore the training set
+
+# %%
+train = X_train.assign(target=y_train)
+train.describe(include="all").T
+
+# %%
+# Share of "yes" cases for each value of each text column.
+for col in CONFIG["CATEGORICAL"] + ordinal_cols:
+    display(train.groupby(col, observed=True)["target"].agg(["mean", "size"]).round(3))
+
+# %% [markdown]
+# ## Compare models
+#
+# ROC AUC measures how well a model ranks "yes" cases above "no" cases. It is 0.5 for
+# guessing and 1 for perfect. Take one "yes" and one "no" case at random. With ROC AUC
+# 0.85, the model scores the "yes" higher 85 times in 100. Choosing a threshold relies
+# on that ranking. The `std` column shows how much the score moves between slices.
+
+# %%
+preprocessor = build_preprocessor(
+    CONFIG["NUMERIC"],
+    CONFIG["CATEGORICAL"],
+    ordinal_cols,
+    ordinal_categories=[CONFIG["ORDINAL"][c] for c in ordinal_cols] or "auto",
+)
+models = classifiers(CONFIG["MODELS"])
+comparison = compare_models(models, X_train, y_train, preprocessor, scoring="roc_auc")
+comparison
+
+# %% [markdown]
+# ## Choose the threshold on out-of-fold probabilities
+#
+# The best model's predictions here come from rows it did not train on. So the threshold
+# is chosen without touching the test set. In the table, `fpr` (false positive rate) is
+# the share of real "no" cases wrongly flagged "yes".
+
+# %%
+best_name = next(name for name in comparison.index if name != "dummy")
+pipeline = make_pipeline(preprocessor, models[best_name])
+oof_proba = cross_val_predict(
+    pipeline, X_train, y_train, cv=settings.CV_FOLDS, method="predict_proba"
+)[:, 1]
+
+sweep = threshold_table(y_train, oof_proba)
+rule, target = CONFIG["THRESHOLD_RULE"]
+chosen = best_threshold(sweep, "f1") if rule == "f1" else threshold_for_recall(sweep, target)
+threshold = float(chosen["threshold"])
+print(f"model: {best_name}; chosen threshold {threshold:.2f} by rule {rule!r}")
+
+sweep_plot(sweep, marker=threshold, title=f"{best_name}: metrics by threshold (out-of-fold)")
+plt.show()
+sweep.set_index("threshold")[["precision", "recall", "f1", "fpr", "accuracy"]].round(3)
+
+# %% [markdown]
+# ## Evaluate on the test set
+#
+# Read each score as a count. Sensitivity (recall) 0.70 means the model finds 70 of
+# every 100 real "yes" cases. Specificity is the same for "no" cases. Average precision
+# sums up precision across all recall levels in one number (the middle chart below).
+# Guessing scores the share of "yes" cases (`positive_rate`), and perfect scores 1. The
+# confusion matrix counts right and wrong answers of each kind.
+
+# %%
+pipeline.fit(X_train, y_train)
+test_proba = pipeline.predict_proba(X_test)[:, 1]
+
+results = pd.DataFrame(
+    {
+        "t = 0.50": classification_summary(y_test, apply_threshold(test_proba, 0.5)),
+        f"t = {threshold:.2f} (chosen)": classification_summary(
+            y_test, apply_threshold(test_proba, threshold)
+        ),
+    }
+).T
+print(ranking_scores(y_test, test_proba))
+results
+
+# %%
+fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+roc_plot({best_name: test_proba}, y_true=y_test, title="ROC (test)", ax=axes[0])
+precision_recall_plot({best_name: test_proba}, y_true=y_test, title="Precision-recall (test)",
+                      ax=axes[1])  # fmt: skip
+confusion_heatmap(confusion_array(y_test, apply_threshold(test_proba, threshold)),
+                  title=f"Test, t = {threshold:.2f}", ax=axes[2])  # fmt: skip
+plt.tight_layout()
+plt.show()

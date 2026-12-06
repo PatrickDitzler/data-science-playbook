@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import pytest
+import statsmodels.formula.api as smf
+from sklearn.linear_model import LinearRegression
+
+from dskit.data import synthetic
+from dskit.tabular import diagnostics
+
+
+@pytest.fixture
+def credit():
+    frame = synthetic.make("credit", n=200)
+    frame["Student"] = (frame["Student"] == "Yes").astype(int)
+    return frame
+
+
+@pytest.fixture
+def full_model(credit):
+    return smf.ols("Balance ~ Income + Limit + Rating + Age + Student", data=credit).fit()
+
+
+def test_vif_matches_one_over_one_minus_r2(credit, full_model):
+    table = diagnostics.vif_table(full_model)
+    assert "Intercept" not in table.index
+    assert table.index[0] in {"Limit", "Rating"}  # the collinear pair tops the list
+    others = ["Income", "Rating", "Age", "Student"]
+    r2 = (
+        LinearRegression()
+        .fit(credit[others], credit["Limit"])
+        .score(credit[others], credit["Limit"])
+    )
+    assert np.isclose(table.loc["Limit", "VIF"], 1 / (1 - r2))
+
+
+def test_standardized_coefficients_match_scaled_fit(credit, full_model):
+    cols = ["Income", "Limit", "Rating", "Age", "Student"]
+    z = (credit[cols + ["Balance"]] - credit[cols + ["Balance"]].mean()) / credit[
+        cols + ["Balance"]
+    ].std()
+    scaled = LinearRegression().fit(z[cols], z["Balance"])
+    betas = diagnostics.standardized_coefficients(full_model)
+    assert np.allclose(betas[cols].to_numpy(), scaled.coef_)
+
+
+def test_standardized_residuals_and_plots(full_model):
+    res = diagnostics.standardized_residuals(full_model)
+    manual = full_model.resid / np.sqrt(
+        full_model.scale * (1 - full_model.get_influence().hat_matrix_diag)
+    )
+    assert np.allclose(res, manual)
+    axes = diagnostics.residual_diagnostic_plots(full_model, title="(test)")
+    assert axes[1].get_ylabel() == "Standardized residuals"
+    plt.close("all")
+
+
+def test_prediction_table(credit, full_model):
+    new = credit.head(3)[["Income", "Limit", "Rating", "Age", "Student"]]
+    table = diagnostics.prediction_table(full_model, new)
+    assert np.allclose(table["predicted"], full_model.predict(new))
+    assert (table["PI low"] < table["mean CI low"]).all()
+    assert (table["PI high"] > table["mean CI high"]).all()
+    narrow = diagnostics.prediction_table(full_model, new, level=0.5)
+    assert ((narrow["PI high"] - narrow["PI low"]) < (table["PI high"] - table["PI low"])).all()
+
+
+def test_iqr_outliers():
+    values = pd.Series([1, 2, 3, 4, 5, 6, 7, 8, 100])
+    low, high = diagnostics.iqr_fences(values)
+    assert low == pytest.approx(3 - 1.5 * 4) and high == pytest.approx(7 + 1.5 * 4)
+    mask = diagnostics.iqr_outliers(values)
+    assert mask.tolist() == [False] * 8 + [True]
+    assert diagnostics.iqr_outliers([1.0, 2.0, 3.0]).sum() == 0

@@ -1,0 +1,8 @@
+# Files the image does not need (Docker reads this file because it sits next to the Dockerfile).
+.git
+.venv
+**/__pycache__
+data/raw
+data/processed
+data/outputs
+projects

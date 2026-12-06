@@ -1,0 +1,199 @@
+"""Score fine-tuned models.
+
+* :func:`classification_metrics`, :func:`confusion_table`: score predicted labels.
+* :func:`parse_sentiment`, :func:`score_generations`: score generated text, which must be
+  the one line ``sentiment: positive`` or ``sentiment: negative``.
+* :func:`disagreements`: examples one model gets right and another gets wrong.
+* :func:`accuracy_interval`, :func:`paired_difference`: how sure an accuracy, or a gap
+  between two models scored on the same rows, is.
+* :func:`save_metrics`: write ``metrics.json``, but only from the notebook build.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
+
+from dskit import settings
+
+#: The required answer: exactly ``sentiment: positive`` or ``sentiment: negative``
+STRICT_ANSWER_RE = re.compile(r"sentiment: (positive|negative)")
+#: set to ``1`` by ``dskit.build_notebooks`` (``poe build``); only that build writes ``metrics.json``
+BUILD_ENV = "DSKIT_BUILD"
+#: A readable answer: the same line, with any letter case and spacing after the colon
+ANSWER_RE = re.compile(r"sentiment:\s*(positive|negative)", re.IGNORECASE)
+
+
+def classification_metrics(y_true, y_pred, n_labels: int = 2) -> dict:
+    """Accuracy, precision, recall and F1 as plain numbers.
+
+    Labels are ``0`` to ``n_labels - 1``. Precision is the share of predicted 1s that are
+    right. Recall is the share of real 1s the model finds. F1 balances the two. With more
+    than two labels, each score is the plain average over all ``n_labels`` labels.
+    """
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    average = "binary" if n_labels == 2 else "macro"
+    kw = {"labels": list(range(n_labels)), "average": average, "zero_division": 0}
+    return {
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "precision": float(precision_score(y_true, y_pred, **kw)),
+        "recall": float(recall_score(y_true, y_pred, **kw)),
+        "f1": float(f1_score(y_true, y_pred, **kw)),
+    }
+
+
+def confusion_table(
+    y_true, y_pred, names: Sequence[str] = ("negative", "positive")
+) -> pd.DataFrame:
+    """Count actual labels (rows) against predicted labels (columns)."""
+    matrix = confusion_matrix(y_true, y_pred, labels=list(range(len(names))))
+    return pd.DataFrame(
+        matrix,
+        index=pd.Index([f"actual {n}" for n in names]),
+        columns=pd.Index([f"predicted {n}" for n in names]),
+    )
+
+
+def parse_sentiment(text: str, *, strict: bool = False) -> str | None:
+    """Return ``"positive"`` or ``"negative"`` if ``text`` is one answer line, else None.
+
+    Spaces around the text never matter. By default, letter case and spacing after the
+    colon do not matter either. ``strict=True`` accepts only the exact lowercase line.
+    Anything else, such as extra lines or words, makes the answer unreadable.
+    """
+    pattern = STRICT_ANSWER_RE if strict else ANSWER_RE
+    match = pattern.fullmatch(str(text).strip())
+    return match.group(1).lower() if match else None
+
+
+def exact_match(outputs: Sequence[str], expected: Sequence[str]) -> float:
+    """Share of outputs that match the expected text, ignoring case and extra spaces."""
+    if len(outputs) != len(expected):
+        raise ValueError("outputs and expected must have the same length")
+    if not len(outputs):
+        return 0.0
+
+    def norm(text) -> str:
+        return " ".join(str(text).split()).lower()
+
+    return float(np.mean([norm(o) == norm(e) for o, e in zip(outputs, expected, strict=True)]))
+
+
+def score_generations(outputs: Sequence[str], expected: Sequence[str]) -> dict:
+    """Check generated answers for format and correctness.
+
+    * ``valid_format``: share in exactly the required format (``parse_sentiment(strict=True)``);
+    * ``readable``: share with an answer you can read, ignoring letter case and spacing;
+    * ``accuracy``: share with the right label (an unreadable answer counts as wrong);
+    * ``accuracy_if_readable``: accuracy among the readable answers only.
+    """
+    if len(outputs) != len(expected):
+        raise ValueError("outputs and expected must have the same length")
+    if not len(outputs):
+        return dict.fromkeys(
+            ["valid_format", "readable", "accuracy", "accuracy_if_readable"], 0.0
+        ) | {"n": 0}
+    parsed = [parse_sentiment(o) for o in outputs]
+    truth = [parse_sentiment(e) for e in expected]
+    strict = np.array([parse_sentiment(o, strict=True) is not None for o in outputs])
+    readable = np.array([p is not None for p in parsed])
+    correct = np.array([p is not None and p == t for p, t in zip(parsed, truth, strict=True)])
+    return {
+        "n": len(outputs),
+        "valid_format": float(strict.mean()),
+        "readable": float(readable.mean()),
+        "accuracy": float(correct.mean()),
+        "accuracy_if_readable": float(correct[readable].mean()) if readable.any() else 0.0,
+    }
+
+
+def disagreements(
+    texts: Sequence[str],
+    y_true,
+    pred_a,
+    pred_b,
+    *,
+    n: int = 10,
+    max_chars: int = 200,
+    seed: int = settings.SEED,
+) -> pd.DataFrame:
+    """Up to ``n`` rows where model A is right and model B is wrong.
+
+    Swap the arguments for the reverse. Texts are cut to ``max_chars``.
+    """
+    y_true, pred_a, pred_b = map(np.asarray, (y_true, pred_a, pred_b))
+    idx = np.flatnonzero((pred_a == y_true) & (pred_b != y_true))
+    if len(idx) > n:
+        idx = np.sort(np.random.default_rng(seed).choice(idx, n, replace=False))
+    texts = list(texts)
+    short = [texts[i] if len(texts[i]) <= max_chars else texts[i][:max_chars] + "..." for i in idx]
+    return pd.DataFrame({"review": short, "label": y_true[idx]})
+
+
+def accuracy_interval(correct, level: float = 0.95) -> dict:
+    """Accuracy with a range it probably lies in. ``correct`` holds one True/False per row.
+
+    The range is a Wilson interval: with ``level=0.95``, ranges built this way cover the
+    true accuracy 95 times in 100. Unlike the simple formula, it stays inside 0 to 1.
+    """
+    correct = np.asarray(correct, dtype=bool)
+    n, k = len(correct), int(correct.sum())
+    z = stats.norm.ppf(0.5 + level / 2)
+    p = k / n
+    centre = (p + z**2 / (2 * n)) / (1 + z**2 / n)
+    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
+    return {"n": n, "accuracy": p, "low": float(centre - half), "high": float(centre + half)}
+
+
+def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:
+    """Accuracy of A minus accuracy of B on the same rows, with an interval and a p-value.
+
+    Only rows where exactly one model is right carry information. ``a_only`` counts rows
+    only A gets right, ``b_only`` the reverse. The interval is the usual normal one for
+    paired proportions. The p-value is the exact McNemar test (two-sided): how likely a
+    split this uneven would be if the two models were equally good.
+    """
+    y_true, pred_a, pred_b = map(np.asarray, (y_true, pred_a, pred_b))
+    right_a, right_b = pred_a == y_true, pred_b == y_true
+    n = len(y_true)
+    a_only, b_only = int((right_a & ~right_b).sum()), int((~right_a & right_b).sum())
+    diff = (a_only - b_only) / n
+    se = np.sqrt((a_only + b_only) / n - diff**2) / np.sqrt(n)
+    z = stats.norm.ppf(0.5 + level / 2)
+    discordant = a_only + b_only
+    p_value = stats.binomtest(a_only, discordant).pvalue if discordant else 1.0
+    return {
+        "n": n,
+        "difference": float(diff),
+        "low": float(diff - z * se),
+        "high": float(diff + z * se),
+        "a_only": a_only,
+        "b_only": b_only,
+        "p_value": float(p_value),
+    }
+
+
+def save_metrics(metrics: dict, path: str | Path = "metrics.json") -> bool:
+    """Write ``metrics`` as JSON only when the notebook build runs (``DSKIT_BUILD=1``).
+
+    Test runs, FAST runs and runs by hand leave the tracked file alone, so ``git status``
+    stays clean. Returns True when the file was written.
+    """
+    if settings.FAST or os.environ.get(BUILD_ENV) != "1":
+        return False
+    Path(path).write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return True

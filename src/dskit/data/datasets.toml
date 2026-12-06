@@ -1,0 +1,207 @@
+# One entry for each dataset the repo uses.
+#
+# kind           library | url | local
+# source         where the data comes from (URL, library call, or a description)
+# license        licence or terms, as the publisher states them
+# commit_sample  true when a small sample is kept in data/sample/ (only if the licence allows sharing)
+# returns        frame (one pandas table) | tables (dict of tables) | arrays (dict of numpy arrays)
+# local_file     the file name `poe import-data` looks for in the folder you give it
+#
+# Each entry also has made-up stand-in data, with the same columns, in dskit/data/synthetic.py.
+
+[student_performance]
+kind = "url"
+source = "https://archive.ics.uci.edu/static/public/320/student+performance.zip"
+license = "CC BY 4.0 (UCI Machine Learning Repository; Cortez and Silva, 2008)"
+commit_sample = true
+returns = "frame"
+description = "Portuguese secondary-school students: background, habits and three term grades in maths."
+
+[adult_income]
+kind = "library"
+source = "sklearn.datasets.fetch_openml('adult', version=2)"
+license = "CC BY 4.0 (UCI Adult / Census Income, via OpenML)"
+commit_sample = true
+returns = "frame"
+description = "Part of the 1994 US census. The column to predict is whether income is over 50K."
+
+[mushroom]
+kind = "url"
+source = "https://archive.ics.uci.edu/static/public/73/mushroom.zip"
+license = "CC BY 4.0 (UCI Machine Learning Repository)"
+commit_sample = true
+returns = "frame"
+description = "8,124 mushrooms, each described by 22 traits such as cap colour and odour, labelled edible or poisonous."
+
+[insurance_claims]
+kind = "local"
+source = "A car-insurance claims table with pre-encoded numeric columns. Not redistributable; bring your own file with these columns."
+license = "Unclear; not redistributed. Use the synthetic stand-in or your own claims data."
+commit_sample = false
+returns = "frame"
+local_file = "insurance_claims.csv"
+description = "Car-insurance customers, with a yes/no CLAIM column."
+
+[covid_symptoms]
+kind = "local"
+source = "Israeli Ministry of Health COVID-19 symptom test table. Not redistributed here; bring your own file with these columns."
+license = "Published openly by the Israeli Ministry of Health; not redistributed here."
+commit_sample = false
+returns = "frame"
+local_file = "covid_symptoms.csv"
+description = "One row per test: five symptoms, age band, sex, contact indication and test result."
+
+[employee_attrition]
+kind = "local"
+source = "IBM HR Analytics Employee Attrition sample data (attrition column removed). Not redistributed here; bring your own file with these columns."
+license = "IBM sample data; also on Kaggle as 'IBM HR Analytics Employee Attrition & Performance'."
+commit_sample = false
+returns = "frame"
+local_file = "employee_attrition.csv"
+description = "1,470 fictional employees with pay, years at the company and satisfaction scores."
+
+[credit]
+kind = "library"
+source = "statsmodels.datasets.get_rdataset('Credit', 'ISLR'), rows with Balance > 0"
+license = "GPL-2 (ISLR R package data)"
+commit_sample = true
+returns = "frame"
+description = "Made-up credit-card customers: income, limit, rating, cards, age, education and balance."
+
+[air_passengers]
+kind = "library"
+source = "statsmodels.datasets.get_rdataset('AirPassengers')"
+license = "Public domain (Box and Jenkins airline data, R datasets package)"
+commit_sample = true
+returns = "frame"
+description = "Monthly international airline passengers, 1949-1960, in thousands."
+
+[brfss_2021]
+kind = "url"
+source = "https://www.cdc.gov/brfss/annual_data/2021/files/LLCP2021XPT.zip"
+license = "Public domain (US CDC Behavioral Risk Factor Surveillance System)"
+commit_sample = true
+returns = "frame"
+description = "2021 BRFSS phone survey of US adults about health. Only the columns the analysis uses are kept."
+
+[lego]
+kind = "url"
+source = "https://cdn.rebrickable.com/media/downloads/ (12 gzipped CSV tables)"
+license = "Rebrickable database downloads, free to use; LEGO is a trademark of the LEGO Group."
+commit_sample = true
+returns = "tables"
+description = "The LEGO catalogue: sets, themes, parts, colours, minifigures and the inventories that link them."
+
+[candy_2017]
+kind = "url"
+source = "https://www.scq.ubc.ca/wp-content/uploads/2017/10/candyhierarchy2017.csv"
+license = "Published openly by the survey authors for public analysis; not redistributed here."
+commit_sample = false
+returns = "frame"
+local_file = "candy_2017.csv"
+description = "2017 Halloween candy preference survey: going out, gender, age, country, and JOY/MEH/DESPAIR ratings."
+
+[survivor]
+kind = "local"
+source = "Excel export of the survivoR R package tables, one sheet per table. Not redistributed here; bring your own file with these sheets."
+license = "survivoR package data (MIT); the Excel export is not redistributed."
+commit_sample = false
+returns = "tables"
+local_file = "survivor_tables.xlsx"
+description = "Reality-competition seasons, contestants, votes and jury votes."
+
+[nyc_payroll]
+kind = "url"
+source = "https://data.cityofnewyork.us/resource/k397-673e.csv"
+license = "NYC Open Data terms of use (public)"
+commit_sample = false
+returns = "frame"
+description = "New York City staff pay by fiscal year. Employee names are dropped when loading."
+
+[penguins]
+kind = "library"
+source = "seaborn.load_dataset('penguins')"
+license = "CC0 (palmerpenguins)"
+commit_sample = false
+returns = "frame"
+description = "Palmer Archipelago penguins: species, island, bill and flipper measurements, body mass."
+
+[diamonds]
+kind = "library"
+source = "seaborn.load_dataset('diamonds')"
+license = "ggplot2 example data (GPL-2)"
+commit_sample = false
+returns = "frame"
+description = "About 54,000 diamonds with price, carat and quality grades."
+
+[mpg]
+kind = "library"
+source = "seaborn.load_dataset('mpg')"
+license = "UCI Auto MPG (CC BY 4.0)"
+commit_sample = false
+returns = "frame"
+description = "1970s and 1980s cars: fuel economy, cylinders, horsepower, weight."
+
+[titanic]
+kind = "library"
+source = "seaborn.load_dataset('titanic')"
+license = "Public domain"
+commit_sample = false
+returns = "frame"
+description = "Titanic passengers with survival outcome."
+
+[tips]
+kind = "library"
+source = "seaborn.load_dataset('tips')"
+license = "Public example data (Bryant and Smith, 1995)"
+commit_sample = false
+returns = "frame"
+description = "Restaurant bills and tips with day, time and party size."
+
+[nycflights13]
+kind = "library"
+source = "statsmodels.datasets.get_rdataset('flights', 'nycflights13')"
+license = "CC0 (nycflights13 R package)"
+commit_sample = false
+returns = "frame"
+description = "All 2013 departures from New York City airports."
+
+[imdb_reviews]
+kind = "library"
+source = "datasets.load_dataset('stanfordnlp/imdb')"
+license = "Released for research by Maas et al. (2011)"
+commit_sample = true
+returns = "frame"
+description = "50,000 movie reviews labelled positive or negative."
+
+[customer_feedback]
+kind = "url"
+source = "GitHub search API (no login): issues opened on microsoft/vscode, December 2025 to November 2026. Falls back to 20 Newsgroups offline."
+license = "Issue text belongs to its authors. GitHub's Acceptable Use Policies (section 7) allow research use of public, non-personal information. @mentions and account names in diagnostics are dropped; the data is not committed, and notebooks show only short excerpts"
+commit_sample = false
+returns = "frame"
+description = "About 6,000 dated bug reports and feature requests from VS Code users over 12 months. Columns: text, date, category (bug, feature request, other), labels, period."
+
+[brown_corpus]
+kind = "library"
+source = "nltk.corpus.brown (universal tagset)"
+license = "Distributed with NLTK for research use"
+commit_sample = false
+returns = "frame"
+description = "Brown corpus sentences, one row per word. Each word has its part of speech (noun, verb and so on) and genre."
+
+[shakespeare]
+kind = "url"
+source = "https://www.gutenberg.org/cache/epub/100/pg100.txt"
+license = "Public domain in the USA (Project Gutenberg header and licence text stripped)"
+commit_sample = false
+returns = "frame"
+description = "Complete works of Shakespeare split into one row per work."
+
+[cifar10]
+kind = "library"
+source = "keras.datasets.cifar10"
+license = "Released for research by Krizhevsky (2009)"
+commit_sample = false
+returns = "arrays"
+description = "60,000 32x32 colour images in ten classes."
