@@ -1,6 +1,7 @@
 """Start and run projects from the playbook templates.
 
-``dskit new <category>/<template> <name>`` copies a template into ``projects/<name>/``.
+``dskit new <category>/<template> <name>`` copies a template and the decision brief into
+``projects/<name>/``.
 ``projects/`` is git-ignored, so your work stays out of the playbook's history.
 ``dskit run <file>`` runs a notebook source and saves the result as ``.ipynb`` next to it.
 ``--set KEY=VALUE`` (repeatable) or an environment variable ``DSKIT_SET_<KEY>`` changes one
@@ -20,12 +21,13 @@ README = """# {name}
 
 Started from `templates/{template}.py` in the data-science-playbook.
 
-1. Edit the `CONFIG` cell at the top of `{file}` to point at your data.
-2. Run it from the playbook folder: `uv run dskit run {folder}/{file}`.
+1. Fill in `decision_brief.md` with the person who owns the decision, before you open the data.
+2. Edit the `CONFIG` cell at the top of `{file}` to point at your data.
+3. Run it from the playbook folder: `uv run dskit run {folder}/{file}`.
    This saves `{stem}.ipynb`, with every output, next to the file.
    You can also open the file in VS Code or Jupyter and run it there.
    If this folder is outside the playbook folder, add `--project <playbook folder>` after `uv run`.
-3. Replace this README with your question, data source, and findings.
+4. Replace this README with your question, data source, and findings.
 """
 
 
@@ -45,6 +47,11 @@ def available() -> list[str]:
 def projects_dir() -> Path:
     """Return where ``dskit new`` puts projects. Git ignores this folder."""
     return settings.ROOT / "projects"
+
+
+def brief() -> Path:
+    """Return the decision brief that every new project starts with."""
+    return templates_dir() / "decision_brief.md"
 
 
 def _show(path: Path) -> str:
@@ -73,6 +80,8 @@ def new(template: str, dest: str) -> Path:
         )
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target / source.name)
+    if brief().exists():
+        shutil.copy2(brief(), target / brief().name)
     readme = README.format(
         name=target.name,
         template=template.removesuffix(".py"),

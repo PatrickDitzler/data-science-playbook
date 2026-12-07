@@ -50,8 +50,10 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.power import TTestIndPower
 
+from dskit import settings
 from dskit.data import load_dataset
 from dskit.eda.plots import box_by_group
+from dskit.stats import ab
 from dskit.stats.tests import (
     chi_square_gof,
     chi_square_independence,
@@ -370,6 +372,84 @@ print("Tukey HSD (parametric follow-up, for comparison):")
 bill_by_species["posthoc"]
 
 # %% [markdown]
+# ## Planning an A/B test: power, sample size, and peeking
+#
+# An A/B test splits visitors at random into two groups. Group A sees the current
+# version and group B sees a change. Then you compare a rate, such as the share who sign
+# up. Because chance alone decides who sees what, a real gap between the groups comes
+# from the change.
+#
+# Three numbers are fixed before the test starts:
+#
+# * **Minimum detectable effect:** the smallest lift worth acting on, such as a sign-up
+#   rate going from 10% to 11%. A smaller real lift may go unseen.
+# * **Power:** how often the test finds a real lift of that size, usually 80%.
+# * **Sample size:** the visitors each group needs, which follows from the two above
+#   and the significance level (alpha, 0.05 here).
+#
+# Halving the lift you want to catch roughly quadruples the visitors you need.
+
+# %%
+BASELINE = 0.10  # the current sign-up rate
+plan = pd.DataFrame(
+    {"lift (points)": [0.5, 1.0, 2.0]},
+).assign(
+    **{"new rate": lambda d: (BASELINE * 100 + d["lift (points)"]).map("{:.1f}%".format)},
+    **{
+        "visitors per group": lambda d: [
+            ab.sample_size(BASELINE, x / 100) for x in d["lift (points)"]
+        ]
+    },
+)
+print(f"baseline rate {BASELINE:.0%}, alpha {ALPHA}, power 80%, two-sided")
+plan
+
+# %% [markdown]
+# Often the number of visitors is fixed by the traffic you have. Then turn the question
+# round: what is the smallest lift this many visitors can catch?
+
+# %%
+pd.DataFrame(
+    {"visitors per group": [2_000, 5_000, 20_000]},
+).assign(
+    **{"smallest lift caught (points)": lambda d: [
+        round(100 * ab.detectable_lift(BASELINE, n), 2) for n in d["visitors per group"]
+    ]},
+)  # fmt: skip
+
+# %% [markdown]
+# ### Peeking: checking the p-value as the data comes in
+#
+# It is tempting to watch the p-value every day and stop as soon as it drops below
+# 0.05. That raises the false-alarm rate far above 5%. Each look is another chance for
+# noise to cross the line, and you stop on the first crossing.
+#
+# The simulation below runs A/A tests: both groups get the same version, with the same
+# 10% rate, so every "significant" result is a false alarm. Each test collects 10,000
+# visitors per group, and checks the p-value after every 500 per group.
+
+# %%
+peek = ab.peeking_simulation(rate=BASELINE, n_per_group=10_000, looks=20,
+                             runs=settings.pick(200, 2_000))  # fmt: skip
+print(f"{peek['runs']:,} A/A tests, {peek['looks']} looks each, "
+      f"{peek['visitors_per_look']} visitors per group per look")  # fmt: skip
+print(f"false alarms, one look at the end: {peek['false_alarms_one_look']:.1%}")
+print(f"false alarms, stop at the first p < 0.05: {peek['false_alarms_peeking']:.1%}")
+
+fig, ax = plt.subplots(figsize=(8, 3.5))
+ax.plot(np.arange(1, peek["looks"] + 1), 100 * peek["by_look"], marker="o")
+ax.axhline(100 * ALPHA, color="black", linestyle="--", label="5%, the rate you signed up for")
+ax.set(xlabel="looks so far", ylabel="tests with a false alarm (%)",
+       title="Peeking at an A/A test")  # fmt: skip
+ax.legend()
+plt.show()
+
+# %% [markdown]
+# Two plain fixes: fix the sample size before the test and look once at the end, or use
+# a method built for repeated looks, such as a sequential test. Kohavi, Tang and Xu
+# cover both, and much more, in the book linked under "Read more".
+
+# %% [markdown]
 # ## All results side by side
 
 # %%
@@ -435,6 +515,24 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 #   and the group is large, so it picks ANOVA (eta squared 0.707). Kruskal-Wallis agrees
 #   (epsilon squared 0.714). The rank-based pairwise follow-up with Holm separates all
 #   three pairs, as Tukey does.
+# * **Catching a small lift in an A/B test takes many visitors.** At a 10% sign-up rate,
+#   catching a rise to 11% 80% of the time needs 14,745 visitors per group. Catching a
+#   rise to 10.5% needs 57,756, about four times as many, and a rise to 12% needs 3,835.
+#   With 5,000 visitors per group, only lifts of about 1.74 points or more are caught
+#   that reliably.
+# * **Peeking makes false alarms common.** In 2,000 simulated A/A tests with no real
+#   difference, one look at the end raises a false alarm 5.0% of the time, as planned.
+#   Stopping at the first p < 0.05 over 20 looks raises one 23.9% of the time.
+#
+# ## Read more
+#
+# * Ron Kohavi, Diane Tang, and Ya Xu,
+#   [Trustworthy Online Controlled Experiments](https://www.cambridge.org/core/books/trustworthy-online-controlled-experiments/D97B26382EB0EB2DC2019A7A7B518F59)
+#   (Cambridge University Press, 2020), with notes at
+#   [experimentguide.com](https://experimentguide.com/): how to run A/B tests you can
+#   trust, from sample size to the traps that fool large companies.
+# * Evan Miller, [How not to run an A/B test](https://www.evanmiller.org/how-not-to-run-an-ab-test.html):
+#   a short explanation of why peeking misleads.
 #
 # ## Reuse
 #
@@ -442,4 +540,6 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 # * Functions: `dskit.stats.tests.compare_groups`, `one_sample_t`, `two_sample_t`,
 #   `paired_t`, `mann_whitney`, `wilcoxon_signed_rank`, `chi_square_gof`,
 #   `chi_square_independence`, `one_way_anova`, `tukey_hsd`, `kruskal_wallis`,
-#   `normality_by_group`, `equal_variance`, `decision_table`, `results_table`.
+#   `normality_by_group`, `equal_variance`, `decision_table`, `results_table`;
+#   `dskit.stats.ab.sample_size`, `detectable_lift`, `two_proportion_p`,
+#   `peeking_simulation`.

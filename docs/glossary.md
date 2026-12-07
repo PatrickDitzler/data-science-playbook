@@ -18,6 +18,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Regular expression (regex):** a short code that describes a text pattern, used to find or pull out parts of text.
 - **Target encoding:** replaces each label in a column with the average target for that label. Learn it from training rows only, or it leaks the answer.
 - **FAST mode:** `DSKIT_FAST=1` runs every notebook on a small sample or on stand-in data. It checks that the code runs, and its numbers are not results.
+- **Decision brief:** a one-page note, written before you open the data, on the decision, its owner, success, the metric, and the action after each result.
 - **Template:** a notebook in `templates/` that you copy with `uv run dskit new` and point at your own data.
 - **Worked example:** a notebook in `examples/` that answers one real question with real data, from start to finish.
 - **CONFIG:** the settings dictionary at the top of each template. It should be the only cell you edit.
@@ -109,6 +110,9 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Holm / Bonferroni correction:** ways to raise the bar for "significant" when you run many tests. Bonferroni divides alpha by the number of tests. Holm does it step by step and misses fewer real effects.
 - **Confounder:** a third factor that influences both things you compare. It can make a link appear where there is no cause.
 - **Weighted estimate:** an average where each row counts by how many people it stands for (survey weights). It corrects for groups the sample covers too much or too little.
+- **A/B test:** an experiment that splits people at random into two groups, shows each a different version, and compares an outcome such as the sign-up rate. Random assignment is what lets a gap be read as the effect of the change.
+- **Power / minimum detectable effect:** power is how often a test finds a real effect of a given size, usually set at 80%. The minimum detectable effect is the smallest effect the test finds that often, with the sample you have.
+- **Peeking:** checking a test's p-value again and again as data arrives, and stopping at the first small one. It makes false alarms far more common than the 5% you planned.
 
 ## Patterns, time and text
 - **Clustering:** grouping similar rows without a target. **k-means** needs you to choose the number of groups, k.
@@ -143,9 +147,16 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Transformer:** the network design behind most language models. It weighs which earlier tokens matter for each new one.
 - **Derivative / differential equation:** a derivative is a rate of change, such as speed for position. A differential equation links a quantity to its derivatives, as laws of motion do.
 - **Physics-informed neural network (PINN) / extrapolation:** a network whose loss also counts how far it is from obeying a known equation. That keeps it sensible in extrapolation: predicting beyond the range of the data.
+- **Model card:** a short note that travels with a model: what it is for, how well it does, and where not to use it.
+- **Data drift / concept drift:** data drift is a change in the inputs a model sees. Concept drift is a change in how inputs relate to the outcome. Both make a model less right over time.
+- **Training-serving skew:** a gap between how a model does in training and in use, often because data is prepared differently in the two places.
 - **Pretrained, open-weight model / fine-tuning:** a published model whose weights you can download. Fine-tuning trains it a bit more on your own labeled examples.
 - **Zero-shot:** using a pretrained model on a task without training it on any examples of that task.
 - **LoRA adapter:** a small add-on you train instead of the whole model. It is cheap to train and store, and often nearly as good.
+- **Large language model (LLM) / prompt:** a language model trained on a huge amount of text that answers written instructions. The prompt is the text you send it, such as an instruction followed by one review.
+- **Evaluation set (eval set):** a fixed set of examples with known right answers, chosen before you try any prompt or model. Every version is scored on the same items, so scores can be compared.
+- **Error analysis:** reading every miss by hand and sorting the misses into a few plain groups. The biggest group tells you which fix to try first.
+- **Format failure:** an answer a program cannot read because it is not in the required shape, such as a sentence where one word was asked for. Count it apart from wrong answers.
 
 ## Tools and set-up
 - **Terminal:** the window where you type commands, such as PowerShell on Windows or Terminal on a Mac.

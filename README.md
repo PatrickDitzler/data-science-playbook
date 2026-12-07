@@ -86,6 +86,7 @@ tests/      checks that keep it all working
 * [Commands and layout](docs/commands.md): every command, the folders, tests, and data.
 * [Problem-type index](docs/index.md): which template and worked example fits your question.
 * [Templates](docs/templates.md), [explaining models](docs/explaining-models.md), and [pitfalls](docs/pitfalls.md): how the templates work, how to read a model, and mistakes to avoid.
+* [After the notebook](docs/after-the-notebook.md): handing a model over, watching it, and drift.
 * [Local or cloud](docs/local-vs-cloud.md): when a laptop is enough, and when it is not.
 * AI assistants: most tools read [AGENTS.md](AGENTS.md) on their own.
   [docs/ai-tools.md](docs/ai-tools.md) covers yours, and [ai/README.md](ai/README.md) lists the skills.

@@ -71,3 +71,12 @@ def test_dskit_doctor_runs_the_doctor(monkeypatch):
     monkeypatch.setattr(doctor, "main", lambda argv=None: called.append(argv))
     cli.main(["doctor"])
     assert called == [[]]
+
+
+def test_new_copies_the_decision_brief(tmp_path):
+    """Every project starts with the decision brief, and the README says to fill it in first."""
+    target = cli.new("03-regression/tabular_regression", str(tmp_path / "proj"))
+    assert (target / "decision_brief.md").read_text(encoding="utf-8").startswith("# Decision brief")
+    readme = (target / "README.md").read_text(encoding="utf-8")
+    first_step = readme.split("\n1. ")[1]
+    assert first_step.startswith("Fill in `decision_brief.md`")
