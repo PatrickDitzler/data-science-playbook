@@ -1,11 +1,8 @@
 # Data science pitfalls
 
-Every reviewer in `ai/agents/` works from this one checklist. Each entry says what the
-mistake means in plain words, how to spot it and how to fix it. Terms are defined in
-[glossary.md](glossary.md).
+Every reviewer in `ai/agents/` works from this checklist: what each mistake means, how to spot it and how to fix it. Terms are in [glossary.md](glossary.md).
 
 ## Leakage (checked by `leakage-auditor`)
-
 ### Target leakage
 - **Meaning:** a feature holds the answer, or something only known after the answer. The model looks brilliant in testing and fails in real use.
 - **Detect:** one feature dominates. A feature is recorded after the outcome, such as a refund date when predicting a refund. Scores are near perfect.
@@ -32,7 +29,6 @@ mistake means in plain words, how to spot it and how to fix it. Terms are define
 - **Fix:** train on earlier data and test on later data (`TimeSeriesSplit`, or a holdout at the end).
 
 ## Fit (checked by `fit-auditor`)
-
 ### No baseline
 - **Meaning:** without a simple benchmark, such as always predicting the average, nobody can tell if the model helps.
 - **Detect:** the results have no `DummyRegressor`, `DummyClassifier`, naive forecast or most-common-class row.
@@ -58,8 +54,12 @@ mistake means in plain words, how to spot it and how to fix it. Terms are define
 - **Detect:** there are few rows per feature. The learning curve is still climbing.
 - **Fix:** use a simpler model or fewer features, collect more data, or call the result exploratory.
 
-## Evaluation (checked by `evaluation-skeptic`)
+### A physics-informed model with no simple check
+- **Meaning:** a PINN is only as good as its equation, and its answer moves with the physics weight.
+- **Detect:** one physics weight, no plain network or curve fit beside it, or an equation nobody checked against data.
+- **Fix:** compare with a plain network and a simple curve fit, try two or three weights, and score held-back measurements.
 
+## Evaluation (checked by `evaluation-skeptic`)
 ### Wrong metric for imbalanced classes
 - **Meaning:** with 95% negatives, a model that always says "no" scores 95% accuracy and is useless.
 - **Detect:** accuracy is the headline score and one class is rare.
@@ -91,7 +91,6 @@ mistake means in plain words, how to spot it and how to fix it. Terms are define
 - **Fix:** say "the model leans on X". Check `dskit.explain.additivity_gap` and `lime_stability`. See [explaining-models.md](explaining-models.md).
 
 ## Statistics (checked by `stats-skeptic`)
-
 ### Violated test assumptions
 - **Meaning:** tests like the t-test assume things, such as independent rows, roughly normal data and equal spread. If these fail, the p-value is unreliable.
 - **Detect:** no check for normal shape or equal spread (`dskit.stats.tests.normality_by_group`, `equal_variance`). Small, lopsided samples.
@@ -118,7 +117,6 @@ mistake means in plain words, how to spot it and how to fix it. Terms are define
 - **Fix:** keep the rows (fill gaps inside the pipeline), or show the result with and without the filter.
 
 ## Clustering and themes (checked by `fit-auditor`, `stats-skeptic` and `evaluation-skeptic`)
-
 ### Clustering always returns groups
 - **Meaning:** k-means, hierarchical clustering, NMF and the rest return the number of groups you ask for, even from random noise.
 - **Detect:** groups are reported with no silhouette score, no stability check and no second method. A good silhouette alone does not prove groups: noise can pass it.

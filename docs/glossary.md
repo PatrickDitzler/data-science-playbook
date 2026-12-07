@@ -34,9 +34,8 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Loss / early stopping:** loss is the error training tries to shrink. Early stopping ends training when the validation loss stops improving, which limits overfitting.
 - **Gradient boosting (XGBoost):** many small decision trees, each fixing the mistakes of the ones before. It is often the strongest model on tables.
 - **Hyperparameter / tuning:** a setting you choose before training, such as tree depth. Tuning tries values and keeps the one that scores best on validation data.
-- **Overfitting:** the model memorises the training rows, noise included, like learning last year's exam answers. It looks great there and does worse on new data.
+- **Overfitting:** the model memorises the training rows, noise included, like learning last year's exam answers. It looks great there and does worse on new data. Regularisation, a penalty that keeps a model simple, limits it.
 - **Underfitting:** the model is too simple to catch the pattern. It does poorly on training and new data alike.
-- **Regularisation:** a penalty that keeps a model simple. It trades a little training score for better scores on new data.
 - **Learning curve:** score plotted against the number of training rows. It shows whether collecting more data would help.
 - **Contribution:** how far one input pushed one prediction up or down from the average prediction. It describes the model, not a cause in the world.
 - **SHAP:** splits a prediction into one contribution per input, so you can see what pushed it up or down. The average prediction plus the contributions equals the prediction.
@@ -72,8 +71,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Interquartile range (IQR) / skew:** the IQR is the span of the middle half of the values. Skew is a long tail on one side. Both shape how you spot outliers.
 - **t-test / Welch test / ANOVA:** tests for a gap in averages. A t-test compares two groups, Welch's allows unequal spread, and ANOVA compares three or more.
 - **Confidence interval:** a range of believable values for a quantity, given the data. A wide one means the data cannot pin the value down.
-- **Assumption:** a condition a test relies on, such as normal data, equal spread or independent rows. Broken assumptions give wrong p-values.
-- **Parametric / non-parametric:** tests that assume a shape for the data versus tests that use ranks and assume less.
+- **Assumption:** a condition a test relies on, such as normal data, equal spread or independent rows. Broken assumptions give wrong p-values. Non-parametric tests use ranks and assume less.
 - **Multiple comparisons:** running many tests, so some come out "significant" by luck. Correct for it or report how many you ran.
 - **Confounder:** a third factor that influences both things you compare. It can make a link appear where there is no cause.
 - **Weighted estimate:** an average where each row counts by how many people it stands for (survey weights). It corrects for groups the sample covers too much or too little.
@@ -96,5 +94,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Topic model (NMF):** treats each text as a mix of themes and each theme as a mix of words. It finds themes without labels.
 - **Perplexity:** how surprised a language model is by new text, so lower is better. t-SNE uses the same word for a different thing: roughly how many neighbours each point looks at.
 - **Neural network / epoch:** a model built from layers of simple units. An epoch is one pass over the training data.
+- **Derivative / differential equation:** a derivative is a rate of change, such as speed for position. A differential equation links a quantity to its derivatives, as laws of motion do.
+- **Physics-informed neural network (PINN) / extrapolation:** a network whose loss also counts how far it is from obeying a known equation. That keeps it sensible in extrapolation: predicting beyond the range of the data.
 - **Pretrained, open-weight model / fine-tuning:** a published model whose weights you can download. Fine-tuning trains it a bit more on your own labelled examples.
 - **LoRA adapter:** a small add-on you train instead of the whole model. It is cheap to train and store, and often nearly as good.

@@ -14,6 +14,7 @@ From `docs/pitfalls.md`, sections Fit and Clustering and themes:
 - Underfitting
 - Unstable cross-validation scores
 - Too little data for the model
+- A physics-informed model with no simple check
 - Clustering always returns groups
 - Number of groups treated as a fact
 - Features on different scales

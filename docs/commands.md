@@ -76,5 +76,5 @@ and runs them. Both the `.py` source and the finished `.ipynb` are in the repo.
 | 06 Dimensionality reduction | [PCA from scratch](../examples/06-dimensionality-reduction/pca-from-scratch), [PCA and t-SNE](../examples/06-dimensionality-reduction/pca-tsne-visualisation) |
 | 07 Time series | [forecasting baselines](../examples/07-time-series/forecasting-baselines) |
 | 08 NLP | [movie-review sentiment](../examples/08-nlp/movie-review-sentiment), [n-gram language models](../examples/08-nlp/ngram-language-models), [HMM part-of-speech tagging](../examples/08-nlp/hmm-pos-tagging), [feedback themes](../examples/08-nlp/feedback-themes) |
-| 09 Deep learning | [backprop by hand](../examples/09-deep-learning/backprop-by-hand), [transfer learning](../examples/09-deep-learning/transfer-learning) |
+| 09 Deep learning | [backprop by hand](../examples/09-deep-learning/backprop-by-hand), [transfer learning](../examples/09-deep-learning/transfer-learning), [physics-informed network](../examples/09-deep-learning/physics-informed-network) |
 | 10 Model fine-tuning | [sentiment fine-tune](../examples/10-model-finetuning/sentiment-finetune), [LoRA instruction tuning](../examples/10-model-finetuning/lora-instruction-tuning) |

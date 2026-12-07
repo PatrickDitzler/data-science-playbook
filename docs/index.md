@@ -88,10 +88,14 @@ Examples: `examples/08-nlp/movie-review-sentiment`, `examples/08-nlp/ngram-langu
 Key functions: `dskit.nlp.themes`, `dskit.nlp.text`, `dskit.nlp.classify`, `dskit.nlp.ngram`, `dskit.nlp.hmm`, `dskit.nlp.transformer`.
 
 ## 09 Deep learning: "a neural network, from the inside"
-No template of its own. For tables, use `04-classification/keras_tabular_classifier`.
+| Template | Use it for |
+|---|---|
+| `09-deep-learning/physics_informed_network` | a few measurements over time plus a known equation: a physics-informed neural network (PINN), checked on held-back measurements |
 
-Examples: `examples/09-deep-learning/backprop-by-hand`, `examples/09-deep-learning/transfer-learning`.
-Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_tabular`.
+For tables, use `04-classification/keras_tabular_classifier`.
+
+Examples: `examples/09-deep-learning/backprop-by-hand`, `examples/09-deep-learning/transfer-learning`, `examples/09-deep-learning/physics-informed-network`.
+Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_tabular`, `dskit.deep.pinn`.
 
 ## 10 Model fine-tuning: "adapt an open-weight model to my data"
 | Template | Use it for |
