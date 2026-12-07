@@ -313,6 +313,14 @@ def _fetch_shakespeare(**_) -> pd.DataFrame:
     return split_shakespeare_works(_strip_gutenberg(text))
 
 
+def _fetch_covertype(**_) -> pd.DataFrame:
+    from sklearn.datasets import fetch_covtype
+
+    frame = fetch_covtype(as_frame=True).frame
+    frame.columns = [c.lower() for c in frame.columns]
+    return frame.astype({c: "int32" for c in frame.columns})
+
+
 def _fetch_cifar10(**_) -> dict[str, np.ndarray]:
     import keras
 
@@ -346,6 +354,7 @@ FETCHERS: dict[str, Callable] = {
     "brown_corpus": _fetch_brown_corpus,
     "shakespeare": _fetch_shakespeare,
     "cifar10": _fetch_cifar10,
+    "covertype": _fetch_covertype,
 }
 
 #: how to read each ``local`` file when you import your own copy

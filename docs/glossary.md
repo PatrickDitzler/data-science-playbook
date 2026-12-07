@@ -146,6 +146,8 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Gradient / backpropagation:** the gradient says which way and how far to nudge each weight to lower the loss. Backpropagation computes it from the output back.
 - **CNN:** a convolutional neural network, built for images. It scans small patches of the image for patterns.
 - **Transfer learning / feature extractor:** reuse a trained network's frozen layers to turn inputs into features for a new task.
+- **Anomaly detection / isolation forest:** finding rows unlike the rest, with no labels. An isolation forest splits rows at random again and again, and an unusual row ends up alone after few splits.
+- **Autoencoder / rebuild error:** a network that squeezes each row through a narrow middle layer and rebuilds it. The rebuild error is the gap between a row and its copy, and a large one marks a row that breaks the usual pattern.
 - **Transformer:** the network design behind most language models. It weighs which earlier tokens matter for each new one.
 - **Derivative / differential equation:** a derivative is a rate of change, such as speed for position. A differential equation links a quantity to its derivatives, as laws of motion do.
 - **Physics-informed neural network (PINN) / extrapolation:** a network whose loss also counts how far it is from obeying a known equation. That keeps it sensible in extrapolation: predicting beyond the range of the data.

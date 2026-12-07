@@ -121,3 +121,4 @@ Both the `.py` source and the finished `.ipynb` are in the repo.
 | 09 Deep learning | [backprop by hand](../examples/09-deep-learning/backprop-by-hand), [transfer learning](../examples/09-deep-learning/transfer-learning), [physics-informed network](../examples/09-deep-learning/physics-informed-network) |
 | 10 Model fine-tuning | [sentiment fine-tune](../examples/10-model-finetuning/sentiment-finetune), [LoRA instruction tuning](../examples/10-model-finetuning/lora-instruction-tuning) |
 | 11 Experiments | [experiment log](../examples/11-experiments/experiment-log) |
+| 12 Anomaly detection | [autoencoder anomalies](../examples/12-anomaly-detection/autoencoder-anomalies) |

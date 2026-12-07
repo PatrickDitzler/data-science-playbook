@@ -5,9 +5,9 @@ This playbook shows how to get an answer and how to tell whether to trust it.
 
 It has four parts:
 
-- 29 worked examples.
+- 30 worked examples.
   Each one starts with a real question, uses real data, and ends by saying what the result means.
-- 28 templates.
+- 31 templates.
   Copy one, point it at your own data, and change one settings cell.
 - A small app with seven pages.
   On each page you try a technique and watch what changes.
