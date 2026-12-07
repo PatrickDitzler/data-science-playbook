@@ -2,8 +2,8 @@
 #
 # kind           library | url | local
 # source         where the data comes from (URL, library call, or a description)
-# license        licence or terms, as the publisher states them
-# commit_sample  true when a small sample is kept in data/sample/ (only if the licence allows sharing)
+# license        license or terms, as the publisher states them
+# commit_sample  true when a small sample is kept in data/sample/ (only if the license allows sharing)
 # returns        frame (one pandas table) | tables (dict of tables) | arrays (dict of numpy arrays)
 # local_file     the file name `poe import-data` looks for in the folder you give it
 #
@@ -31,7 +31,7 @@ source = "https://archive.ics.uci.edu/static/public/73/mushroom.zip"
 license = "CC BY 4.0 (UCI Machine Learning Repository)"
 commit_sample = true
 returns = "frame"
-description = "8,124 mushrooms, each described by 22 traits such as cap colour and odour, labelled edible or poisonous."
+description = "8,124 mushrooms, each described by 22 traits such as cap color and odor, labeled edible or poisonous."
 
 [insurance_claims]
 kind = "local"
@@ -90,7 +90,7 @@ source = "https://cdn.rebrickable.com/media/downloads/ (12 gzipped CSV tables)"
 license = "Rebrickable database downloads, free to use; LEGO is a trademark of the LEGO Group."
 commit_sample = true
 returns = "tables"
-description = "The LEGO catalogue: sets, themes, parts, colours, minifigures and the inventories that link them."
+description = "The LEGO catalog: sets, themes, parts, colors, minifigures and the inventories that link them."
 
 [candy_2017]
 kind = "url"
@@ -193,7 +193,7 @@ description = "Brown corpus sentences, one row per word. Each word has its part 
 [shakespeare]
 kind = "url"
 source = "https://www.gutenberg.org/cache/epub/100/pg100.txt"
-license = "Public domain in the USA (Project Gutenberg header and licence text stripped)"
+license = "Public domain in the USA (Project Gutenberg header and license text stripped)"
 commit_sample = false
 returns = "frame"
 description = "Complete works of Shakespeare split into one row per work."
@@ -204,4 +204,4 @@ source = "keras.datasets.cifar10"
 license = "Released for research by Krizhevsky (2009)"
 commit_sample = false
 returns = "arrays"
-description = "60,000 32x32 colour images in ten classes."
+description = "60,000 32x32 color images in ten classes."

@@ -72,7 +72,7 @@ def test_goal_chooser_points_to_a_section_for_every_goal():
         assert keys[key] in at.success[0].value
 
 
-def test_every_category_has_a_colour_and_an_icon():
+def test_every_category_has_a_color_and_an_icon():
     content, guide = guide_modules()
     icons = [section["icon"] for section in content.SECTIONS]
     assert len(set(icons)) == len(icons)  # each section has its own icon

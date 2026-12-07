@@ -183,8 +183,8 @@ group_pushes = pd.DataFrame(
 ).T
 fig, axes = plt.subplots(1, len(group_pushes), figsize=(13, 3), sharex=True)
 for ax, (group, pushes) in zip(axes, group_pushes.iterrows(), strict=True):
-    colours = np.where(pushes >= 0, "tab:red", "tab:blue")
-    ax.barh(pushes.index, pushes.to_numpy(), color=colours)
+    bar_colors = np.where(pushes >= 0, "tab:red", "tab:blue")
+    ax.barh(pushes.index, pushes.to_numpy(), color=bar_colors)
     ax.axvline(0, color="black", linewidth=0.8)
     ax.set_title(group, fontweight="bold")
     ax.invert_yaxis()
@@ -711,8 +711,8 @@ pd.DataFrame(summary).set_index("issue").round(2)
 fig, axes = plt.subplots(1, len(lime_tables), figsize=(13, 3.5))
 axes = np.atleast_1d(axes)
 for ax, (case, table) in zip(axes, lime_tables.items(), strict=True):
-    colours = np.where(table["weight"] >= 0, "tab:red", "tab:blue")
-    ax.barh(table["word"], table["weight"], color=colours)
+    bar_colors = np.where(table["weight"] >= 0, "tab:red", "tab:blue")
+    ax.barh(table["word"], table["weight"], color=bar_colors)
     ax.axvline(0, color="black", linewidth=0.8)
     ax.set_title(case, fontweight="bold")
     ax.invert_yaxis()

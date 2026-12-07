@@ -143,7 +143,7 @@ def parts_list(lego: Mapping[str, pd.DataFrame], set_num: str, version: int = 1)
     """Return every part and color in one inventory version of a set.
 
     Joins four tables: inventories, inventory parts, parts, and colors. Columns:
-    ``part_num``, ``part_name``, ``colour``, ``quantity``, ``is_spare``. Most pieces
+    ``part_num``, ``part_name``, ``color``, ``quantity``, ``is_spare``. Most pieces
     first.
     """
     lines = lego["inventory_parts"]
@@ -151,10 +151,10 @@ def parts_list(lego: Mapping[str, pd.DataFrame], set_num: str, version: int = 1)
     out = lines.merge(
         _names(lego["parts"], "part_num", "part_num", "part_name"), on="part_num", how="inner"
     )
-    out = out.merge(_names(lego["colors"], "id", "color_id", "colour"), on="color_id", how="inner")
-    out = out[["part_num", "part_name", "colour", "quantity", "is_spare"]]
+    out = out.merge(_names(lego["colors"], "id", "color_id", "color"), on="color_id", how="inner")
+    out = out[["part_num", "part_name", "color", "quantity", "is_spare"]]
     return out.sort_values(
-        ["quantity", "part_num", "colour"], ascending=[False, True, True], ignore_index=True
+        ["quantity", "part_num", "color"], ascending=[False, True, True], ignore_index=True
     )
 
 

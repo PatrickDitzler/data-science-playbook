@@ -82,7 +82,7 @@ pd.set_option("display.max_columns", None)
 # %%
 lego = load_dataset("lego")
 if settings.FAST:
-    print("FAST mode: 500-set sample, so counts below are a small fraction of the catalogue")
+    print("FAST mode: 500-set sample, so counts below are a small fraction of the catalog")
 
 inventories = lego["inventories"]
 inventory_sets = lego["inventory_sets"]
@@ -214,8 +214,8 @@ fig_reach
 
 # %%
 showcase_parts = parts_list(lego, showcase_set, showcase_version)
-print(f"{len(showcase_parts):,} part/colour lines, {showcase_parts['quantity'].sum():,} pieces")
-showcase_parts.groupby("colour")["quantity"].sum().sort_values(ascending=False).head(8)
+print(f"{len(showcase_parts):,} part/color lines, {showcase_parts['quantity'].sum():,} pieces")
+showcase_parts.groupby("color")["quantity"].sum().sort_values(ascending=False).head(8)
 
 # %% [markdown]
 # ## The catalog as a whole
@@ -309,7 +309,7 @@ spare = inventory_parts["is_spare"].astype(str).str.lower().isin(["true", "t"])
 pieces = inventory_parts[~spare].merge(
     set_inventories, left_on="inventory_id", right_on="id", how="inner"
 )
-colour_use = (
+color_use = (
     pieces.groupby("color_id")["quantity"]
     .sum()
     .rename("pieces")
@@ -317,16 +317,16 @@ colour_use = (
     .merge(colors[["id", "name", "rgb"]], left_on="color_id", right_on="id", how="inner")
     .sort_values("pieces", ascending=False)
 )
-colour_use["share_%"] = colour_use["pieces"] / colour_use["pieces"].sum() * 100
-print(f"colours used: {len(colour_use)}; pieces counted: {colour_use['pieces'].sum():,}")
-colour_use[["name", "rgb", "pieces", "share_%"]].head(10).round(2)
+color_use["share_%"] = color_use["pieces"] / color_use["pieces"].sum() * 100
+print(f"colors used: {len(color_use)}; pieces counted: {color_use['pieces'].sum():,}")
+color_use[["name", "rgb", "pieces", "share_%"]].head(10).round(2)
 
 # %%
-top_colours = colour_use.head(15).iloc[::-1]
+top_colors = color_use.head(15).iloc[::-1]
 fig, ax = plt.subplots(figsize=(8, 6))
-ax.barh(top_colours["name"], top_colours["share_%"], color="#" + top_colours["rgb"],
+ax.barh(top_colors["name"], top_colors["share_%"], color="#" + top_colors["rgb"],
         edgecolor="black")  # fmt: skip
-ax.set_title("Share of all pieces by colour (bars drawn in the colour itself)")
+ax.set_title("Share of all pieces by color (bars drawn in the color itself)")
 ax.set_xlabel("% of pieces")
 plt.tight_layout()
 plt.show()
@@ -337,11 +337,11 @@ plt.show()
 # %%
 pieces_years = pieces.merge(built[["set_num", "year"]], on="set_num", how="inner")
 pieces_years["decade"] = pieces_years["year"] // 10 * 10
-decade_colours = pieces_years.pivot_table(
+decade_colors = pieces_years.pivot_table(
     index="decade", columns="color_id", values="quantity", aggfunc="sum", fill_value=0
 )
-decade_share = decade_colours.div(decade_colours.sum(axis=1), axis=0) * 100
-top_ids = colour_use["color_id"].head(6)
+decade_share = decade_colors.div(decade_colors.sum(axis=1), axis=0) * 100
+top_ids = color_use["color_id"].head(6)
 decade_share[top_ids].rename(columns=colors.set_index("id")["name"]).round(1)
 
 # %% [markdown]

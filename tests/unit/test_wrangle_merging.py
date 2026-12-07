@@ -96,7 +96,7 @@ def test_sets_with_minifig(small):
 def test_parts_list(small):
     out = m.parts_list(small, "a-1", 1)
     assert out["part_num"].tolist() == ["p1", "p2"]
-    assert out["colour"].tolist() == ["Black", "Red"]
+    assert out["color"].tolist() == ["Black", "Red"]
     assert out["part_name"].tolist() == ["Brick", "Plate"]
     assert out["quantity"].sum() == 7
     assert m.parts_list(small, "a-1", 2).empty
@@ -121,7 +121,7 @@ def test_theme_roots_multilevel():
     assert m.theme_roots(themes).tolist() == [1, 1, 1, 1]
 
 
-def test_lookups_on_synthetic_catalogue():
+def test_lookups_on_synthetic_catalog():
     lego = synthetic.make("lego")
     sets, themes = lego["sets"], lego["themes"]
     year = int(sets["year"].iloc[0])

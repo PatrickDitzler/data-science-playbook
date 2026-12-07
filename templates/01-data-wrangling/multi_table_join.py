@@ -69,11 +69,11 @@ CONFIG = {
             "left_on": "color_id",
             "right_on": "id",
             "columns": ["id", "name"],
-            "suffix": "_colour",
+            "suffix": "_color",
         },
     ],
     # The final summary: group by these columns of the joined table.
-    "GROUP_BY": ["name_colour"],
+    "GROUP_BY": ["name_color"],
     # The number column to summarize.
     "VALUE": "quantity",
     # The calculation, such as "sum", "mean", or "count".
