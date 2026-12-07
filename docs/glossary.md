@@ -32,7 +32,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Pipeline:** a chain of steps (fill gaps, scale, encode, model) fitted together. Each step then learns only from training rows, so test scores stay honest.
 - **Leakage:** the model sees information in training that it would not have in real use. Scores look great and then fail. See [pitfalls](pitfalls.md#target-leakage).
 - **Baseline:** the simplest possible guess, such as the average or "tomorrow equals today". A model is only worth using if it beats it.
-- **Rolling origin:** repeat the holdout test from several starting points in time, so the score does not hang on one split.
+- **Rolling origin (rolling backtest):** repeat the holdout test from several starting points in time, so the score does not hang on one split.
 
 ## Fitting
 - **Model:** a rule learned from data that turns features into a prediction.
@@ -132,6 +132,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Time series / trend / seasonality:** values in time order. The trend is the long-run rise or fall. Seasonality is a pattern that repeats each cycle.
 - **Smoothing / moving average:** in forecasting, averaging recent values to forecast the next one. Compare it with the naive forecast, "next equals last". In counting text, smoothing adds a small number to every count (add-k), so unseen words do not get a chance of 0.
 - **Naive / seasonal naive forecast:** repeat the last value, or the value from the same point in the last season. Every forecast should beat them.
+- **Lag feature:** the value of a series a fixed number of periods back, used as a column so any model can learn from the past. Calendar features, such as the month or the day of the week, go next to them.
 - **Token:** a word, a piece of a word or a single character. It is the unit a text model reads, and each model takes only so many at once.
 - **TF-IDF:** word counts, weighted down for words that appear in almost every document, so rare telling words stand out.
 - **Topic model (NMF):** treats each text as a mix of themes and each theme as a mix of words. It finds themes without labels.
