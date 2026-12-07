@@ -11,7 +11,7 @@ with panel("Who made it", ":material/person:"):
         "Built by **Patrick Ditzler** as the companion app to the *Data Science Playbook* "
         "repository. The repository has worked examples and reusable templates. They cover "
         "data wrangling, statistics, regression, classification, clustering, dimensionality "
-        "reduction, time series, text analysis and deep learning."
+        "reduction, time series, text analysis, and deep learning."
     )
 
 with panel("What SHAP and LIME can and cannot tell you", ":material/help:"):
@@ -31,7 +31,7 @@ with panel("How it works", ":material/build:"):
 * Every model here trains with scikit-learn when its page first loads.
 * It uses the same datasets as the examples, or small stand-ins when those are missing.
 * Run it locally with `uv run poe app`.
-* Source, notebooks and tests: see the repository README.
+* Source, notebooks, and tests: see the repository README.
 """
     )
 
@@ -39,7 +39,7 @@ with panel("Running this on bigger computers", ":material/cloud:"):
     st.markdown(
         "Everything here runs on a laptop. For bigger data or a GPU, the same templates run "
         "on a rented cloud machine or a shared cluster without changes. You set the data "
-        "folder, output folder and device from outside the notebook. The guide "
+        "folder, output folder, and device from outside the notebook. The guide "
         f"[Local or cloud]({REPO_URL}/blob/HEAD/docs/local-vs-cloud.md) explains when you "
         "need more and what it costs. Copyable examples are in the repository's cloud folder."
     )

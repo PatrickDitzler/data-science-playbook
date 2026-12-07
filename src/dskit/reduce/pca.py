@@ -1,13 +1,13 @@
 """Principal component analysis (PCA) written out step by step, plus plots.
 
 PCA finds the few directions along which your data varies most. The steps:
-standardise, build the covariance matrix, find its eigenvectors (the directions) and
+standardize, build the covariance matrix, find its eigenvectors (the directions) and
 eigenvalues (how much spread each holds), sort them, and project the data.
 An eigenvector can point either way, so :func:`align_signs` picks one direction
 before you compare with scikit-learn, which chooses its own.
 
-Standardising uses ``ddof=1`` to match ``np.cov``. Then the covariance matrix of the
-standardised data equals the correlation matrix.
+Standardizing uses ``ddof=1`` to match ``np.cov``. Then the covariance matrix of the
+standardized data equals the correlation matrix.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import seaborn as sns
 
 
 def standardise(X, ddof: int = 1):
-    """Put each column on one scale (0 = average). Returns a frame or array, as given."""
+    """Return each column on one scale (0 = average), as a frame or array, as given."""
     if isinstance(X, pd.DataFrame):
         X = X.astype(float)
         return (X - X.mean()) / X.std(ddof=ddof)
@@ -30,12 +30,12 @@ def standardise(X, ddof: int = 1):
 
 
 def covariance_matrix(Z) -> np.ndarray:
-    """How each pair of columns of ``Z`` varies together (the covariance matrix)."""
+    """Return how each pair of columns of ``Z`` varies together (the covariance matrix)."""
     return np.cov(np.asarray(Z, dtype=float), rowvar=False)
 
 
 def sorted_eigen(cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Eigenvalues, largest first, and their eigenvectors as columns.
+    """Return the eigenvalues, largest first, and their eigenvectors as columns.
 
     ``eigh`` is the solver for symmetric matrices, such as a covariance matrix.
     """
@@ -45,7 +45,7 @@ def sorted_eigen(cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def align_signs(vectors: np.ndarray, reference: np.ndarray | None = None) -> np.ndarray:
-    """Flip columns where needed so they always point the same way.
+    """Return the columns, flipped where needed so they always point the same way.
 
     With ``reference`` (same shape), each column is flipped to point the same way as
     its reference column. Without it, each column is flipped so its biggest entry is
@@ -65,7 +65,7 @@ def align_signs(vectors: np.ndarray, reference: np.ndarray | None = None) -> np.
 
 
 def project(Z, evecs: np.ndarray, n_components: int | None = None) -> np.ndarray:
-    """Each row's position on the main directions: standardised data times eigenvectors."""
+    """Return each row's position on the main directions: standardized data times eigenvectors."""
     evecs = np.asarray(evecs)
     if n_components is not None:
         evecs = evecs[:, :n_components]
@@ -83,13 +83,16 @@ class PCAResult:
     feature_names: list[str]
 
     def loadings(self) -> pd.DataFrame:
-        """How much each column feeds each component (rows = columns, then PC1, PC2, ...)."""
+        """Return how much each column feeds each component (rows = columns; PC1, PC2, ...)."""
         cols = [f"PC{i + 1}" for i in range(self.components.shape[1])]
         return pd.DataFrame(self.components, index=self.feature_names, columns=cols)
 
 
 def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCAResult:
-    """Run every PCA step: standardise, find directions, sort, align signs, project."""
+    """Run every PCA step and return the results in a :class:`PCAResult`.
+
+    The steps: standardize, find directions, sort, align signs, project.
+    """
     names = list(X.columns) if isinstance(X, pd.DataFrame) else [
         f"x{i}" for i in range(np.asarray(X).shape[1])
     ]  # fmt: skip
@@ -107,7 +110,7 @@ def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCARe
 
 
 def explained_variance_table(eigenvalues) -> pd.DataFrame:
-    """For each component: its eigenvalue, its share of the spread, and the running total."""
+    """Return each component's eigenvalue, its share of the spread, and the running total."""
     evals = np.asarray(eigenvalues, dtype=float)
     ratio = evals / evals.sum()
     return pd.DataFrame(
@@ -117,7 +120,7 @@ def explained_variance_table(eigenvalues) -> pd.DataFrame:
 
 
 def scree_plot(explained_variance_ratio, ax=None, title: str = "Scree plot"):
-    """Bar chart of how much of the spread each component holds."""
+    """Draw a bar chart of how much of the spread each component holds; return the axes."""
     ratio = np.asarray(explained_variance_ratio, dtype=float)
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 4.5))
@@ -135,7 +138,7 @@ def cumulative_variance_plot(
     explained_variance_ratio, threshold: float | None = 0.9, ax=None,
     title: str = "Cumulative explained variance",
 ):  # fmt: skip
-    """Plot the share of spread kept as you keep more components."""
+    """Plot the share of spread kept as you keep more components; return the axes."""
     cumulative = np.cumsum(np.asarray(explained_variance_ratio, dtype=float))
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 4.5))
@@ -152,7 +155,7 @@ def cumulative_variance_plot(
 
 
 def embedding_scatter(coords, labels=None, ax=None, title: str = "", axis_prefix: str = "dim"):
-    """Plot data squeezed to two dimensions (by PCA, t-SNE and so on), coloured by ``labels``."""
+    """Plot data squeezed to two dimensions (by PCA, t-SNE, and so on), colored by ``labels``."""
 
     coords = np.asarray(coords, dtype=float)
     if ax is None:

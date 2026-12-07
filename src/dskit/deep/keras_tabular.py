@@ -12,7 +12,7 @@ import pandas as pd
 
 
 def to_dense(X) -> np.ndarray:
-    """Turn an array, DataFrame or SciPy sparse matrix into a float32 NumPy array."""
+    """Turn an array, DataFrame, or SciPy sparse matrix into a float32 NumPy array."""
     if hasattr(X, "toarray"):
         X = X.toarray()
     return np.asarray(X, dtype="float32")
@@ -34,10 +34,13 @@ def build_dense_classifier(
     With two classes, the output is one probability (sigmoid) and the loss is binary
     cross-entropy. With more classes, the output is one probability per class (softmax)
     and labels must be integers. ``dropout`` randomly switches off a share of units after
-    each hidden layer, which helps stop the model memorising the training data.
+    each hidden layer, which helps stop the model memorizing the training data.
     """
     if n_classes < 2:
-        raise ValueError("n_classes must be at least 2")
+        raise ValueError(
+            f"n_classes is {n_classes}, but a classifier needs at least 2 classes. "
+            "Pass n_classes=2 or more."
+        )
     layers: list = [keras.Input(shape=(n_features,))]
     for width in hidden:
         layers.append(keras.layers.Dense(width, activation=activation))
@@ -55,21 +58,21 @@ def build_dense_classifier(
 
 
 def predict_proba(model, X) -> np.ndarray:
-    """Predicted probabilities, with no progress bar. One column comes back as a 1-D array."""
+    """Return predicted probabilities, with no progress bar. One column comes back as 1-D."""
     proba = model.predict(to_dense(X), verbose=0)
     return proba.ravel() if proba.shape[-1] == 1 else proba
 
 
 def count_parameters(n_features: int, hidden: tuple[int, ...] | list[int], n_outputs: int = 1):
-    """Count weights plus biases in each layer. Matches Keras ``count_params``."""
+    """Return the count of weights plus biases in each layer, as Keras ``count_params`` does."""
     widths = [n_features, *hidden, n_outputs]
     return [w_in * w_out + w_out for w_in, w_out in itertools.pairwise(widths)]
 
 
 def summary_frame(model) -> pd.DataFrame:
-    """List each layer's name, type, output shape and parameter count as a table.
+    """Return each layer's name, type, output shape, and parameter count as a table.
 
-    Use it in notebooks instead of ``model.summary()``, which prints terminal colour codes.
+    Use it in notebooks instead of ``model.summary()``, which prints terminal color codes.
     """
     rows = [
         {
@@ -84,7 +87,7 @@ def summary_frame(model) -> pd.DataFrame:
 
 
 def save_and_reload(model, X, path: str | Path | None = None) -> tuple[keras.Model, float]:
-    """Save ``model`` as a ``.keras`` file, load it back and compare predictions.
+    """Save ``model`` as a ``.keras`` file, load it back, and compare predictions.
 
     Returns the reloaded model and the largest gap between the two models' predictions
     on ``X``. A gap of 0.0 means the saved file is exact. Without a ``path`` the file goes
@@ -96,7 +99,10 @@ def save_and_reload(model, X, path: str | Path | None = None) -> tuple[keras.Mod
             return save_and_reload(model, X, Path(folder) / "model.keras")
     path = Path(path)
     if path.suffix != ".keras":
-        raise ValueError("save to a path that ends in .keras")
+        raise ValueError(
+            f"{path.name} does not end in .keras, so Keras cannot save it in its own format. "
+            "Pass a path that ends in .keras."
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     model.save(path)
     reloaded = keras.models.load_model(path)

@@ -17,7 +17,7 @@ REPO_URL = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
 INTRO = (
     "This app shows what data science can do, one everyday question at a time. "
     "You do not need any training to use it. Pick a goal below or open any section. "
-    "Each page tells you what it shows, why it matters and what to try."
+    "Each page tells you what it shows, why it matters, and what to try."
 )
 
 
@@ -26,9 +26,9 @@ def example_url(path: str) -> str:
     return f"{REPO_URL}/blob/HEAD/examples/{path}/notebook.ipynb"
 
 
-# One entry per section of the repo. A family groups related sections under one colour.
-# The colours are Streamlit's own named colours, so each has a light and a dark version.
-# Every section also has its own icon. Its card, page header and sidebar entry use both.
+# One entry per section of the repo. A family groups related sections under one color.
+# The colors are Streamlit's own named colors, so each has a light and a dark version.
+# Every section also has its own icon. Its card, page header, and sidebar entry use both.
 # Sections without an app "page" link to a worked example instead. "more" lists extra
 # pages or examples shown under the main link.
 SECTIONS = [
@@ -39,8 +39,8 @@ SECTIONS = [
         "icon": ":material/cleaning_services:",
         "title": "Data wrangling",
         "question": "How do I turn messy files into one clean table?",
-        "situation": "A survey export has typos, repeated answers and ages like 999.",
-        "after": "Fix names, remove duplicates, fill gaps and join tables, with counts at every step.",
+        "situation": "A survey export has typos, repeated answers, and ages like 999.",
+        "after": "Fix names, remove duplicates, fill gaps, and join tables, with counts at every step.",
         "url": example_url("01-data-wrangling/candy-survey-cleaning"),
     },
     {
@@ -51,7 +51,7 @@ SECTIONS = [
         "title": "Statistics",
         "question": "Is this difference between groups real, or only chance?",
         "situation": "One group of patients has lower blood pressure. Is the gap big enough to matter?",
-        "after": "Pick the right test, read its result and say how big the difference is.",
+        "after": "Pick the right test, read its result, and say how big the difference is.",
         "url": example_url("02-statistics/hypothesis-testing-cookbook"),
     },
     {
@@ -62,7 +62,7 @@ SECTIONS = [
         "title": "Regression",
         "question": "Can I predict a number, and how far off will I be?",
         "situation": "A school wants to know each student's final grade early enough to help.",
-        "after": "Make a prediction, check it beats a simple guess and say how far off it usually is.",
+        "after": "Make a prediction, check it beats a simple guess, and say how far off it usually is.",
         "url": example_url("03-regression/early-warning-grades"),
     },
     {
@@ -99,7 +99,7 @@ SECTIONS = [
         "question": "Are there natural groups in my data?",
         "situation": "HR wants to know which kinds of employees need different support.",
         "after": (
-            "Find groups nobody labelled and describe each one. The common method, k-means, "
+            "Find groups nobody labeled and describe each one. The common method, k-means, "
             "always finds groups, even in data that has none."
         ),
         "page": "pages/3_Segmentation_explorer.py",
@@ -160,7 +160,7 @@ SECTIONS = [
         "icon": ":material/hub:",
         "title": "Deep learning",
         "question": "How does a neural network learn, and when is it worth using?",
-        "situation": "You want to recognise objects in photos, where simpler models struggle.",
+        "situation": "You want to recognize objects in photos, where simpler models struggle.",
         "after": (
             "Watch one network learn step by step, reuse a trained network for new categories "
             "and use a known equation to predict past a few measurements."
@@ -244,7 +244,7 @@ GOALS = {
     ),
     "Send each message to the right team": (
         "04-classification",
-        "A model trained on labelled messages can label new ones, with no AI chatbot needed.",
+        "A model trained on labeled messages can label new ones, with no AI chatbot needed.",
         {
             "label": "Read the worked example",
             "url": example_url("04-classification/explain-groups-and-route-feedback"),
@@ -289,13 +289,13 @@ PAGES = {
     "survival": {
         "title": "Survival predictor",
         "section": "04-classification",
-        "purpose": "See how age, sex and ticket class change a Titanic passenger's chance of survival.",
+        "purpose": "See how age, sex, and ticket class change a Titanic passenger's chance of survival.",
         "what": (
             "A model guesses how likely a Titanic passenger was to survive. It uses three facts, "
-            "or features: age, sex and ticket class. Change the facts and watch the guess move."
+            "or features: age, sex, and ticket class. Change the facts and watch the guess move."
         ),
         "why": (
-            "Real decisions about loans, insurance and medical risk use models like this. "
+            "Real decisions about loans, insurance, and medical risk use models like this. "
             "Seeing how each fact moves the guess shows you what the model has learned."
         ),
         "try": [
@@ -322,7 +322,7 @@ PAGES = {
         ),
         "why": (
             "Most tools quietly use a cut-off of 0.5. The right cut-off depends on which mistake "
-            "costs you more. Is it worse to miss a real case, or to raise a false alarm?"
+            "costs you more: missing a real case, or raising a false alarm."
         ),
         "try": [
             "Move the threshold down to 0.2 and watch Recall and Precision.",
@@ -337,7 +337,7 @@ PAGES = {
             "Probability / score",
             "Threshold",
             "Precision",
-            "Recall (sensitivity)",
+            "Recall (also called sensitivity)",
             "F1",
             "Accuracy",
             "Confusion matrix",
@@ -380,7 +380,7 @@ PAGES = {
             "You pick the series and adjust two of the methods."
         ),
         "why": (
-            "Plans for staff, stock and budgets depend on forecasts. Test on recent data you "
+            "Plans for staff, stock, and budgets depend on forecasts. Test on recent data you "
             "kept aside. That is the honest way to know which method to trust."
         ),
         "try": [
@@ -411,7 +411,7 @@ PAGES = {
             "positive or negative, and shows which words pushed it each way."
         ),
         "why": (
-            "Shops, support teams and researchers have far more text than anyone can read. "
+            "Shops, support teams, and researchers have far more text than anyone can read. "
             "A model like this sorts it. The word list shows you if its reasons make sense."
         ),
         "try": [
@@ -420,7 +420,7 @@ PAGES = {
             "Try a sarcastic sentence and see if the model is fooled.",
         ],
         "look_for": (
-            "Blue words pushed the score towards positive. Orange words pushed it towards "
+            "Blue words pushed the score toward positive. Orange words pushed it toward "
             "negative. The model only counts words, so it misses sarcasm and word order."
         ),
         "words": ["Token", "TF-IDF", "Model", "Probability / score", "LIME", "Contribution"],
@@ -549,8 +549,9 @@ EXPLAIN = {
     },
 }
 
-# The sidebar: short headings, each with its pages. A page with a "section" in PAGES takes
-# that section's icon, so it looks the same on its card, its header and here.
+# The sidebar: short headings, each with its pages.
+# A page with a "section" in PAGES takes that section's icon,
+# so it looks the same on its card, its header, and here.
 NAVIGATION = {
     "Start here": [
         {"title": "Home", "icon": ":material/home:", "home": True},
@@ -569,4 +570,4 @@ NAVIGATION = {
     "Neural networks": [{"key": "pinn", "page": "pages/8_Physics_informed_network.py"}],
 }
 
-ABOUT_PURPOSE = "Who made this app, what it is built on and how to run it yourself."
+ABOUT_PURPOSE = "Who made this app, what it is built on, and how to run it yourself."

@@ -26,12 +26,12 @@ PARAM_NAMES = ("v11", "v12", "v21", "v22", "v31", "v32", "c1", "c2", "u1", "u2",
 
 
 def tanh_slope(z):
-    """Slope of tanh at ``z``: ``1 - tanh(z)**2``."""
+    """Return the slope of tanh at ``z``: ``1 - tanh(z)**2``."""
     return 1 - np.tanh(z) ** 2
 
 
 def predict_one(params: dict, x1, x2, x3) -> dict:
-    """One forward pass for one sample.
+    """Run one forward pass for one sample and return its values.
 
     Returns the hidden values before (``z1``, ``z2``) and after (``h1``, ``h2``) tanh,
     and the output ``out``.
@@ -45,7 +45,7 @@ def predict_one(params: dict, x1, x2, x3) -> dict:
 
 
 def chain_rule_gradients(params: dict, x1, x2, x3, y) -> dict:
-    """Gradient of the squared error for every named parameter, by the chain rule."""
+    """Return the gradient of the squared error for every named parameter, by the chain rule."""
     p, f = params, predict_one(params, x1, x2, x3)
     d_out = 2 * (f["out"] - y)  # dL/d out
     d_z1 = d_out * p["u1"] * tanh_slope(f["z1"])  # dL/d z1
@@ -81,7 +81,7 @@ def sgd_by_name(X, y, epochs: int, start: dict, lr: float = 0.05):
 
 
 def to_arrays(params: dict) -> dict:
-    """Pack the parameters into ``V`` (3x2), ``c`` (2,), ``u`` (2,) and ``c0`` (a number)."""
+    """Return the parameters packed into ``V`` (3x2), ``c`` (2,), ``u`` (2,) and ``c0``."""
     p = params
     return {
         "V": np.array([[p["v11"], p["v12"]], [p["v21"], p["v22"]], [p["v31"], p["v32"]]]),
@@ -92,19 +92,19 @@ def to_arrays(params: dict) -> dict:
 
 
 def from_arrays(m: dict) -> dict:
-    """Undo :func:`to_arrays`."""
+    """Undo :func:`to_arrays` and return the named parameters."""
     values = [*m["V"].ravel(), *m["c"], *m["u"], m["c0"]]
     return {k: float(v) for k, v in zip(PARAM_NAMES, values, strict=True)}
 
 
 def predict(m: dict, X) -> np.ndarray:
-    """Predict every row of ``X`` (shape ``(n, 3)``) at once."""
+    """Return predictions for every row of ``X`` (shape ``(n, 3)``) at once."""
     X = np.atleast_2d(np.asarray(X, dtype=float))
     return np.tanh(X @ m["V"] + m["c"]) @ m["u"] + m["c0"]
 
 
 def array_gradients(m: dict, x, y) -> dict:
-    """Gradients for one sample ``x`` (shape ``(3,)``), as arrays."""
+    """Return the gradients for one sample ``x`` (shape ``(3,)``), as arrays."""
     x = np.asarray(x, dtype=float)
     z = x @ m["V"] + m["c"]  # hidden values before tanh, shape (2,)
     h = np.tanh(z)
@@ -114,7 +114,7 @@ def array_gradients(m: dict, x, y) -> dict:
 
 
 def sgd_with_arrays(X, y, epochs: int, start: dict, lr: float = 0.05):
-    """The same SGD as :func:`sgd_by_name`, written with arrays. Same return values."""
+    """Train with the same SGD as :func:`sgd_by_name`, written with arrays. Same returns."""
     X = np.asarray(X, dtype=float)
     y = np.asarray(y, dtype=float)
     m = to_arrays(start)

@@ -15,30 +15,36 @@ def _xy(x, y) -> tuple[np.ndarray, np.ndarray]:
     x = np.asarray(x, dtype=float).ravel()
     y = np.asarray(y, dtype=float).ravel()
     if x.shape != y.shape:
-        raise ValueError("x and y must be the same length")
+        raise ValueError(
+            f"x has {x.size} values and y has {y.size}, so they cannot be paired. "
+            "Pass one y value for each x value."
+        )
     return x, y
 
 
 def sse(x, y, slope: float, intercept: float) -> float:
-    """Sum of squared errors (SSE): how far the line is from the points, in total."""
+    """Return the sum of squared errors (SSE): how far the line is from the points, in total."""
     x, y = _xy(x, y)
     return float(((slope * x + intercept - y) ** 2).sum())
 
 
 def sse_curve(x, y, slopes=None, intercepts=None, *, slope=None, intercept=None) -> np.ndarray:
-    """SSE as one setting changes and the other stays fixed.
+    """Return the SSE as one setting changes and the other stays fixed.
 
     Pass ``slopes`` with a fixed ``intercept``, or ``intercepts`` with a fixed ``slope``.
     """
     if (slopes is None) == (intercepts is None):
-        raise ValueError("Pass slopes or intercepts, not both or neither")
+        raise ValueError(
+            "Got both slopes and intercepts, or neither, so it is unclear which to vary. "
+            "Pass one of them, with the other setting fixed."
+        )
     if slopes is not None:
         return np.array([sse(x, y, a, intercept) for a in slopes])
     return np.array([sse(x, y, slope, b) for b in intercepts])
 
 
 def sse_surface(x, y, slopes, intercepts) -> np.ndarray:
-    """SSE for every pair of settings: ``[i, j]`` uses ``slopes[i]`` and ``intercepts[j]``."""
+    """Return the SSE for every pair: ``[i, j]`` uses ``slopes[i]`` and ``intercepts[j]``."""
     x, y = _xy(x, y)
     slopes = np.asarray(slopes, dtype=float)[:, None, None]
     intercepts = np.asarray(intercepts, dtype=float)[None, :, None]

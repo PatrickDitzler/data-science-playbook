@@ -25,7 +25,7 @@ import pandas as pd
 def clean_column_names(
     df: pd.DataFrame, replacements: Mapping[str, str] | None = None
 ) -> pd.DataFrame:
-    """Trim spaces from column names and fix garbled characters.
+    """Return ``df`` with spaces trimmed from column names and garbled characters fixed.
 
     ``replacements`` maps a wrong character to the right one, for example a curly
     apostrophe that was read with the wrong text encoding.
@@ -37,7 +37,7 @@ def clean_column_names(
 
 
 def dedupe_by_keys(df: pd.DataFrame, keys: str | list[str], keep: str = "first") -> pd.DataFrame:
-    """Drop rows that repeat the ID ``keys``, even if other columns differ."""
+    """Return ``df`` without rows that repeat the ID ``keys``, even if other columns differ."""
     return df.drop_duplicates(subset=[keys] if isinstance(keys, str) else list(keys), keep=keep)
 
 
@@ -49,7 +49,7 @@ def consolidate_categories(
     missing: str | None = None,
     strip: bool = True,
 ) -> pd.Series:
-    """Map many spellings of the same answer onto one label per group.
+    """Return ``series`` with many spellings of the same answer mapped to one label per group.
 
     Matching ignores case, and outer spaces when ``strip`` is on. So ``"USA "``,
     ``"usa"`` and ``"Usa"`` all match ``"USA"``. Values in no group become ``other``.
@@ -81,7 +81,7 @@ def consolidate_categories(
 def coerce_numeric(
     series: pd.Series, lower: float | None = None, upper: float | None = None
 ) -> pd.Series:
-    """Turn typed-in numbers into real numbers. Anything unreadable or out of range is NaN."""
+    """Return typed-in numbers as real numbers. Anything unreadable or out of range is NaN."""
     values = pd.to_numeric(series, errors="coerce").astype("float64")
     if lower is not None:
         values = values.where(values >= lower)
@@ -97,7 +97,7 @@ def bin_with_unknown(
     unknown: str = "unknown",
     unknown_first: bool = False,
 ) -> pd.Series:
-    """Sort numbers into labelled ranges, with an ``unknown`` group for missing values.
+    """Return numbers sorted into labeled ranges, with an ``unknown`` group for missing values.
 
     ``unknown`` comes last unless ``unknown_first=True``. Keeping it as a group means
     counts never quietly drop the rows that had no usable value.
@@ -131,7 +131,7 @@ def _spec(spec) -> dict:
 
 
 def recode(series: pd.Series, spec: Mapping) -> pd.Series:
-    """Turn one coded survey column into real values, using its codebook entry.
+    """Return one coded survey column as real values, using its codebook entry.
 
     ``spec`` keys (all optional):
 
@@ -167,7 +167,7 @@ def recode(series: pd.Series, spec: Mapping) -> pd.Series:
 def recode_with_codebook(
     df: pd.DataFrame, codebook: Mapping[str, Mapping], dropna: bool = True
 ) -> pd.DataFrame:
-    """Keep the codebook's columns, recode each one, and drop incomplete rows.
+    """Return the codebook's columns, each recoded, with incomplete rows dropped.
 
     With ``dropna`` on, a row is dropped if any column is blank, "don't know",
     "refused" or an unexpected code.
@@ -177,7 +177,7 @@ def recode_with_codebook(
 
 
 def codebook_report(df: pd.DataFrame, codebook: Mapping[str, Mapping]) -> pd.DataFrame:
-    """Count, per column, how many answers are valid, "don't know", blank or unexpected."""
+    """Return a count, per column, of answers that are valid, "don't know", blank, or unexpected."""
     rows = {}
     for col, spec in codebook.items():
         spec = _spec(spec)
@@ -200,7 +200,7 @@ def codebook_report(df: pd.DataFrame, codebook: Mapping[str, Mapping]) -> pd.Dat
 
 
 def outlier_bounds(series: pd.Series, method: str = "iqr", k: float | None = None):
-    """Lower and upper outlier cut-offs for one number column.
+    """Return the lower and upper outlier cut-offs for one number column.
 
     * ``"iqr"``: Q1 - k * IQR to Q3 + k * IQR (``k`` defaults to 1.5). IQR is the
       width of the middle half of the data;
@@ -216,11 +216,13 @@ def outlier_bounds(series: pd.Series, method: str = "iqr", k: float | None = Non
         k = 3.0 if k is None else k
         mean, sd = values.mean(), values.std()
         return float(mean - k * sd), float(mean + k * sd)
-    raise ValueError(f"Unknown outlier method {method!r}. Use 'iqr' or '3sd'")
+    raise ValueError(
+        f"Unknown outlier method {method!r}: only two rules are built in. Use 'iqr' or '3sd'."
+    )
 
 
 def compare_outlier_rules(series: pd.Series) -> pd.DataFrame:
-    """For each rule: the cut-offs, rows removed, and how lopsided (skewed) the rest is."""
+    """Return, for each rule, the cut-offs, the rows removed, and how lopsided (skewed) the rest is."""
     values = series.dropna()
     rows = {"none": {"lower": values.min(), "upper": values.max(), "removed": 0,
                      "skew after": values.skew()}}  # fmt: skip
@@ -237,7 +239,7 @@ def compare_outlier_rules(series: pd.Series) -> pd.DataFrame:
 
 
 def choose_outlier_rule(series: pd.Series, skew_limit: float = 0.5) -> str:
-    """Pick ``"3sd"`` or ``"iqr"`` from the shape of the data.
+    """Return ``"3sd"`` or ``"iqr"``, picked from the shape of the data.
 
     A rough rule of thumb, not a test. The 3-SD rule assumes the data is roughly
     symmetric, so try it first. If what is left is still skewed beyond +/- ``skew_limit``,

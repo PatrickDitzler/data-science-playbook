@@ -41,9 +41,11 @@ class HypothesisResult:
 
     @property
     def significant(self) -> bool:
+        """Return True when the p-value is below ``alpha``."""
         return self.p_value < self.alpha
 
     def to_series(self) -> pd.Series:
+        """Return the result as one row, without ``details``."""
         row = asdict(self)
         row.pop("details")
         return pd.Series(row)
@@ -56,7 +58,7 @@ class HypothesisResult:
 
 
 def results_table(results: list[HypothesisResult]) -> pd.DataFrame:
-    """Put several results in one table, one row per test."""
+    """Return several results in one table, one row per test."""
     return pd.DataFrame([r.to_series() for r in results]).set_index("test")
 
 
@@ -64,22 +66,23 @@ def results_table(results: list[HypothesisResult]) -> pd.DataFrame:
 
 
 def _fmt_p(p: float) -> str:
-    """``p < 0.001`` or ``p = 0.042``."""
+    """Return the p-value as text, such as ``p < 0.001`` or ``p = 0.042``."""
     return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
 
 
 def _num(value: float) -> str:
-    """Format a number: commas for big values, 3 significant digits otherwise."""
+    """Return a number as text: commas for big values, 3 significant digits otherwise."""
     return f"{value:,.0f}" if abs(value) >= 1000 else f"{value:.3g}"
 
 
 def _clean(x) -> np.ndarray:
+    """Return ``x`` as a float array with missing values dropped."""
     x = np.asarray(x, dtype=float)
     return x[~np.isnan(x)]
 
 
 def _magnitude(value: float, cutoffs: tuple[float, float, float]) -> str:
-    """Label the size of an effect as negligible, small, medium or large."""
+    """Return the size label of an effect: negligible, small, medium, or large."""
     v = abs(value)
     small, medium, large = cutoffs
     if v < small:
@@ -91,13 +94,15 @@ def _magnitude(value: float, cutoffs: tuple[float, float, float]) -> str:
     return "large"
 
 
-# The usual rule-of-thumb cut-offs for small, medium and large effects (from Jacob Cohen).
+# The usual rule-of-thumb cut-offs for small, medium, and large effects
+# (from Jacob Cohen).
 D_CUTOFFS = (0.2, 0.5, 0.8)
 R_CUTOFFS = (0.1, 0.3, 0.5)
 ETA_CUTOFFS = (0.01, 0.06, 0.14)
 
 
 def _decide(p: float, alpha: float, if_sig: str, if_not: str, size: str) -> str:
+    """Return the conclusion sentence, with the p-value, the cut-off, and the effect size."""
     if p < alpha:
         return f"{if_sig} ({_fmt_p(p)}, below the {alpha} cut-off). The effect is {size}."
     return f"{if_not} ({_fmt_p(p)}, not below the {alpha} cut-off). The effect seen is {size}."
@@ -126,7 +131,7 @@ def one_sample_t(
 
 
 def cohens_d(a, b) -> float:
-    """Gap between two means, measured in standard deviations (the typical spread)."""
+    """Return the gap between two means, in standard deviations (the typical spread)."""
     a, b = _clean(a), _clean(b)
     na, nb = len(a), len(b)
     pooled = np.sqrt(((na - 1) * a.var(ddof=1) + (nb - 1) * b.var(ddof=1)) / (na + nb - 2))
@@ -193,7 +198,7 @@ def mann_whitney(
     a, b, alpha: float = 0.05, alternative: str = "two-sided",
     labels: tuple[str, str] = ("group A", "group B"),
 ) -> HypothesisResult:  # fmt: skip
-    """Rank-based version of the two-sample t-test. Effect size: rank-biserial r."""
+    """Run the rank-based version of the two-sample t-test. Effect size: rank-biserial r."""
     a, b = _clean(a), _clean(b)
     res = stats.mannwhitneyu(a, b, alternative=alternative)
     r = 2 * res.statistic / (len(a) * len(b)) - 1  # P(a > b) - P(a < b)
@@ -214,7 +219,7 @@ def wilcoxon_signed_rank(
     before, after, alpha: float = 0.05, alternative: str = "two-sided",
     labels: tuple[str, str] = ("first", "second"),
 ) -> HypothesisResult:  # fmt: skip
-    """Rank-based version of the paired t-test. Effect size: rank-biserial r."""
+    """Run the rank-based version of the paired t-test. Effect size: rank-biserial r."""
     before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
     diff = before - after
     diff = diff[~np.isnan(diff) & (diff != 0)]
@@ -267,11 +272,12 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
 
 
 def _is_counts(obj) -> bool:
+    """Return True when ``obj`` is already a Series of counts, one per category."""
     return isinstance(obj, pd.Series) and pd.api.types.is_numeric_dtype(obj) and obj.index.is_unique
 
 
 def cramers_v(table) -> float:
-    """Strength of link in a cross-tab, from 0 (no link) to 1 (perfect link)."""
+    """Return the strength of link in a cross-tab, from 0 (no link) to 1 (perfect link)."""
     table = np.asarray(table, dtype=float)
     chi2 = stats.chi2_contingency(table, correction=False).statistic
     return float(np.sqrt(chi2 / (table.sum() * (min(table.shape) - 1))))
@@ -304,6 +310,7 @@ def chi_square_independence(
 
 
 def _groups(df: pd.DataFrame, group: str, value: str) -> dict:
+    """Return the ``value`` array of each group, with missing rows dropped."""
     data = df[[group, value]].dropna()
     return {k: v[value].to_numpy(dtype=float) for k, v in data.groupby(group, observed=True)}
 
@@ -330,7 +337,7 @@ def one_way_anova(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05)
 
 
 def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> pd.DataFrame:
-    """Compare every pair of groups, with p-values adjusted for making many comparisons."""
+    """Compare every pair of groups and return a table, with p-values adjusted for many tests."""
     groups = _groups(df, group, value)
     names = list(groups)
     res = stats.tukey_hsd(*groups.values())
@@ -348,7 +355,7 @@ def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> 
 
 
 def kruskal_wallis(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
-    """Rank-based version of one-way ANOVA. Effect size: epsilon squared."""
+    """Run the rank-based version of one-way ANOVA. Effect size: epsilon squared."""
     groups = _groups(df, group, value)
     res = stats.kruskal(*groups.values())
     n = sum(len(g) for g in groups.values())
@@ -370,7 +377,7 @@ def kruskal_wallis(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05
 def normality_by_group(
     df: pd.DataFrame, group: str | None, value: str, alpha: float = 0.05
 ) -> pd.DataFrame:
-    """Check whether each group looks bell-shaped (normal), using the Shapiro-Wilk test.
+    """Return whether each group looks bell-shaped (normal), by the Shapiro-Wilk test.
 
     With ``group`` set to None, the whole column is checked. Large groups get flagged for
     tiny departures, so look at a histogram too. Groups over 5,000 rows are sampled down.
@@ -418,7 +425,7 @@ def equal_variance(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05
 
 
 def decision_table() -> pd.DataFrame:
-    """Table of common questions, the test to use, and its rank-based fallback."""
+    """Return a table of common questions, the test to use, and its rank-based fallback."""
     rows = [
         ("Is a mean equal to a reference value?", "1 numeric", "one-sample t",
          "Wilcoxon signed-rank vs the value", "Cohen's d"),
@@ -442,7 +449,7 @@ def decision_table() -> pd.DataFrame:
 def compare_groups(
     df: pd.DataFrame, group: str, value: str, alpha: float = 0.05
 ) -> dict[str, object]:
-    """Check the assumptions, then run the right test to compare ``value`` across groups.
+    """Check the assumptions, run the right test across groups, and return both tests.
 
     A group counts as normal enough when it passes Shapiro-Wilk, or when it has at least
     30 rows and its skew is between -1 and 1. Large groups fail Shapiro-Wilk for tiny
@@ -456,7 +463,10 @@ def compare_groups(
     """
     groups = _groups(df, group, value)
     if len(groups) < 2:
-        raise ValueError(f"{group!r} needs at least two groups with data")
+        raise ValueError(
+            f"{group!r} has only {len(groups)} group(s) with data, so there is nothing to compare. "
+            "Pass a column with at least two groups that have values."
+        )
     normality = normality_by_group(df, group, value, alpha)
     variance = equal_variance(df, group, value, alpha)
     large_and_mild = (normality["n"] >= 30) & (normality["skew"].abs() < 1)

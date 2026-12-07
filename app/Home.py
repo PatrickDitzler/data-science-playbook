@@ -1,4 +1,4 @@
-"""The app's entry point: the shared look, the grouped sidebar and the home page.
+"""The app's entry point: the shared look, the grouped sidebar, and the home page.
 
 Streamlit runs this file first for every page. It sets the style, then opens the page
 the reader picked from the sidebar.
@@ -15,7 +15,7 @@ apply_style()
 
 
 def link(target: dict, label: str, key: str, main: bool = True) -> None:
-    """A button to an app page or to a worked example on GitHub. Extras are small links."""
+    """Show a button to an app page or to a worked example on GitHub. Extras are small links."""
     if "page" in target:
         if main:
             if st.button(label, icon=":material/arrow_forward:", key=key):
@@ -29,13 +29,14 @@ def link(target: dict, label: str, key: str, main: bool = True) -> None:
 
 
 def section_link(section: dict, key: str) -> None:
-    """One clear button for the section, then any extra pages or examples as small links."""
+    """Show one button for the section, then any extra pages or examples as small links."""
     link(section, section.get("page_label", "Read the worked example"), key)
     for number, extra in enumerate(section.get("more", [])):
         link(extra, extra["label"], f"{key}-{number}", main=False)
 
 
 def card(number: int, section: dict) -> None:
+    """Show one section as a card: its question, when to use it, and its links."""
     color = section["color"]
     with st.container(border=True, key=f"edge-{color}-card-{number}", height="stretch"):
         st.badge(section["family"], icon=section["icon"], color=color)
@@ -73,7 +74,7 @@ def home() -> None:
     st.subheader("Every section", icon=":material/grid_view:", anchor=False)
     st.markdown(
         "Each card says what question the section answers and what you can do after it. "
-        "Sections in the same family share a colour."
+        "Sections in the same family share a color."
     )
     for start in range(0, len(SECTIONS), 2):
         for column, section in zip(st.columns(2), SECTIONS[start : start + 2], strict=False):
@@ -82,7 +83,7 @@ def home() -> None:
 
 
 def page_entry(entry: dict) -> st.Page:
-    """A sidebar entry. A page that belongs to a section uses that section's icon."""
+    """Return the sidebar entry for one page. A section's page uses that section's icon."""
     if entry.get("home"):
         return st.Page(home, title=entry["title"], icon=entry["icon"], default=True)
     if "key" in entry:

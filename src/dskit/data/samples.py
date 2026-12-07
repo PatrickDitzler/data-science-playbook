@@ -1,6 +1,6 @@
 """Rules for the small samples kept in git under ``data/sample/``.
 
-Only datasets whose licence allows sharing have ``commit_sample = true``.
+Only datasets whose license allows sharing have ``commit_sample = true``.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ LEGO_SETS = 500
 
 
 def _lego_subset(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Cut the LEGO tables down to ``LEGO_SETS`` sets, keeping every link between tables intact."""
+    """Return the LEGO tables cut to ``LEGO_SETS`` sets, with every link between tables intact."""
     sets = tables["sets"]
     with_figs = tables["inventories"].merge(
         tables["inventory_minifigs"], left_on="id", right_on="inventory_id"
@@ -60,7 +60,10 @@ def make_sample(name: str, data):
     """Return the small sample of ``data`` that gets saved to git for dataset ``name``."""
     ds = registry.get(name)
     if not ds.commit_sample:
-        raise ValueError(f"{name} cannot be shared in git (commit_sample = false)")
+        raise ValueError(
+            f"{name} cannot be shared in git: its license does not allow it "
+            "(commit_sample = false in datasets.toml). Keep its data in data/raw only."
+        )
     if name == "lego":
         return _lego_subset(data)
     if name == "imdb_reviews":

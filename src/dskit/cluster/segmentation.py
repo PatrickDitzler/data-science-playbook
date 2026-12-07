@@ -22,7 +22,7 @@ from sklearn.metrics import silhouette_samples, silhouette_score
 
 
 def scale_frame(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
-    """Put each column on one scale: 0 is average, 1 is one standard deviation above.
+    """Return each column on one scale: 0 is average, 1 is one standard deviation above.
 
     Without this, a column measured in thousands would drown out one measured in ones,
     because clustering compares raw distances.
@@ -38,10 +38,10 @@ def elbow_data(
     n_init: int = 10,
     random_state: int = 42,
 ) -> pd.DataFrame:
-    """For each ``k``, how spread out rows are inside their clusters (lower is tighter).
+    """Return, for each ``k``, how spread out rows are inside their clusters (lower is tighter).
 
     The ``wss`` column is the within-cluster sum of squares: the squared distance from
-    each row to its cluster centre, added up.
+    each row to its cluster center, added up.
     """
     rows = []
     for k in k_values:
@@ -51,7 +51,10 @@ def elbow_data(
 
 
 def elbow_plot(elbow: pd.DataFrame, ax=None, title: str = "Elbow plot for k-means"):
-    """Plot spread against ``k``. Pick k where the line bends and stops falling fast."""
+    """Plot spread against ``k`` and return the axes.
+
+    Pick k where the line bends and stops falling fast.
+    """
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 4.5))
     ax.plot(elbow["k"], elbow["wss"], marker="o")
@@ -76,12 +79,12 @@ def kmeans_clusters(
 
 
 def cluster_sizes(labels: pd.Series) -> pd.Series:
-    """Number of rows in each cluster, ordered by cluster id."""
+    """Return the number of rows in each cluster, ordered by cluster id."""
     return labels.value_counts().sort_index().rename("size")
 
 
 def cluster_profile(df: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
-    """Average of each column per cluster, with cluster sizes and an ``overall`` row."""
+    """Return the average of each column per cluster, with sizes and an ``overall`` row."""
     numeric = df.select_dtypes("number")
     profile = numeric.groupby(labels.to_numpy()).mean()
     profile.index = profile.index.astype(str)
@@ -94,13 +97,13 @@ def cluster_profile(df: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
 
 
 def profile_vs_overall(profile: pd.DataFrame) -> pd.DataFrame:
-    """Each cluster average over the overall average, so 1.0 means typical, 2.0 double."""
+    """Return each cluster average over the overall average: 1.0 is typical, 2.0 double."""
     values = profile.drop(columns="size")
     return values.drop(index="overall") / values.loc["overall"]
 
 
 def hierarchical_linkage(scaled: pd.DataFrame, method: str = "ward") -> np.ndarray:
-    """Build a merge tree: start with every row alone and join the closest groups step by step.
+    """Return a merge tree: start with every row alone, join the closest groups step by step.
 
     ``ward`` joins the two groups whose merge adds the least spread inside groups.
     """
@@ -108,7 +111,7 @@ def hierarchical_linkage(scaled: pd.DataFrame, method: str = "ward") -> np.ndarr
 
 
 def cut_tree(linkage_matrix: np.ndarray, k: int, index=None) -> pd.Series:
-    """Cut a merge tree into ``k`` clusters, numbered 1 to k."""
+    """Return the clusters from cutting a merge tree into ``k``, numbered 1 to k."""
     labels = fcluster(linkage_matrix, t=k, criterion="maxclust")
     return pd.Series(labels, index=index, name="clusterID")
 
@@ -120,7 +123,7 @@ def dendrogram_plot(
     truncate_leaves: int | None = 40,
     title: str = "Hierarchical clustering dendrogram",
 ):
-    """Draw the merge tree, with one colour for each of the top ``k`` branches.
+    """Draw the merge tree, one color for each of the top ``k`` branches; return the axes.
 
     Big trees show only the last ``truncate_leaves`` merges so the plot stays readable.
     Pass ``None`` to draw every row.
@@ -149,14 +152,14 @@ def dendrogram_plot(
 
 
 def cross_tab(labels_a: pd.Series, labels_b: pd.Series, names=("k-means", "hierarchical")):
-    """Cross-count two clusterings of the same rows (first in rows, second in columns)."""
+    """Return a cross-count of two clusterings of the same rows (first in rows, second in columns)."""
     table = pd.crosstab(np.asarray(labels_a), np.asarray(labels_b))
     table.index.name, table.columns.name = names
     return table
 
 
 def best_match_overlap(table: pd.DataFrame) -> pd.DataFrame:
-    """For each row of a :func:`cross_tab`, the closest-matching cluster and the overlap."""
+    """Return, for each row of a :func:`cross_tab`, the closest-matching cluster and overlap."""
     return pd.DataFrame(
         {
             "size": table.sum(axis=1),
@@ -167,7 +170,7 @@ def best_match_overlap(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def distance_summary(scaled: pd.DataFrame, labels: pd.Series) -> tuple[pd.Series, pd.DataFrame]:
-    """Average straight-line distances inside and between clusters.
+    """Return the average straight-line distances inside and between clusters.
 
     Returns ``(within, between)``. ``within[c]`` is the average distance between two
     members of cluster ``c``. ``between.loc[a, b]`` is the average distance from a
@@ -194,7 +197,7 @@ def distance_summary(scaled: pd.DataFrame, labels: pd.Series) -> tuple[pd.Series
 
 
 def separation_ratios(within: pd.Series, between: pd.DataFrame) -> pd.DataFrame:
-    """Distance to other clusters over distance inside the cluster. Above 1 means well apart."""
+    """Return distance to other clusters over distance inside. Above 1 means well apart."""
     ratio = between.div(within, axis=0)
     for c in ratio.index:
         ratio.loc[c, c] = np.nan
@@ -207,7 +210,7 @@ def silhouette_by_k(
     n_init: int = 10,
     random_state: int = 42,
 ) -> pd.DataFrame:
-    """Average silhouette score of k-means for each ``k`` of 2 or more.
+    """Return the average silhouette score of k-means for each ``k`` of 2 or more.
 
     Silhouette runs from -1 to 1. Higher means rows sit closer to their own cluster.
     """
@@ -219,7 +222,7 @@ def silhouette_by_k(
 
 
 def silhouette_summary(scaled: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
-    """Average silhouette score per cluster, plus an ``overall`` row."""
+    """Return the average silhouette score per cluster, plus an ``overall`` row."""
     values = pd.Series(silhouette_samples(scaled, labels), index=scaled.index)
     per = values.groupby(np.asarray(labels)).mean()
     per.index = per.index.astype(str)
@@ -232,7 +235,7 @@ def silhouette_summary(scaled: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
 def pca_cluster_scatter(
     scaled: pd.DataFrame, labels: pd.Series, ax=None, title: str = "Clusters on the first two PCs"
 ):
-    """Plot rows on the two main directions of spread (PCA), coloured by cluster."""
+    """Plot rows on the two main directions of spread (PCA), colored by cluster; return axes."""
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 5.5))
     pca = PCA(n_components=2, random_state=42)
@@ -260,9 +263,9 @@ METHODS = ("k-means", "hierarchical", "gaussian mixture", "density")
 def cluster_with(
     method: str, data, k: int = 3, seed: int = 42, min_cluster_size: int | None = None
 ) -> pd.Series:
-    """Group rows with one of ``METHODS``. Groups are numbered from 1.
+    """Return each row's group from one of ``METHODS``. Groups are numbered from 1.
 
-    * k-means: round groups of similar size around k centres.
+    * k-means: round groups of similar size around k centers.
     * hierarchical: Ward merging, joining the closest groups until k are left.
     * gaussian mixture: oval groups that may overlap and differ in size.
     * density: HDBSCAN finds dense areas of any shape and ignores ``k``. Rows that
@@ -281,7 +284,8 @@ def cluster_with(
         model = GaussianMixture(n_components=k, n_init=3, random_state=seed)
         labels = model.fit(values).predict(values)
     elif method == "density":
-        # A dense area needs at least 2% of the rows (and at least 10) to count as a group.
+        # A dense area needs at least 2% of the rows (and at least 10)
+        # to count as a group.
         size = min_cluster_size or max(10, round(0.02 * len(values)))
         labels = HDBSCAN(min_cluster_size=size, copy=True).fit_predict(values)
     else:
@@ -293,7 +297,7 @@ def cluster_with(
 def stability(
     method: str, data, k: int = 3, runs: int = 5, share: float = 0.9, seed: int = 42, **kwargs
 ) -> float:
-    """How much the groups agree when you run the method again on slightly different data.
+    """Return how much the groups agree when the method runs again on slightly different data.
 
     Each run draws a different random 90% of the rows, with a different seed, and
     clusters them again. The groups are compared with the full-data groups using the
@@ -318,7 +322,7 @@ def stability(
 def compare_methods(
     data, k: int = 3, methods: Iterable[str] = METHODS, seed: int = 42, runs: int = 5, **kwargs
 ) -> tuple[dict[str, pd.Series], pd.DataFrame]:
-    """Run each method on the same rows and score it.
+    """Run each method on the same rows, score it, and return the groups and the scores.
 
     Returns the groups from each method and a table with: groups found, the share of
     rows left without a group, the silhouette score (higher means tighter, better
@@ -348,7 +352,7 @@ def compare_methods(
 
 
 def plot_groups(data, labels: pd.Series, ax=None, title: str = ""):
-    """Scatter the rows coloured by group. Rows without a group (0) are grey crosses.
+    """Scatter the rows colored by group and return the axes. Ungrouped rows (0) are gray x's.
 
     Two columns are plotted as they are. More columns are first squeezed to two with PCA.
     """

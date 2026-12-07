@@ -28,7 +28,7 @@ Equation = Callable[..., torch.Tensor]
 
 
 def damped_oscillator(t, omega: float = 20.0, friction: float = 4.0) -> np.ndarray:
-    """The exact position of a damped spring or pendulum that starts at 1, at rest.
+    """Return the exact position of a damped spring or pendulum that starts at 1, at rest.
 
     It obeys ``acceleration + friction * speed + omega**2 * position = 0``. ``omega`` sets
     how fast it swings (radians per second) and ``friction`` how fast the swing dies away.
@@ -41,7 +41,7 @@ def damped_oscillator(t, omega: float = 20.0, friction: float = 4.0) -> np.ndarr
 
 
 def oscillator_equation(omega: float = 20.0, friction: float = 4.0) -> Equation:
-    """The damped spring as an equation for ``fit``, with a known friction or a learned one.
+    """Return the damped spring as an equation for ``fit``, with known or learned friction.
 
     ``friction`` is used unless ``fit`` learns it as an unknown. The result is divided by
     ``omega**2``, so it is about the size of a position error and one physics weight
@@ -63,7 +63,7 @@ def measurements(
     friction: float = 4.0,
     seed: int = settings.SEED,
 ) -> pd.DataFrame:
-    """Simulated measurements of the damped oscillator: evenly spaced times, plus noise.
+    """Return simulated measurements of the damped oscillator: evenly spaced times, plus noise.
 
     The noise is normal (bell-shaped) with standard deviation ``noise``. Simulated data
     lets you compare every model with the known truth.
@@ -97,11 +97,12 @@ class _Network(torch.nn.Module):
         )
 
     def forward(self, t: torch.Tensor) -> torch.Tensor:
+        """Return the network's value at each time in the column ``t``."""
         return self.layers((t - self.start) / self.span)
 
 
 def physics_error(curve, equation: Equation, t: torch.Tensor, **unknowns) -> torch.Tensor:
-    """Mean squared imbalance of ``equation`` along ``curve`` at the times ``t``.
+    """Return the mean squared imbalance of ``equation`` along ``curve`` at the times ``t``.
 
     ``curve`` is any function from a column of times to values: a network or an exact
     formula written with torch. Near 0 means the curve obeys the equation.
@@ -115,7 +116,7 @@ def physics_error(curve, equation: Equation, t: torch.Tensor, **unknowns) -> tor
 
 @dataclass
 class Fit:
-    """A trained network, the unknowns it learned and the loss at each step."""
+    """A trained network, the unknowns it learned, and the loss at each step."""
 
     model: torch.nn.Module
     device: str
@@ -123,7 +124,7 @@ class Fit:
     losses: list[float] = field(default_factory=list)
 
     def predict(self, t) -> np.ndarray:
-        """The network's value at each time in ``t``."""
+        """Return the network's value at each time in ``t``."""
         grid = torch.tensor(np.asarray(t, dtype=np.float32).reshape(-1, 1), device=self.device)
         with torch.no_grad():
             return self.model(grid).cpu().numpy().ravel()
@@ -186,11 +187,11 @@ def fit(
 
 
 def formula_fit(t, u, omega_guess: float = 20.0):
-    """Fit the known shape of a damped swing to the measurements, as a comparison.
+    """Fit the known shape of a damped swing to the measurements and return the fit.
 
     The shape is ``size * exp(-decay * t) * cos(speed * t + shift)``. If you know this
-    formula, a curve fit is all you need. Returns a function of time, and the four
-    fitted numbers.
+    formula, a curve fit is all you need, so it is the comparison to beat. Returns a
+    function of time, and the four fitted numbers.
     """
     from scipy.optimize import curve_fit
 
@@ -203,7 +204,9 @@ def formula_fit(t, u, omega_guess: float = 20.0):
 
 
 def error_table(truth, predictions: dict[str, np.ndarray], t, t_last: float) -> pd.DataFrame:
-    """Root mean squared error of each prediction inside and beyond the measured times.
+    """Return the root mean squared error of each prediction inside and beyond the data.
+
+    "Inside" means at or before ``t_last``, the last measured time.
 
     RMSE is the typical size of a miss, in the same units as the measurements.
     """

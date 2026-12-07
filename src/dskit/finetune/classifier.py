@@ -39,6 +39,8 @@ DEFAULTS = {
 
 @dataclass
 class ClassifierRun:
+    """The trained model and tokenizer, the trainer, the scores per epoch, and the run time."""
+
     model: object
     tokenizer: object
     trainer: object
@@ -74,7 +76,7 @@ def _compute_metrics(eval_pred) -> dict:
 
 
 def history_frame(log_history: list[dict]) -> pd.DataFrame:
-    """Training loss and validation scores per epoch, from ``trainer.state.log_history``."""
+    """Return training loss and validation scores per epoch, from the trainer's log history."""
     rows: dict[float, dict] = {}
     for entry in log_history:
         epoch = round(float(entry.get("epoch", 0)), 2)
@@ -92,12 +94,12 @@ def history_frame(log_history: list[dict]) -> pd.DataFrame:
 def train_classifier(
     config: dict, train_df: pd.DataFrame, eval_df: pd.DataFrame, *, model=None, tokenizer=None
 ) -> ClassifierRun:
-    """Fine-tune ``config["BASE_MODEL"]``, or the ``model`` and ``tokenizer`` you pass.
+    """Fine-tune ``config["BASE_MODEL"]``, or the ``model`` you pass, and return the run.
 
     Config keys (defaults in :data:`DEFAULTS`): ``BASE_MODEL``, ``TEXT_COLUMN``,
     ``LABEL_COLUMN``, ``LABEL_NAMES``, ``MAX_LENGTH``, ``EPOCHS``, ``BATCH_SIZE``,
     ``LEARNING_RATE``, ``WEIGHT_DECAY``, ``MAX_STEPS`` (most training steps to run),
-    ``OUTPUT_DIR`` (relative paths go under the output folder, ``DSKIT_OUTPUT_DIR``) and
+    ``OUTPUT_DIR`` (relative paths go under the output folder, ``DSKIT_OUTPUT_DIR``), and
     ``SAVE``.
     """
     from transformers import (
@@ -164,7 +166,7 @@ def train_classifier(
 def predict_classifier(
     model, tokenizer, texts, *, max_length: int = 256, batch_size: int = 32
 ) -> dict:
-    """Predict labels and P(label 1) for ``texts``, and time it in seconds."""
+    """Return predicted labels, P(label 1) and the seconds it took, for ``texts``."""
     import torch
 
     device = next(model.parameters()).device
@@ -193,7 +195,7 @@ def predict_classifier(
 
 
 def load_trained_classifier(output_dir: str):
-    """Load a model and tokenizer saved by :func:`train_classifier`.
+    """Load and return a model and tokenizer saved by :func:`train_classifier`.
 
     ``output_dir`` is a folder; relative paths go under the output folder. If the folder
     does not exist, it is read as the Hugging Face name of an already fine-tuned model.

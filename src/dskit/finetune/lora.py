@@ -2,7 +2,8 @@
 
 LoRA leaves the original model's weights untouched. It adds small extra tables of
 weights (adapters) next to some layers and trains only those. Here they sit on the
-attention layers, the parts that decide which earlier words matter for the next one. The saved result is a few megabytes that sit on top of the original model.
+attention layers, the parts that decide which earlier words matter for the next one.
+The saved result is a few megabytes that sit on top of the original model.
 ``train_lora(config, train_df)`` trains and saves the adapter. :func:`load_adapter`
 puts the original model and the adapter back together for use.
 """
@@ -41,6 +42,8 @@ DEFAULTS = {
 
 @dataclass
 class LoraRun:
+    """The model with its adapter, the tokenizer, the trainer, the loss log, and the run time."""
+
     model: object
     tokenizer: object
     trainer: object
@@ -60,7 +63,7 @@ def _prepare_tokenizer(tokenizer):
 
 
 def load_causal_lm(base_model: str, *, seed: int = settings.SEED):
-    """Load a ready-made text-generating model (float32) and its tokenizer, with a pad token."""
+    """Load and return a ready-made text-generating model (float32) and its tokenizer."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
 
@@ -78,7 +81,7 @@ def attach_lora(
     dropout: float = DEFAULTS["LORA_DROPOUT"],
     target_modules=None,
 ):
-    """Add LoRA adapters to ``model``. The original weights stay fixed."""
+    """Return ``model`` with LoRA adapters added. The original weights stay fixed."""
     from peft import LoraConfig, TaskType, get_peft_model
 
     lora_config = LoraConfig(
@@ -93,7 +96,7 @@ def attach_lora(
 
 
 def trainable_summary(model) -> dict:
-    """Count trainable and total parameters, and the share that is trainable."""
+    """Return the trainable and total parameter counts, and the share that is trainable."""
     total = sum(p.numel() for p in model.parameters())
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     return {"trainable": trainable, "total": total, "trainable_share": trainable / total}
@@ -109,12 +112,12 @@ def _history(log_history: list[dict]) -> pd.DataFrame:
 
 
 def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=None) -> LoraRun:
-    """Train LoRA adapters on prompt and response pairs, and save only the adapter.
+    """Train LoRA adapters on prompt and response pairs, save only the adapter, return the run.
 
     Config keys (defaults in :data:`DEFAULTS`): ``BASE_MODEL``, ``PROMPT_COLUMN``,
     ``RESPONSE_COLUMN``, ``LORA_RANK``, ``LORA_ALPHA``, ``LORA_DROPOUT``,
     ``TARGET_MODULES``, ``MAX_LENGTH``, ``EPOCHS``, ``BATCH_SIZE``, ``LEARNING_RATE``,
-    ``MAX_STEPS``, ``OUTPUT_DIR`` and ``SAVE``. Pass ``model`` and ``tokenizer`` to skip
+    ``MAX_STEPS``, ``OUTPUT_DIR``, and ``SAVE``. Pass ``model`` and ``tokenizer`` to skip
     loading ``BASE_MODEL``. A model that already has adapters is used as is.
     """
     from transformers import (
@@ -177,7 +180,8 @@ def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=No
     seconds = time.perf_counter() - start
     model.config.use_cache = True
     if cfg["SAVE"]:
-        # Save the adapter only. Skipping embedding layers avoids a Hugging Face Hub lookup
+        # Save the adapter only.
+        # Skipping embedding layers avoids a Hugging Face Hub lookup.
         model.save_pretrained(str(out), save_embedding_layers=False)
         tokenizer.save_pretrained(str(out))
     return LoraRun(model, tokenizer, trainer, _history(trainer.state.log_history), seconds,
@@ -193,7 +197,7 @@ def generate(
     max_new_tokens: int = 12,
     batch_size: int = 16,
 ) -> list[str]:
-    """Answer ``prompts``, always picking the most likely next token.
+    """Return answers to ``prompts``, always picking the most likely next token.
 
     Each prompt is wrapped in the chat format and cut so prompt plus answer fit in
     ``max_length`` tokens, as in training. Returns only the new text.
@@ -233,7 +237,7 @@ def generate(
 
 
 def load_adapter(base_model: str, adapter_dir: str):
-    """Load the original model plus a saved LoRA adapter, ready for :func:`generate`."""
+    """Load and return the original model plus a saved LoRA adapter, ready to generate."""
     from peft import PeftModel
 
     model, tokenizer = load_causal_lm(base_model)

@@ -25,15 +25,17 @@ Started from `templates/{template}.py` in the data-science-playbook.
    This saves `{stem}.ipynb`, with every output, next to the file.
    You can also open the file in VS Code or Jupyter and run it there.
    If this folder is outside the playbook folder, add `--project <playbook folder>` after `uv run`.
-3. Replace this README with your question, data source and findings.
+3. Replace this README with your question, data source, and findings.
 """
 
 
 def templates_dir() -> Path:
+    """Return the folder that holds the templates."""
     return settings.ROOT / "templates"
 
 
 def available() -> list[str]:
+    """Return every template as ``<category>/<name>``, sorted."""
     return sorted(
         p.relative_to(templates_dir()).with_suffix("").as_posix()
         for p in templates_dir().glob("*/*.py")
@@ -41,12 +43,12 @@ def available() -> list[str]:
 
 
 def projects_dir() -> Path:
-    """Where ``dskit new`` puts projects. Git ignores this folder."""
+    """Return where ``dskit new`` puts projects. Git ignores this folder."""
     return settings.ROOT / "projects"
 
 
 def _show(path: Path) -> str:
-    """``path`` relative to the playbook folder when it is inside it."""
+    """Return ``path`` relative to the playbook folder when it is inside it."""
     try:
         return path.resolve().relative_to(projects_dir().parent.resolve()).as_posix()
     except ValueError:
@@ -54,13 +56,21 @@ def _show(path: Path) -> str:
 
 
 def new(template: str, dest: str) -> Path:
-    """Copy a template. A plain name goes into ``projects/``; a path is used as given."""
+    """Copy a template and return the new folder. A plain name goes into ``projects/``.
+
+    A ``dest`` with a folder in it, such as ``work/my-project``, is used as given.
+    """
     source = templates_dir() / f"{template.removesuffix('.py')}.py"
     if not source.exists():
-        raise SystemExit(f"No template {template!r}. Available:\n  " + "\n  ".join(available()))
+        raise SystemExit(
+            f"No template {template!r} exists. Use one of these:\n  " + "\n  ".join(available())
+        )
     target = Path(dest) if len(Path(dest).parts) > 1 else projects_dir() / dest
     if target.exists() and any(target.iterdir()):
-        raise SystemExit(f"{_show(target)} already exists and is not empty")
+        raise SystemExit(
+            f"{_show(target)} already exists and is not empty, so copying could overwrite "
+            "your work. Pick another name, or empty that folder first."
+        )
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target / source.name)
     readme = README.format(
@@ -75,14 +85,16 @@ def new(template: str, dest: str) -> Path:
 
 
 def run(file: str, timeout: int, settings_to_change: list[str] | None = None) -> Path:
-    """Run a notebook source in its own folder and save the executed ``.ipynb`` next to it."""
+    """Run a notebook source in its own folder and return the ``.ipynb`` saved next to it."""
     import nbformat
 
     from dskit import nbrun
 
     source = Path(file).resolve()
     if not source.exists():
-        raise SystemExit(f"No file {file!r}.")
+        raise SystemExit(
+            f"No file {file!r}. Check the path: it counts from the folder you run the command in."
+        )
     missing = nbrun.missing_optional(source)
     blocked = [extras.no_build(e) for e in missing if extras.no_build(e)]
     if blocked:
@@ -110,7 +122,7 @@ def main(argv: list[str] | None = None) -> None:
     make.add_argument("template", help="e.g. 04-classification/binary_classification")
     make.add_argument("dest", help="project name, created as projects/<name>")
     sub.add_parser("list", help="list available templates")
-    sub.add_parser("doctor", help="check the setup, the GPU and the data (same as poe doctor)")
+    sub.add_parser("doctor", help="check the setup, the GPU, and the data (same as poe doctor)")
     execute = sub.add_parser("run", help="run a notebook .py file and save it as .ipynb")
     execute.add_argument("file", help="e.g. projects/my-project/tabular_regression.py")
     execute.add_argument(

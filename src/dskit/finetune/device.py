@@ -37,7 +37,7 @@ def limit_threads(n: int | None = None) -> int:
 def detect_device(value: str = "auto") -> str:
     """Return the PyTorch device name: a GPU backend (``"cuda"``, ``"mps"``, ``"xpu"``) or ``"cpu"``.
 
-    ``value`` is a CONFIG ``DEVICE`` setting (auto, cpu or gpu); ``DSKIT_DEVICE`` overrides
+    ``value`` is a CONFIG ``DEVICE`` setting (auto, cpu, or gpu); ``DSKIT_DEVICE`` overrides
     it. :func:`dskit.device.pick` does the same and also prints why.
     """
     from dskit.device import resolve_device
@@ -46,7 +46,7 @@ def detect_device(value: str = "auto") -> str:
 
 
 def describe_device(device: str | None = None) -> str:
-    """One line saying whether this run uses the CPU or a GPU, for the top of a notebook."""
+    """Return one line saying if this run uses the CPU or a GPU, for the top of a notebook."""
     import torch
 
     device = device or detect_device()
@@ -55,7 +55,7 @@ def describe_device(device: str | None = None) -> str:
 
 
 def resolve_output_dir(path: str | Path) -> Path:
-    """Where a run saves ``path``: as is if absolute, else under ``settings.OUTPUT_DIR``.
+    """Return where a run saves ``path``: as is if absolute, else under ``settings.OUTPUT_DIR``.
 
     A leading ``models/`` is dropped, so a CONFIG value such as ``models/my-model``
     lands in ``<output dir>/my-model``.
@@ -69,7 +69,7 @@ def resolve_output_dir(path: str | Path) -> Path:
 
 
 def show_path(path: str | Path) -> str:
-    """``path`` relative to the repository root when it is inside it, with forward slashes."""
+    """Return ``path`` relative to the repository root when inside it, with forward slashes."""
     path = Path(path)
     try:
         return path.resolve().relative_to(settings.ROOT.resolve()).as_posix()
@@ -78,7 +78,7 @@ def show_path(path: str | Path) -> str:
 
 
 def time_call(fn: Callable[[], object], repeats: int = 2, warmup: int = 1) -> float:
-    """Median seconds ``fn()`` takes, after ``warmup`` calls that are not timed."""
+    """Return the median seconds ``fn()`` takes, after ``warmup`` calls that are not timed."""
     for _ in range(warmup):
         fn()
     times = []
@@ -99,7 +99,7 @@ def time_train_step(
     repeats: int = 2,
     seed: int = settings.SEED,
 ) -> float:
-    """Time one training step (forward and backward pass) on a random batch.
+    """Time one training step (forward and backward pass) on a random batch; return seconds.
 
     ``task`` is ``"classification"`` (integer class labels) or ``"causal_lm"`` (the model
     predicts its own input text). The weights are never updated, so the model does not
@@ -117,7 +117,10 @@ def time_train_step(
     elif task == "causal_lm":
         labels = ids.clone()
     else:
-        raise ValueError(f"unknown task {task!r}. Use 'classification' or 'causal_lm'")
+        raise ValueError(
+            f"unknown task {task!r}: this function can only make labels for two tasks. "
+            "Use 'classification' or 'causal_lm'."
+        )
     labels = labels.to(device)
     was_training = model.training
     model.train()
@@ -143,7 +146,7 @@ def estimate_run_seconds(
     eval_factor: float = 0.35,
     max_steps: int | None = None,
 ) -> float:
-    """Estimate run time: training steps times step time, plus time to score held-out rows.
+    """Return the estimated run time in seconds: training steps, plus scoring held-out rows.
 
     ``eval_rows`` is the total number of rows scored over the whole run (validation each
     epoch plus the test set). Scoring a batch costs about ``eval_factor`` of a training step.

@@ -16,7 +16,8 @@ import numpy as np
 
 from dskit._progress import plain_progress_bars
 
-#: DistilBERT, a small language model, trained further on SST-2 movie-review sentences (Apache 2.0)
+#: DistilBERT, a small language model, trained further on SST-2
+#: movie-review sentences (Apache 2.0 license)
 DEFAULT_MODEL = "distilbert/distilbert-base-uncased-finetuned-sst-2-english"
 
 
@@ -40,8 +41,11 @@ def load_sentiment_pipeline(model: str = DEFAULT_MODEL):
         from transformers import pipeline
 
         return pipeline("text-classification", model=model, device="cpu")
-    except Exception as exc:  # noqa: BLE001 - offline, library missing or wrong model name
-        print(f"[dskit] could not load {model}: {type(exc).__name__}: {exc}")
+    except Exception as exc:  # noqa: BLE001 - offline, library missing, or wrong model name
+        print(
+            f"[dskit] could not load {model}: {type(exc).__name__}: {exc}. "
+            "Check the internet connection and the model name, then run it again."
+        )
         return None
 
 

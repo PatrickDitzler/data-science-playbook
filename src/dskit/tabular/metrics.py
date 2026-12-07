@@ -13,7 +13,7 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 
 
 def regression_report(y_true, y_pred) -> dict:
-    """Three regression scores in one dictionary.
+    """Return three regression scores in one dictionary.
 
     MAE (mean absolute error) is the average miss, in the target's own units. RMSE (root
     mean squared error) is similar but punishes big misses more. R-squared is the share of
@@ -31,7 +31,7 @@ def regression_report(y_true, y_pred) -> dict:
 
 
 def to_binary(labels, pos_label=1) -> np.ndarray:
-    """1 where ``labels == pos_label``, else 0, as an integer NumPy array."""
+    """Return 1 where ``labels == pos_label``, else 0, as an integer NumPy array."""
     return (np.asarray(labels) == pos_label).astype(int)
 
 
@@ -46,7 +46,7 @@ def _ratio(numerator, denominator) -> float:
 
 
 def apply_threshold(scores, threshold):
-    """1 where the score is at or above ``threshold``, else 0, as a plain list."""
+    """Return 1 where the score is at or above ``threshold``, else 0, as a plain list."""
     return [int(score >= threshold) for score in _as_list(scores)]
 
 
@@ -62,19 +62,19 @@ def confusion_counts(y_true, y_pred) -> dict:
 
 
 def confusion_array(y_true, y_pred) -> np.ndarray:
-    """The same counts as a 2x2 grid, laid out like scikit-learn: ``[[tn, fp], [fn, tp]]``."""
+    """Return the same counts as a 2x2 grid, like scikit-learn: ``[[tn, fp], [fn, tp]]``."""
     c = confusion_counts(y_true, y_pred)
     return np.array([[c["tn"], c["fp"]], [c["fn"], c["tp"]]])
 
 
 def accuracy(y_true, y_pred) -> float:
-    """Share of predictions that match the true labels."""
+    """Return the share of predictions that match the true labels."""
     c = confusion_counts(y_true, y_pred)
     return _ratio(c["tp"] + c["tn"], sum(c.values()))
 
 
 def precision_and_recall(y_true, y_pred) -> tuple[float, float]:
-    """Precision and recall for the "yes" class (0.0 when they cannot be computed).
+    """Return precision and recall for the "yes" class (0.0 when they cannot be computed).
 
     Precision: share of "yes" predictions that are right. Recall: share of real cases found.
     """
@@ -83,9 +83,9 @@ def precision_and_recall(y_true, y_pred) -> tuple[float, float]:
 
 
 def f_score(y_true, y_pred, beta=1.0) -> float:
-    """One score that blends precision and recall.
+    """Return one score that blends precision and recall.
 
-    ``beta > 1`` favours recall. ``beta < 1`` favours precision. ``beta = 1`` gives F1.
+    ``beta > 1`` favors recall. ``beta < 1`` favors precision. ``beta = 1`` gives F1.
     """
     precision, recall = precision_and_recall(y_true, y_pred)
     weight = beta * beta
@@ -93,7 +93,7 @@ def f_score(y_true, y_pred, beta=1.0) -> float:
 
 
 def roc_points(y_true, scores, thresholds) -> tuple[list, list]:
-    """False- and true-positive rates at each threshold, in the order ``(fpr, tpr)``."""
+    """Return false- and true-positive rates at each threshold, as ``(fpr, tpr)``."""
     fpr, tpr = [], []
     for threshold in thresholds:
         c = confusion_counts(y_true, apply_threshold(scores, threshold))
@@ -103,7 +103,7 @@ def roc_points(y_true, scores, thresholds) -> tuple[list, list]:
 
 
 def auc_from_points(fpr, tpr) -> float:
-    """Area under the ROC curve (AUC) from its points. 1.0 is perfect, 0.5 is guessing.
+    """Return the area under the ROC curve (AUC) from its points. 1.0 is perfect, 0.5 guessing.
 
     The ROC curve plots the share of real cases found against the share of false alarms,
     one point per threshold.
@@ -118,7 +118,10 @@ def auc_from_points(fpr, tpr) -> float:
 
 
 def classification_summary(y_true, y_pred) -> dict:
-    """Accuracy, sensitivity (recall), specificity, precision and F1 in one dictionary."""
+    """Return accuracy, recall, specificity, precision, and F1 in one dictionary.
+
+    Recall is also called sensitivity, and its key here is ``"sensitivity"``.
+    """
     c = confusion_counts(y_true, y_pred)
     precision, recall = precision_and_recall(y_true, y_pred)
     return {

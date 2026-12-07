@@ -1,4 +1,4 @@
-"""Helpers for training Keras models: seeds, early stopping, class weights, timing and plots."""
+"""Helpers for training Keras models: seeds, early stopping, class weights, timing, and plots."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from sklearn.utils.class_weight import compute_class_weight
 
 
 def set_seed(seed: int = 42, deterministic: bool = False) -> None:
-    """Fix the random seeds of Python, NumPy and Keras so runs repeat.
+    """Fix the random seeds of Python, NumPy, and Keras so runs repeat.
 
     ``deterministic=True`` also makes TensorFlow give the exact same numbers each run.
     Without it, the last digits can differ. It can slow training down.
@@ -28,7 +28,7 @@ def early_stopping(monitor: str = "val_loss", patience: int = 5, **kwargs):
 
     An epoch is one full pass over the training data. ``patience`` is how many epochs in
     a row may pass without improvement before training stops. Stopping early keeps the
-    model from memorising the training data (overfitting). Keras works out whether
+    model from memorizing the training data (overfitting). Keras works out whether
     ``monitor`` should go up or down.
     """
     kwargs.setdefault("restore_best_weights", True)
@@ -55,7 +55,7 @@ def timed_fit(model, *args, **kwargs):
 
 
 def epochs_run(history) -> int:
-    """Number of epochs actually trained. Early stopping can end before ``epochs``."""
+    """Return the number of epochs actually trained. Early stopping can end before ``epochs``."""
     logs = history.history if hasattr(history, "history") else history
     return len(next(iter(logs.values())))
 
@@ -64,7 +64,10 @@ def plot_history(history, metric: str = "accuracy", title: str | None = None, ax
     """Plot one metric per epoch, for the training data and the held-out validation data."""
     logs = history.history if hasattr(history, "history") else history
     if metric not in logs:
-        raise KeyError(f"{metric!r} is not in the history. Available: {sorted(logs)}")
+        raise KeyError(
+            f"{metric!r} is not in the training history, so it cannot be plotted. "
+            f"Pick one of: {sorted(logs)}"
+        )
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 4))
     epochs = np.arange(1, len(logs[metric]) + 1)

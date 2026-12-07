@@ -1,6 +1,6 @@
 """Optional parts of the install ("extras"), and a clear stop when one is missing.
 
-The standard setup installs `app`, `boosting` and `nlp`. The large extras (`deep`,
+The standard setup installs `app`, `boosting`, and `nlp`. The large extras (`deep`,
 `transformers`, `finetune`) bring in TensorFlow or PyTorch, which are big downloads.
 Add them only if you want the notebooks that use them.
 """
@@ -50,7 +50,7 @@ _IMPORT = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_][\w.]*)", re.MULTILINE)
 
 
 def no_build(extra: str, system: str | None = None, machine: str | None = None) -> str | None:
-    """One plain sentence if an extra has no build for this computer, else None.
+    """Return one plain sentence if an extra has no build for this computer, else None.
 
     This is the one place that knows which systems a library does not support. TensorFlow
     and PyTorch publish no builds for Intel Macs, so ``deep``, ``transformers`` and
@@ -61,23 +61,23 @@ def no_build(extra: str, system: str | None = None, machine: str | None = None) 
     if extra in LARGE and system == "Darwin" and machine in {"x86_64", "amd64", "i386"}:
         return (
             f"The '{extra}' extra cannot be installed on an Intel Mac, because TensorFlow and "
-            "PyTorch publish no builds for it. Use a Mac with Apple silicon, Windows or Linux."
+            "PyTorch publish no builds for it. Use a Mac with Apple silicon, Windows, or Linux."
         )
     return None
 
 
 def install_command(extra: str) -> str:
-    """The command that adds one extra without removing anything already installed."""
+    """Return the command that adds one extra without removing anything already installed."""
     return f"uv sync --inexact --extra {extra}"
 
 
 def standard_command() -> str:
-    """The command that installs the standard setup."""
+    """Return the command that installs the standard setup."""
     return "uv sync --inexact " + " ".join(f"--extra {e}" for e in STANDARD)
 
 
 def installed(extra: str) -> bool:
-    """True when every library of the extra can be imported."""
+    """Return True when every library of the extra can be imported."""
     return all(importlib.util.find_spec(m) is not None for m in MODULES[extra])
 
 
@@ -97,7 +97,7 @@ def require(*extras: str) -> None:
 
 
 def extras_used(source: Path) -> set[str]:
-    """The extras a notebook uses, read from its import lines."""
+    """Return the extras a notebook uses, read from its import lines."""
     found = set()
     for module in _IMPORT.findall(source.read_text(encoding="utf-8")):
         top = module.split(".")[0]
@@ -109,7 +109,7 @@ def extras_used(source: Path) -> set[str]:
 
 
 def needed_by(extra: str, sources: list[Path] | None = None) -> list[str]:
-    """Names of the templates and examples that import an extra."""
+    """Return the names of the templates and examples that import an extra."""
     if sources is None:
         root = settings.ROOT
         sources = sorted((root / "templates").glob("*/*.py"))

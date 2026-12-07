@@ -18,16 +18,19 @@ UPLOAD = "Upload my own CSV"
 
 @st.cache_data
 def real_issues(fast: bool) -> pd.DataFrame | None:
-    """The downloaded VS Code issues, or None if they are not on this computer."""
+    """Return the downloaded VS Code issues, or None if they are not on this computer."""
     dataset = registry.get("customer_feedback")
-    if fast or not dataset.is_cached():  # FAST mode and the tests use made-up data only
+    if fast or not dataset.is_cached():  # FAST mode and the tests use stand-in data only
         return None
     frame = pd.read_parquet(dataset.raw_path)
     return frame if "date" in frame.columns else None  # the offline fallback has no dates
 
 
 def read_upload(upload) -> pd.DataFrame | None:
-    """The uploaded CSV, or None if it cannot be read. Excel often saves CSVs as Latin-1."""
+    """Return the uploaded CSV, or None if it cannot be read.
+
+    It tries UTF-8 first, then Latin-1, because Excel often saves CSVs as Latin-1.
+    """
     for encoding in ("utf-8", "latin-1"):
         upload.seek(0)
         try:
@@ -40,7 +43,7 @@ def read_upload(upload) -> pd.DataFrame | None:
 
 
 def theme_name(top_words: str, n: int = 3) -> str:
-    """A short theme name from its top words, with no word used twice."""
+    """Return a short theme name from its top words, with no word used twice."""
     picked: list[str] = []
     for term in top_words.split(", "):
         words = set(term.split())
@@ -64,7 +67,7 @@ with controls():
         choices,
         horizontal=True,
         help="The real example is a year of VS Code bug reports and feature requests. "
-        "The made-up example is 1,500 customer messages over two years.",
+        "The made-up example is stand-in data: 1,500 customer messages over two years.",
     )
     if issues is None:
         st.caption(
@@ -77,14 +80,15 @@ with controls():
         messages = issues
         text_column, date_column = "text", "date"
         st.caption(
-            f"{len(messages):,} issues people opened on VS Code, with usernames, links, code and "
+            f"{len(messages):,} issues people opened on VS Code, with usernames, links, code, and "
             "system details removed."
         )
     elif source == MADE_UP:
         messages = synthetic.make("customer_feedback", n=1500)
         text_column, date_column = "text", "date"
         st.caption(
-            "These messages are made up, with six planted themes. Two of them change over time."
+            "These messages are stand-in data, with six planted themes. Two of them change over "
+            "time."
         )
     else:
         st.info(
@@ -98,7 +102,10 @@ with controls():
             st.stop()
         messages = read_upload(upload)
         if messages is None:
-            st.error("This file could not be read. Check that it is a CSV with a header row.")
+            st.error(
+                "This file could not be read. It may be empty or not a CSV. "
+                "Check that it is a CSV with a header row, then upload it again."
+            )
             st.stop()
         if len(messages) > MAX_ROWS:
             messages = messages.head(MAX_ROWS)
@@ -108,10 +115,12 @@ with controls():
         text_options = [c for c in messages.columns if pd.api.types.is_string_dtype(messages[c])]
         if not text_options:
             st.error(
-                "This file has no text columns. Each row needs a column with the message text."
+                "This file has no text columns, so there are no messages to read. "
+                "Add a column with the message text, then upload it again."
             )
             st.stop()
-        # Messages are the longest text, so the column with the longest values comes first.
+        # Messages are the longest text, so the column with the
+        # longest values comes first.
         text_options.sort(key=lambda c: -messages[c].fillna("").astype(str).str.len().mean())
         text_column = st.selectbox(
             "Text column", text_options, help="The column that holds the message text."
@@ -144,6 +153,7 @@ texts = messages[text_column].fillna("").astype(str)
 
 @st.cache_data(show_spinner="Finding themes...")
 def run(texts: tuple[str, ...], n_themes: int, method: str):
+    """Find themes and return the labels, the named theme table, and example messages."""
     found = themes.find_themes(list(texts), n_themes, method=method, min_df=2)
     table = themes.label_themes(found)
     table["name"] = table["top words"].map(theme_name)
@@ -207,7 +217,7 @@ with results():
                     plt.close(fig)
                 st.caption(
                     "Each line is one theme's share of the messages in each month. Each theme "
-                    "has its own colour and dash."
+                    "has its own color and dash."
                 )
                 window = 3 if len(shares) >= 6 else 1
                 growth = themes.growth_table(shares, first=window, last=window)

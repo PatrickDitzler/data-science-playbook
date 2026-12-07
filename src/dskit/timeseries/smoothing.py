@@ -21,9 +21,9 @@ def _as_series(series) -> pd.Series:
 
 
 def moving_average(series, n: int = 3) -> pd.Series:
-    """Average of the last ``n`` values at each point. The first ``n - 1`` are NaN."""
+    """Return the average of the last ``n`` values at each point. The first ``n - 1`` are NaN."""
     if n < 1:
-        raise ValueError("n must be at least 1")
+        raise ValueError(f"n is {n}, but a moving average needs at least 1 value. Pass n >= 1.")
     series = _as_series(series)
     values = series.to_numpy()
     out = np.full(len(values), np.nan)
@@ -33,13 +33,15 @@ def moving_average(series, n: int = 3) -> pd.Series:
 
 
 def exponential_smoothing(series, alpha: float) -> pd.Series:
-    """Exponential smoothing: a running average that weights recent values most.
+    """Return the exponential smoothing: a running average that weights recent values most.
 
     ``s[0] = y[0]`` and ``s[t] = alpha * y[t] + (1 - alpha) * s[t - 1]``. A large
     ``alpha`` follows recent values closely. A small one averages over a long memory.
     """
     if not 0 < alpha <= 1:
-        raise ValueError("alpha must be above 0 and at most 1")
+        raise ValueError(
+            f"alpha is {alpha}, outside the allowed range. Pass an alpha above 0 and at most 1."
+        )
     series = _as_series(series)
     values = series.to_numpy()
     out = np.empty(len(values))
@@ -50,11 +52,11 @@ def exponential_smoothing(series, alpha: float) -> pd.Series:
 
 
 def one_step_forecasts(smoothed: pd.Series) -> pd.Series:
-    """Shift a smoothed series one period, so each value lines up with the period it forecasts."""
+    """Return the smoothed series shifted one period, to line up with the periods it forecasts."""
     return smoothed.shift(1)
 
 
 def flat_forecast(smoothed: pd.Series, index) -> pd.Series:
-    """Repeat the last smoothed value for each future period in ``index``."""
+    """Return the last smoothed value repeated for each future period in ``index``."""
 
     return pd.Series(float(smoothed.iloc[-1]), index=index, name=smoothed.name)

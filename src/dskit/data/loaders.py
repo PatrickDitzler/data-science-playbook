@@ -3,10 +3,10 @@
 ``load_dataset(name)`` tries these in order:
 
 1. FAST mode: the small sample in ``data/sample/`` if there is one, otherwise
-   made-up data with the same columns. At most ``settings.MAX_ROWS`` rows.
+   stand-in data with the same columns. At most ``settings.MAX_ROWS`` rows.
 2. A saved copy in ``data/raw/``.
 3. A download (``url`` and ``library`` kinds), which is then saved.
-4. If that all fails: the sample or made-up data, plus a printed note on how to
+4. If that all fails: the sample or stand-in data, plus a printed note on how to
    get the real data. In STRICT mode it raises an error instead.
 """
 
@@ -32,6 +32,7 @@ class DataUnavailable(RuntimeError):
 
 
 def _http_get(url: str, **params) -> bytes:
+    """Download ``url`` and return its bytes. A failed request raises an error."""
     import requests
 
     response = requests.get(url, params=params or None, timeout=TIMEOUT)
@@ -40,16 +41,17 @@ def _http_get(url: str, **params) -> bytes:
 
 
 def _cap(obj, n: int):
-    """Keep at most ``n`` rows of a table, picked at random."""
+    """Return at most ``n`` rows of a table, picked at random."""
     if isinstance(obj, pd.DataFrame):
         if len(obj) <= n:
             return obj.reset_index(drop=True)
         return obj.sample(n=n, random_state=settings.SEED).sort_index().reset_index(drop=True)
-    return obj  # multi-table samples are already cut to size; arrays are always made up
+    # Multi-table samples are already cut to size. Arrays are always stand-in data.
+    return obj
 
 
 # Downloaders. Each returns the dataset in the shape datasets.toml lists for it
-# (frame, tables or arrays).
+# (frame, tables, or arrays).
 
 
 def _fetch_student_performance(**_) -> pd.DataFrame:
@@ -157,10 +159,10 @@ PAYROLL_COLUMNS = [
 
 
 def _fetch_nyc_payroll(limit: int = 300_000, **_) -> pd.DataFrame:
-    """Download ``limit`` rows, leaving out the name columns.
+    """Download and return ``limit`` rows, leaving out the name columns.
 
     The export is stored agency by agency, so the first rows cover only a few
-    agencies. Sorting by surname mixes every agency, job title and year. The names
+    agencies. Sorting by surname mixes every agency, job title, and year. The names
     themselves are never downloaded.
     """
     import requests
@@ -213,7 +215,8 @@ FEEDBACK_GROUPS = [
     "rec.autos",
     "sci.electronics",
 ]
-# A fixed year, so every download gets the same months: December 2025 to November 2026.
+# A fixed year, so every download gets the same months:
+# December 2025 to November 2026.
 FEEDBACK_FIRST_MONTH = (2025, 12)
 
 
@@ -235,7 +238,7 @@ def _newsgroup_feedback(limit: int = 30_000) -> pd.DataFrame:
 
 
 def _fetch_customer_feedback(**_) -> pd.DataFrame:
-    """Dated issues from the VS Code project. Falls back to 20 Newsgroups if GitHub fails."""
+    """Return dated issues from the VS Code project, or 20 Newsgroups posts if GitHub fails."""
     from datetime import date
 
     from dskit.data import github_issues
@@ -243,7 +246,10 @@ def _fetch_customer_feedback(**_) -> pd.DataFrame:
     try:
         return github_issues.fetch_issues(date(*FEEDBACK_FIRST_MONTH, 1), months=12)
     except Exception as exc:  # noqa: BLE001 - network or rate limit: use the offline fallback
-        print(f"[dskit] GitHub issues could not be downloaded ({exc}). Using 20 Newsgroups.")
+        print(
+            f"[dskit] GitHub issues could not be downloaded ({exc}). Using 20 Newsgroups "
+            "posts instead. Run the fetch again later to get the VS Code issues."
+        )
         return _newsgroup_feedback()
 
 
@@ -274,7 +280,7 @@ def _strip_gutenberg(text: str) -> str:
 
 
 def split_shakespeare_works(text: str) -> pd.DataFrame:
-    """Split the complete works into one row per play or poem, using the contents list."""
+    """Return the complete works split into one row per play or poem, by the contents list."""
     lines = [line.rstrip() for line in text.splitlines()]
     try:
         start = next(i for i, line in enumerate(lines) if line.strip() == "Contents")
@@ -393,7 +399,7 @@ def cache_dataset(name: str, obj) -> Path:
 
 
 def write_sample(name: str, obj) -> Path:
-    """Save the shared sample for ``name`` as CSV, one file per table."""
+    """Save the shared sample for ``name`` as CSV, one file per table, and return the path."""
     ds = registry.get(name)
     path = ds.sample_path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -417,7 +423,7 @@ def fetch(name: str, **kwargs):
 
 
 def stand_in(name: str, n: int | None = None):
-    """Return the small shared sample if there is one, otherwise made-up data."""
+    """Return the small shared sample if there is one, otherwise stand-in data."""
     ds = registry.get(name)
     if ds.has_sample():
         return _cap(_read_sample(ds), n or settings.MAX_ROWS)
@@ -425,7 +431,7 @@ def stand_in(name: str, n: int | None = None):
 
 
 def load_dataset(name: str, *, fast: bool | None = None, download: bool = True, **kwargs):
-    """Load a listed dataset. The module docstring lists the order it tries."""
+    """Load and return a listed dataset. The module docstring lists the order it tries."""
     ds = registry.get(name)
     fast = settings.FAST if fast is None else fast
     if fast:
@@ -436,22 +442,22 @@ def load_dataset(name: str, *, fast: bool | None = None, download: bool = True, 
     if download and name in FETCHERS:
         try:
             return fetch(name, **kwargs)
-        except Exception as exc:  # noqa: BLE001 - network, format change or missing library
+        except Exception as exc:  # noqa: BLE001 - network, format change, or missing library
             problem = f"{name} could not be downloaded ({type(exc).__name__}: {exc})."
     if settings.STRICT:
         raise DataUnavailable(f"{problem} To get it: {ds.how_to_get()}")
-    kind = "small shared sample" if ds.has_sample() else "made-up stand-in data"
+    kind = "small shared sample" if ds.has_sample() else "stand-in data"
     print(f"[dskit] {problem} Using the {kind} instead. To get the real data: {ds.how_to_get()}")
     return stand_in(name)
 
 
 def is_stand_in(frame) -> bool:
-    """True when ``frame`` is made-up data. Made-up frames carry a flag in ``attrs``."""
+    """Return True when ``frame`` is stand-in data, which carries a flag in ``attrs``."""
     return bool(getattr(frame, "attrs", {}).get("synthetic", False))
 
 
 def load_table(source, **kwargs):
-    """Load a listed dataset by name, or read a CSV, Parquet or Excel file by path.
+    """Return a listed dataset by name, or a CSV, Parquet, or Excel file read from a path.
 
     Templates use this, so ``CONFIG["DATA"]`` can be a demo dataset name or the
     path to your own file. A relative path that is not found from the current folder is
@@ -472,4 +478,7 @@ def load_table(source, **kwargs):
         return pd.read_parquet(path, **kwargs)
     if suffix in {".xlsx", ".xls"}:
         return pd.read_excel(path, **kwargs)
-    raise ValueError(f"{source!r} is not a listed dataset or a CSV, Parquet or Excel file")
+    raise ValueError(
+        f"{source!r} is not a listed dataset or a CSV, Parquet, or Excel file, so it cannot "
+        "be loaded. Pass a name from datasets.toml or a .csv, .txt, .parquet, .xlsx or .xls path."
+    )

@@ -4,7 +4,7 @@
   contributions plus a base value (the average prediction) add up to the
   prediction. Averaged over many rows, they rank the inputs.
 * **LIME** fits a small straight-line model on made-up rows drawn from the
-  training data, weighted towards rows like the one explained, and reports that
+  training data, weighted toward rows like the one explained, and reports that
   model's weights. It works on any model,
   including text models. It is random, so check that it is stable.
 
@@ -35,7 +35,8 @@ import pandas as pd
 
 from dskit._progress import plain_progress_bars
 
-plain_progress_bars()  # shap imports tqdm.auto, which warns in Jupyter without ipywidgets
+# shap imports tqdm.auto, which warns in Jupyter without ipywidgets
+plain_progress_bars()
 
 #: modules whose models SHAP's fast, exact tree explainer understands
 TREE_MODULES = ("sklearn.tree", "sklearn.ensemble", "xgboost", "lightgbm")
@@ -68,23 +69,27 @@ class ShapResult:
 
 
 def is_tree_model(model) -> bool:
-    """True for a single tree-based model (not a Pipeline) that SHAP explains exactly."""
+    """Return True for a single tree-based model (not a Pipeline) that SHAP explains exactly."""
     return type(model).__module__.startswith(TREE_MODULES)
 
 
 def _is_classifier(model) -> bool:
+    """Return True when the model gives class probabilities."""
     return hasattr(model, "predict_proba")
 
 
 def _pick_class(model, class_index):
-    """Which class to explain. Binary models default to the second class ("yes")."""
+    """Return which class to explain. Binary models default to the second class ("yes")."""
     if not _is_classifier(model):
         return None
     if class_index is not None:
         return class_index
     n_classes = len(getattr(model, "classes_", [0, 1]))
     if n_classes > 2:
-        raise ValueError(f"The model has {n_classes} classes. Pass class_index to pick one.")
+        raise ValueError(
+            f"The model has {n_classes} classes, so it is unclear which one to explain. "
+            "Pass class_index to pick one."
+        )
     return 1
 
 
@@ -105,12 +110,14 @@ class _Codes:
         }
 
     def encode(self, frame: pd.DataFrame) -> np.ndarray:
+        """Return ``frame`` as a number array, with text replaced by its codes."""
         out = frame[self.columns].copy()
         for c, cats in self.categories.items():
             out[c] = cats.get_indexer(out[c])  # unseen or missing -> -1
         return out.to_numpy(dtype=float)
 
     def decode(self, codes: np.ndarray) -> pd.DataFrame:
+        """Return a number array as a table, with codes turned back into text."""
         frame = pd.DataFrame(np.asarray(codes, dtype=float), columns=self.columns)
         for c, cats in self.categories.items():
             idx = frame[c].round().astype(int).clip(-1, len(cats) - 1)
@@ -120,18 +127,19 @@ class _Codes:
 
     @property
     def categorical_positions(self) -> list[int]:
+        """Return the positions of the text columns."""
         return [self.columns.index(c) for c in self.categories]
 
 
 def _predict_fn(model, class_index):
-    """The model output to explain: a probability for classifiers, else the prediction."""
+    """Return the model output to explain: a probability for classifiers, else the prediction."""
     if class_index is None:
         return model.predict
     return lambda X: model.predict_proba(X)[:, class_index]
 
 
 def _tree_raw_output(model, X, class_index) -> tuple[np.ndarray, str]:
-    """The tree model's own output in the unit TreeExplainer uses."""
+    """Return the tree model's own output in the unit TreeExplainer uses, and that unit."""
     module = type(model).__module__
     if class_index is None:
         return np.asarray(model.predict(X), dtype=float), "prediction"
@@ -150,6 +158,7 @@ def _tree_raw_output(model, X, class_index) -> tuple[np.ndarray, str]:
 
 
 def _select(values, base, class_index):
+    """Return the SHAP values and base value for one class."""
     values = np.asarray(values)
     base = np.asarray(base, dtype=float)
     if values.ndim == 3:  # rows x inputs x classes
@@ -163,7 +172,7 @@ def _select(values, base, class_index):
 
 def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None,
                     max_evals: int | None = None, seed: int = 0) -> ShapResult:  # fmt: skip
-    """SHAP values for every row of ``X``.
+    """Return SHAP values for every row of ``X``.
 
     Tree models (scikit-learn trees and ensembles, XGBoost, LightGBM) get SHAP's
     exact tree explainer, in the model's raw unit (log-odds for boosted binary
@@ -223,7 +232,7 @@ def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None
 
 
 def additivity_gap(result: ShapResult) -> float:
-    """Largest gap between (base value + contributions) and the model's own output.
+    """Return the largest gap between (base value + contributions) and the model's output.
 
     SHAP promises the contributions add up to the prediction. A gap near 0 confirms it.
     """
@@ -232,7 +241,7 @@ def additivity_gap(result: ShapResult) -> float:
 
 
 def shap_importance(result: ShapResult) -> pd.DataFrame:
-    """Mean absolute contribution of each input over the explained rows, largest first."""
+    """Return the mean absolute contribution of each input over the explained rows."""
     mean_abs = np.abs(result.values).mean(axis=0)
     table = pd.DataFrame({"feature": result.feature_names, "mean_abs_shap": mean_abs})
     table["share"] = table["mean_abs_shap"] / table["mean_abs_shap"].sum()
@@ -240,7 +249,7 @@ def shap_importance(result: ShapResult) -> pd.DataFrame:
 
 
 def shap_row(result: ShapResult, row: int) -> pd.DataFrame:
-    """Contributions for one explained row, largest push (up or down) first.
+    """Return the contributions for one explained row, largest push (up or down) first.
 
     The ``value`` column holds the input as given. ``contribution`` is in the
     unit named by ``result.output``.
@@ -257,9 +266,9 @@ def shap_row(result: ShapResult, row: int) -> pd.DataFrame:
 
 
 def shap_by_group(result: ShapResult, groups) -> pd.DataFrame:
-    """Mean contribution of each input within each group: one column per group.
+    """Return the mean contribution of each input within each group: one column per group.
 
-    Use it to say what pushes rows towards a class or a cluster.
+    Use it to say what pushes rows toward a class or a cluster.
     """
     frame = pd.DataFrame(result.values, columns=result.feature_names)
     frame["group"] = np.asarray(groups)
@@ -267,7 +276,7 @@ def shap_by_group(result: ShapResult, groups) -> pd.DataFrame:
 
 
 def dependence_table(result: ShapResult, feature: str) -> pd.DataFrame:
-    """Each row's value of ``feature`` next to its contribution, for a dependence plot."""
+    """Return each row's value of ``feature`` next to its contribution, for a dependence plot."""
     i = result.feature_names.index(feature)
     return pd.DataFrame({feature: result.data[feature].to_numpy(),
                          "contribution": result.values[:, i]})  # fmt: skip
@@ -279,7 +288,7 @@ def dependence_table(result: ShapResult, feature: str) -> pd.DataFrame:
 def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
                      num_features: int = 10, num_samples: int = 2000,
                      seed: int = 0) -> pd.DataFrame:  # fmt: skip
-    """LIME for one tabular row: the straight-line weight of each input.
+    """Return LIME's straight-line weight of each input for one tabular row.
 
     ``row`` is one row of raw inputs (a Series or a one-row DataFrame). Text
     columns are handled for you. A positive weight pushes the probability of
@@ -350,10 +359,10 @@ def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
 
 def lime_text(predict_proba, text: str, *, class_index: int = 1, num_features: int = 10,
               num_samples: int = 1000, seed: int = 0) -> pd.DataFrame:  # fmt: skip
-    """LIME for one piece of text: the words that pushed the prediction most.
+    """Return the words that pushed one text's prediction most, as LIME finds them.
 
     ``predict_proba`` takes a list of texts and returns class probabilities, as a
-    scikit-learn text Pipeline does. A positive weight pushes towards ``class_index``.
+    scikit-learn text Pipeline does. A positive weight pushes toward ``class_index``.
     LIME drops words at random and watches the prediction, so long texts need more
     ``num_samples`` and more time. Text with no words gives an empty table.
     """
@@ -372,7 +381,7 @@ def lime_text(predict_proba, text: str, *, class_index: int = 1, num_features: i
 
 
 def lime_stability(explain_once, seeds=range(5), *, top: int = 3) -> pd.DataFrame:
-    """Run a LIME explanation once per seed and check that the top inputs agree.
+    """Run a LIME explanation once per seed and return how well the top inputs agree.
 
     ``explain_once(seed)`` returns a table from :func:`lime_tabular_row` or
     :func:`lime_text`. The result has one row per pair of seeds: how many of each
@@ -395,7 +404,7 @@ def lime_stability(explain_once, seeds=range(5), *, top: int = 3) -> pd.DataFram
 
 
 def lime_weight_spread(explain_once, seeds=range(5)) -> pd.DataFrame:
-    """How much each LIME weight moves between seeds.
+    """Return how much each LIME weight moves between seeds.
 
     :func:`lime_stability` checks only which names come top. A weight can still swing
     from positive to negative between runs. This table has one row per input or word:
@@ -424,7 +433,7 @@ def lime_weight_spread(explain_once, seeds=range(5)) -> pd.DataFrame:
 
 def top_inputs_agree(shap_table: pd.DataFrame, other: pd.DataFrame, *, top: int = 3,
                      column: str = "feature") -> float:  # fmt: skip
-    """Share of SHAP's ``top`` inputs that are also in the other ranking's top.
+    """Return the share of SHAP's ``top`` inputs that are also in the other ranking's top.
 
     Use it to compare SHAP with permutation importance or with LIME. With fewer than
     ``top`` inputs in either table, the share is of the inputs there are.

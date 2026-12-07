@@ -21,13 +21,14 @@ def compare_models(
 ) -> pd.DataFrame:
     """Score each model with cross-validation, with its preprocessing included.
 
-    Returns one row per model: the score on each fold, their mean and their spread.
+    Returns one row per model: the score on each fold, their mean, and their spread.
     Errors (``neg_*`` scorers) show as positive numbers, so smaller is better.
     The best model comes first.
     """
     cv = settings.CV_FOLDS if cv is None else cv
-    # scikit-learn reports errors as negative numbers ("neg_..."), so bigger is always better.
-    # Flip them back, so the table shows plain positive errors.
+    # scikit-learn reports errors as negative numbers ("neg_..."),
+    # so bigger is always better. Flip them back, so the table
+    # shows plain positive errors.
     flip = scoring.startswith("neg_")
     rows = []
     for name, model in models.items():
@@ -66,11 +67,14 @@ def _optional(module: str, cls: str, **kwargs):
     try:
         return getattr(importlib.import_module(module), cls)(**kwargs)
     except ImportError as exc:
-        raise ImportError(f"{module} is not installed. Run `uv sync --extra boosting`") from exc
+        raise ImportError(
+            f"{module} is not installed, and this model needs it. "
+            "Run `uv sync --inexact --extra boosting`, then restart the notebook."
+        ) from exc
 
 
 def regressors(names: list[str], random_state: int = settings.SEED) -> dict:
-    """Regression models picked by short name, such as "linear" or "random_forest"."""
+    """Return regression models picked by short name, such as "linear" or "random_forest"."""
     from sklearn.dummy import DummyRegressor
     from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
     from sklearn.linear_model import Lasso, LinearRegression, Ridge
@@ -91,12 +95,15 @@ def regressors(names: list[str], random_state: int = settings.SEED) -> dict:
     }
     unknown = set(names) - set(factories)
     if unknown:
-        raise KeyError(f"Unknown regressors {sorted(unknown)}. Choose from {sorted(factories)}")
+        raise KeyError(
+            f"Unknown regressors {sorted(unknown)}: no model has that name. "
+            f"Choose from {sorted(factories)}"
+        )
     return {name: factories[name]() for name in names}
 
 
 def classifiers(names: list[str], random_state: int = settings.SEED) -> dict:
-    """Classification models picked by short name, such as "logistic" or "tree"."""
+    """Return classification models picked by short name, such as "logistic" or "tree"."""
     from sklearn.dummy import DummyClassifier
     from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
     from sklearn.linear_model import LogisticRegression
@@ -119,5 +126,8 @@ def classifiers(names: list[str], random_state: int = settings.SEED) -> dict:
     }
     unknown = set(names) - set(factories)
     if unknown:
-        raise KeyError(f"Unknown classifiers {sorted(unknown)}. Choose from {sorted(factories)}")
+        raise KeyError(
+            f"Unknown classifiers {sorted(unknown)}: no model has that name. "
+            f"Choose from {sorted(factories)}"
+        )
     return {name: factories[name]() for name in names}

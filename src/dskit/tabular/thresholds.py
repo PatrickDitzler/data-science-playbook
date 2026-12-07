@@ -33,7 +33,7 @@ DEFAULT_THRESHOLDS = np.round(np.arange(0.05, 1.0, 0.05), 2)
 
 
 def threshold_table(y_true, proba, thresholds=None, *, pos_label=1) -> pd.DataFrame:
-    """Counts of right and wrong answers, and scores, at each threshold.
+    """Return counts of right and wrong answers, and scores, at each threshold.
 
     ``y_true`` holds the true labels. ``pos_label`` says which label means "yes".
     ``proba`` holds the predicted probability of "yes". Columns: threshold,
@@ -59,24 +59,29 @@ def threshold_table(y_true, proba, thresholds=None, *, pos_label=1) -> pd.DataFr
 
 
 def best_threshold(table: pd.DataFrame, metric: str = "f1") -> pd.Series:
-    """The row with the highest ``metric``. On a tie, the lowest threshold wins."""
+    """Return the row with the highest ``metric``. On a tie, the lowest threshold wins."""
     return table.loc[table[metric].idxmax()]
 
 
 def threshold_for_recall(table: pd.DataFrame, min_recall: float) -> pd.Series:
-    """The highest threshold that still finds at least ``min_recall`` of real cases.
+    """Return the row with the highest threshold that still reaches ``min_recall``.
+
+    Recall is the share of real cases found.
 
     A higher threshold flags fewer cases, so you get the fewest false alarms that still
     meet the target. Raises ``ValueError`` if no threshold meets it.
     """
     ok = table[table["recall"] >= min_recall]
     if ok.empty:
-        raise ValueError(f"No threshold reaches recall {min_recall}")
+        raise ValueError(
+            f"No threshold in the table reaches recall {min_recall}, so none meets the target. "
+            "Add lower thresholds to the table, or lower the target."
+        )
     return ok.loc[ok["threshold"].idxmax()]
 
 
 def precision_recall_points(y_true, proba, *, pos_label=1) -> pd.DataFrame:
-    """Precision and recall at every possible threshold, for plotting."""
+    """Return precision and recall at every possible threshold, for plotting."""
     precision, recall, thresholds = precision_recall_curve(
         to_binary(y_true, pos_label), np.asarray(proba)
     )
@@ -87,7 +92,7 @@ def precision_recall_points(y_true, proba, *, pos_label=1) -> pd.DataFrame:
 
 
 def ranking_scores(y_true, proba, *, pos_label=1) -> dict:
-    """Scores that cover all thresholds at once: ROC AUC and average precision.
+    """Return scores that cover all thresholds at once: ROC AUC and average precision.
 
     Both run from 0 to 1, and higher means the model ranks real cases above the rest.
     """
@@ -100,7 +105,7 @@ def ranking_scores(y_true, proba, *, pos_label=1) -> dict:
 
 
 def roc_plot(curves: dict, *, y_true=None, pos_label=1, title: str = "ROC curve", ax=None):
-    """Draw ROC curves on one chart.
+    """Draw ROC curves on one chart and return the axes.
 
     ``curves`` maps a label to an ``(fpr, tpr)`` pair or to probabilities. For
     probabilities, pass ``y_true`` too. The curve is then worked out at 201 thresholds.
@@ -124,7 +129,10 @@ def roc_plot(curves: dict, *, y_true=None, pos_label=1, title: str = "ROC curve"
 
 def precision_recall_plot(curves: dict, *, y_true, pos_label=1, title="Precision-recall curve",
                           ax=None):  # fmt: skip
-    """Draw precision-recall curves on one chart. ``curves`` maps a label to probabilities."""
+    """Draw precision-recall curves on one chart and return the axes.
+
+    ``curves`` maps a label to probabilities.
+    """
     if ax is None:
         _, ax = plt.subplots(figsize=(6, 5.5))
     for label, proba in curves.items():
@@ -142,7 +150,10 @@ def precision_recall_plot(curves: dict, *, y_true, pos_label=1, title="Precision
 
 def sweep_plot(table: pd.DataFrame, metrics=("precision", "recall", "f1"), *, marker=None,
                title: str = "Metrics by threshold", ax=None):  # fmt: skip
-    """Plot each score against the threshold. ``marker`` adds a vertical line there."""
+    """Plot each score against the threshold and return the axes.
+
+    ``marker`` adds a vertical line at that threshold.
+    """
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 4.5))
     for metric in metrics:
@@ -158,7 +169,7 @@ def sweep_plot(table: pd.DataFrame, metrics=("precision", "recall", "f1"), *, ma
 
 
 def upsample_minority(X: pd.DataFrame, y: pd.Series, *, random_state: int = 42):
-    """Copy random rows of each rarer class until every class has the same count.
+    """Return X and y with random rows of each rarer class copied until all counts match.
 
     Returns ``(X_resampled, y_resampled)`` with a fresh index. Classes that already
     have the largest count are kept as they are, so balanced input comes back
@@ -180,7 +191,7 @@ def upsample_minority(X: pd.DataFrame, y: pd.Series, *, random_state: int = 42):
 
 
 def balanced_weights(y) -> np.ndarray:
-    """A weight per row that gives rare classes more say, as ``class_weight="balanced"`` does."""
+    """Return a weight per row that gives rare classes more say, like ``class_weight="balanced"``."""
 
     y = np.asarray(y)
     classes, counts = np.unique(y, return_counts=True)

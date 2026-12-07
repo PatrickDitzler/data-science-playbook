@@ -1,1 +1,1 @@
-"""Clean, reshape, group and join tables."""
+"""Clean, reshape, group, and join tables."""

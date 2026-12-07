@@ -9,7 +9,7 @@ from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 
 
 def numeric_pipeline(*extra_steps) -> Pipeline:
-    """Fill gaps with the median, run any extra steps, then put columns on one scale.
+    """Return a pipeline that fills gaps with the median, runs extra steps, then scales.
 
     The gap-filler returns a DataFrame so extra steps can use column names.
     """
@@ -20,7 +20,9 @@ def numeric_pipeline(*extra_steps) -> Pipeline:
 
 
 def categorical_pipeline() -> Pipeline:
-    """Fill gaps with the most common value, then give each category its own 0/1 column.
+    """Return a pipeline that fills gaps with the most common value, then one-hot encodes.
+
+    One-hot encoding gives each category its own 0/1 column.
 
     A category not seen in training gets all zeros.
     """
@@ -33,7 +35,9 @@ def categorical_pipeline() -> Pipeline:
 
 
 def ordinal_pipeline(categories="auto") -> Pipeline:
-    """Fill gaps with the most common value, then number the categories in order.
+    """Return a pipeline that fills gaps with the most common value, then numbers categories.
+
+    The numbers follow the order in ``categories``.
 
     A category not seen in training becomes -1.
     """
@@ -58,7 +62,7 @@ def build_preprocessor(
     numeric_steps: tuple = (),
     ordinal_categories="auto",
 ) -> ColumnTransformer:
-    """Prepare each group of columns with the steps that suit its type.
+    """Return a preprocessor that prepares each group of columns as suits its type.
 
     ``numeric_steps`` are extra steps, such as a feature builder, that run on number
     columns after gaps are filled and before scaling. Empty groups are skipped.
@@ -71,12 +75,18 @@ def build_preprocessor(
     if ordinal:
         parts.append(("ord", ordinal_pipeline(ordinal_categories), list(ordinal)))
     if not parts:
-        raise ValueError("Give at least one group of columns")
-    # Return a full array, because some models (HistGradientBoosting*) refuse sparse input
+        raise ValueError(
+            "No columns were given, so there is nothing to prepare. "
+            "Pass at least one of numeric, categorical, or ordinal."
+        )
+    # Return a full array, because some models (HistGradientBoosting*)
+    # refuse sparse input.
     return ColumnTransformer(parts, sparse_threshold=0)
 
 
 def make_pipeline(preprocessor, model) -> Pipeline:
-    """Bundle preparation and model, so preparation only learns from training data."""
+    """Return the preprocessor and model bundled as one Pipeline.
 
+    Bundled, the preparation learns from training rows only, so no test rows leak in.
+    """
     return Pipeline([("prep", preprocessor), ("model", model)])

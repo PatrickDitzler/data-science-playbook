@@ -1,13 +1,13 @@
 """Choose CPU or GPU, the same way in every notebook.
 
-A notebook sets ``DEVICE = "auto"``, ``"cpu"`` or ``"gpu"`` in its CONFIG cell. The
+A notebook sets ``DEVICE = "auto"``, ``"cpu"``, or ``"gpu"`` in its CONFIG cell. The
 environment variable ``DSKIT_DEVICE`` overrides it, so a cloud job can change it without
 editing the file. ``"auto"`` uses a GPU when the installed library reports one it can
 use, and the CPU otherwise. Asking for ``"gpu"`` when there is none prints one sentence
 and uses the CPU.
 
 ``pick(setting, library)`` does all of that and prints one line saying why. ``library`` is
-``"torch"``, ``"keras"`` or ``"xgboost"``. The name it returns is the one that library
+``"torch"``, ``"keras"``, or ``"xgboost"``. The name it returns is the one that library
 expects. PyTorch: ``"cuda"`` (NVIDIA, or AMD through ROCm), ``"mps"`` (Apple), ``"xpu"``
 (Intel) or ``"cpu"``. XGBoost: ``"cuda"`` or ``"cpu"``. Keras: ``"gpu"`` or ``"cpu"``.
 """
@@ -36,13 +36,15 @@ def setting(value: str = "auto") -> tuple[str, str]:
     env = os.environ.get("DSKIT_DEVICE", "").strip().lower()
     chosen, source = (env, "DSKIT_DEVICE") if env else (str(value).strip().lower(), "DEVICE")
     if chosen not in SETTINGS:
-        raise ValueError(f"{source} is {chosen!r}. Use one of: auto, cpu, gpu.")
+        raise ValueError(
+            f"{source} is {chosen!r}, which is not a device setting. Use one of: auto, cpu, gpu."
+        )
     return chosen, source
 
 
 @cache
 def nvidia_gpu() -> bool:
-    """True when an NVIDIA driver reports a GPU. Needs no Python library."""
+    """Return True when an NVIDIA driver reports a GPU. Needs no Python library."""
     smi = shutil.which("nvidia-smi")
     if smi is None:
         return False
@@ -54,12 +56,13 @@ def nvidia_gpu() -> bool:
 
 
 def _torch_gpu() -> tuple[str | None, str]:
-    """(device, detail) when PyTorch can use a GPU, else (None, why not)."""
+    """Return (device, detail) when PyTorch can use a GPU, else (None, why not)."""
     try:
         import torch
     except ImportError:
         return None, "PyTorch is not installed"
-    # CUDA covers NVIDIA, and AMD through ROCm builds. Newer backends are checked only if present.
+    # CUDA covers NVIDIA, and AMD through ROCm builds.
+    # mps and xpu are checked only if this PyTorch has them.
     for name, backend in (
         ("cuda", torch.cuda),
         ("mps", getattr(torch.backends, "mps", None)),
@@ -73,6 +76,7 @@ def _torch_gpu() -> tuple[str | None, str]:
 
 
 def _keras_gpu() -> tuple[str | None, str]:
+    """Return ("gpu", detail) when TensorFlow can use a GPU, else (None, why not)."""
     if platform.system() == "Windows":
         return None, "TensorFlow has no GPU build for native Windows (WSL2 has one)"
     try:
@@ -86,6 +90,7 @@ def _keras_gpu() -> tuple[str | None, str]:
 
 
 def _xgboost_gpu() -> tuple[str | None, str]:
+    """Return ("cuda", detail) when XGBoost can use a GPU, else (None, why not)."""
     if platform.system() == "Darwin":
         return None, "XGBoost has no GPU support on macOS"
     try:
@@ -105,7 +110,10 @@ GPU_CHECKS = {"torch": _torch_gpu, "keras": _keras_gpu, "xgboost": _xgboost_gpu}
 def resolve_device(value: str = "auto", library: str = "torch") -> tuple[str, str]:
     """Return ``(device, reason)`` for ``library``. See the module notes for the names."""
     if library not in GPU_CHECKS:
-        raise ValueError(f"library is {library!r}. Use one of: {', '.join(LIBRARIES)}.")
+        raise ValueError(
+            f"library is {library!r}, which has no device check. "
+            f"Use one of: {', '.join(LIBRARIES)}."
+        )
     chosen, source = setting(value)
     if chosen == "cpu":
         return "cpu", f'{source} is "cpu"'

@@ -1,4 +1,4 @@
-"""Made-up stand-ins with the same columns as every listed dataset.
+"""Stand-in data with the same columns as every listed dataset.
 
 They let tests and FAST-mode notebooks run offline, without data that cannot be shared.
 The values are random but hold a few planted patterns, so models have something
@@ -19,6 +19,8 @@ FACTORIES: dict[str, Callable] = {}
 
 
 def factory(name: str):
+    """Return a decorator that registers a stand-in data builder under ``name``."""
+
     def register(func):
         FACTORIES[name] = func
         return func
@@ -27,9 +29,12 @@ def factory(name: str):
 
 
 def make(name: str, n: int = 200, seed: int = 42):
-    """Build the made-up stand-in for ``name``."""
+    """Build and return the stand-in data for ``name``."""
     if name not in FACTORIES:
-        raise KeyError(f"No synthetic factory for {name!r}")
+        raise KeyError(
+            f"No stand-in data builder for {name!r}, so there is nothing to make. "
+            "Use a dataset name from datasets.toml."
+        )
     obj = FACTORIES[name](n=n, seed=seed)
     if isinstance(obj, pd.DataFrame):
         obj.attrs["synthetic"] = True
@@ -850,7 +855,7 @@ TAG_TRANSITIONS = {
 
 @factory("brown_corpus")
 def brown_corpus(n: int = 200, seed: int = 42) -> pd.DataFrame:
-    """``n`` made-up sentences, one row per word, each tagged noun, verb and so on.
+    """Return ``n`` made-up sentences, one row per word, each tagged noun, verb, and so on.
 
     A small hidden Markov model writes them: each tag is drawn from the tag before it, and
     each word from its tag.
@@ -875,7 +880,7 @@ def brown_corpus(n: int = 200, seed: int = 42) -> pd.DataFrame:
 
 @factory("shakespeare")
 def shakespeare(n: int = 200, seed: int = 42) -> pd.DataFrame:
-    """Twelve fake plays, each ``n`` short made-up lines long."""
+    """Return twelve made-up plays, each ``n`` short lines long."""
     rng = np.random.default_rng(seed)
     subjects = [
         "the king",
@@ -899,7 +904,8 @@ def shakespeare(n: int = 200, seed: int = 42) -> pd.DataFrame:
 
 
 FEEDBACK_THEMES = {
-    # theme: (team the feedback belongs to, share at the start, share at the end, phrases)
+    # theme: (team the feedback belongs to, share at the start,
+    #         share at the end, phrases)
     "late delivery": (
         "Delivery",
         0.26,
@@ -974,7 +980,7 @@ FEEDBACK_FILLER = ["Hello.", "Hi team.", "Please help.", "Thanks.", "This is my 
 
 @factory("customer_feedback")
 def customer_feedback(n: int = 200, seed: int = 42) -> pd.DataFrame:
-    """Made-up customer messages over two years, with six planted themes.
+    """Return made-up customer messages over two years, with six planted themes.
 
     One theme (app login problems) grows and one (late delivery) shrinks, so trend
     charts have something to show. A fifth of messages mention a second theme.
@@ -1009,7 +1015,7 @@ def customer_feedback(n: int = 200, seed: int = 42) -> pd.DataFrame:
 
 @factory("cifar10")
 def cifar10(n: int = 200, seed: int = 42) -> dict[str, np.ndarray]:
-    """Tiny 32x32 colour images. Each class is a noisy blob in its own colour."""
+    """Return tiny 32x32 color images. Each class is a noisy blob in its own color."""
     rng = np.random.default_rng(seed)
 
     def images(count):

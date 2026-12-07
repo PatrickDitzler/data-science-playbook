@@ -81,7 +81,7 @@ with results():
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            "Each line shows one score at every threshold, with its own colour and dash. "
+            "Each line shows one score at every threshold, with its own color and dash. "
             "The dotted line is your choice. Lower thresholds raise recall and lower precision."
         )
     st.caption(

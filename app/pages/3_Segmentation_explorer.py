@@ -45,7 +45,7 @@ with controls():
     data_note(data_source("employee_attrition"))
 
 if len(features) < 2:
-    st.warning("Pick at least two features.")
+    st.warning("Pick at least two features. One column cannot show how groups differ.")
     st.stop()
 
 # Put every column on the same scale, so large numbers like income do not decide alone.
@@ -73,7 +73,7 @@ with results():
         plt.close(fig)
         st.caption(
             "Each dot is one employee, placed by the two strongest patterns in your columns. "
-            "Each group has its own colour and marker, and its number sits at its centre. "
+            "Each group has its own color and marker, and its number sits at its center. "
             "Clear gaps between groups mean clear groups."
         )
 

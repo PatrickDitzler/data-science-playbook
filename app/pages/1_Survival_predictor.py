@@ -1,4 +1,4 @@
-"""Titanic survival predictor: logistic regression on age, sex and passenger class."""
+"""Titanic survival predictor: logistic regression on age, sex, and passenger class."""
 
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -29,6 +29,7 @@ CLASSES = {1: "First", 2: "Second", 3: "Third"}
 
 
 def show(fig) -> None:
+    """Draw a figure on the page, then close it to free its memory."""
     st.pyplot(fig)
     plt.close(fig)
 

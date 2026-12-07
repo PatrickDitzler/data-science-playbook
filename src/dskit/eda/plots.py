@@ -25,7 +25,10 @@ def target_vs_feature_grid(
     mean. Returns the figure.
     """
     if kind not in {"numeric", "categorical", "ordinal"}:
-        raise ValueError(f"kind is {kind!r}. Use numeric, categorical or ordinal.")
+        raise ValueError(
+            f"kind is {kind!r}, which this plot does not handle. "
+            "Use numeric, categorical, or ordinal."
+        )
     num_rows = (len(columns_to_plot) + num_cols - 1) // num_cols
     fig, axes = plt.subplots(num_rows, num_cols, figsize=(5 * num_cols, 5 * num_rows))
     # One flat list of charts, so the loop can count through them
@@ -73,7 +76,7 @@ def box_by_group(
     labels=None,
     palette: str = "colorblind",
 ):
-    """Box plot of ``y`` for each group in ``x``, one colour per box.
+    """Draw a box plot of ``y`` for each group in ``x``, one color per box; return the axes.
 
     Drawn with matplotlib directly, which keeps the output free of seaborn warnings.
     ``order`` sets the box order. ``labels`` renames the groups on the axis.
@@ -95,7 +98,7 @@ def box_by_group(
 
 
 def correlation_heatmap(df: pd.DataFrame, title: str = "Correlation heatmap", ax=None):
-    """Colour grid of how strongly each pair of number columns moves together (-1 to 1)."""
+    """Draw a color grid of how strongly each pair of number columns moves together (-1 to 1)."""
     corr = df.select_dtypes("number").corr()
     if ax is None:
         _, ax = plt.subplots(figsize=(1.1 * len(corr) + 3, 0.8 * len(corr) + 2))
@@ -105,7 +108,10 @@ def correlation_heatmap(df: pd.DataFrame, title: str = "Correlation heatmap", ax
 
 
 def residual_plot(y_true, y_pred, title: str = "Residuals", ax=None):
-    """Plot prediction errors against predictions. Points should scatter evenly around zero."""
+    """Plot prediction errors against predictions and return the axes.
+
+    Points should scatter evenly around zero.
+    """
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
     if ax is None:
@@ -119,7 +125,7 @@ def residual_plot(y_true, y_pred, title: str = "Residuals", ax=None):
 
 
 def confusion_heatmap(matrix, labels=None, title: str = "Confusion matrix", ax=None):
-    """Colour grid of right and wrong predictions (a confusion matrix), with counts."""
+    """Draw a color grid of right and wrong predictions (a confusion matrix), with counts."""
     matrix = np.asarray(matrix)
     if ax is None:
         _, ax = plt.subplots(figsize=(4.5, 4))
@@ -144,7 +150,7 @@ def forecast_comparison_plot(
     ax=None,
     palette: str = "colorblind",
 ):
-    """Plot the real values as a black line, with each named forecast on top.
+    """Plot the real values as a black line, with each named forecast on top; return the axes.
 
     ``split_at`` draws a dotted line where the held-back test period starts.
     """

@@ -1,4 +1,4 @@
-"""Turn every notebook .py file into an .ipynb, run it on the full data and save it.
+"""Turn every notebook .py file into an .ipynb, run it on the full data, and save it.
 
 Usage:
     uv run poe build                      # all notebooks, full data
@@ -29,6 +29,7 @@ LOCAL_PATH = re.compile(
 
 
 def scrub_metadata(nb) -> None:
+    """Remove run times and local details from a notebook's metadata, so diffs stay small."""
     nb.metadata = {
         "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
         "language_info": {"name": "python"},
@@ -47,7 +48,7 @@ def main() -> int:
         "--only", default="", help="build only notebooks whose path contains this text"
     )
     parser.add_argument(
-        "--fast", action="store_true", help="build with DSKIT_FAST=1 for a quick preview"
+        "--fast", action="store_true", help="build in FAST mode (DSKIT_FAST=1) to check it runs"
     )
     args = parser.parse_args()
 

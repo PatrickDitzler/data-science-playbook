@@ -1,4 +1,4 @@
-"""Predict past a few noisy measurements with a plain network, a curve fit and a PINN."""
+"""Predict past a few noisy measurements with a plain network, a curve fit, and a PINN."""
 
 import matplotlib.pyplot as plt
 import numpy as np

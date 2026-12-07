@@ -1,4 +1,4 @@
-"""Split text into words (tokenising) and clean it.
+"""Split text into words (tokenizing) and clean it.
 
 Stop words are common words like "the" and "and" that carry little meaning.
 ``clean_text`` uses NLTK's word splitter and stop-word list when they are installed.
@@ -29,7 +29,7 @@ TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*|[^\sA-Za-z0-9]")
 
 
 def has_nltk_resource(name: str) -> bool:
-    """True if the NLTK resource ``name`` (a key of ``NLTK_RESOURCES``) is installed."""
+    """Return True if the NLTK resource ``name`` (a key of ``NLTK_RESOURCES``) is installed."""
     try:
         import nltk
 
@@ -85,12 +85,12 @@ def regex_tokenize(text: str) -> list[str]:
 
 
 def is_punctuation(token: str) -> bool:
-    """True for tokens with no letter or digit, such as ``,``, ``--``, ``''`` or curly quotes."""
+    """Return True for tokens with no letter or digit, such as ``,``, ``--``, or curly quotes."""
     return not any(ch.isalnum() for ch in token)
 
 
 def tokenizer_name() -> str:
-    """The word splitter ``clean_text`` uses: ``"nltk"`` or ``"regex"``."""
+    """Return the name of the word splitter ``clean_text`` uses: ``"nltk"`` or ``"regex"``."""
     return "regex" if _tokenizer() is regex_tokenize else "nltk"
 
 
@@ -132,5 +132,5 @@ def clean_text(
 
 
 def clean_texts(texts: Iterable[str], **kwargs) -> list[list[str]]:
-    """Run ``clean_text`` on every text in ``texts``."""
+    """Run ``clean_text`` on every text in ``texts`` and return the lists of words."""
     return [clean_text(text, **kwargs) for text in texts]

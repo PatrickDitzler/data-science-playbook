@@ -1,8 +1,8 @@
 """One look for every chart in the app.
 
-The colours come from the theme in app/.streamlit/config.toml, so matplotlib charts match
+The colors come from the theme in app/.streamlit/config.toml, so matplotlib charts match
 Streamlit's own charts. Lines also differ by dash pattern, and groups by marker, so a
-chart still reads without telling colours apart.
+chart still reads without telling colors apart.
 """
 
 from __future__ import annotations
@@ -22,16 +22,17 @@ MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 
 @cache
 def theme() -> dict:
+    """Return the app's theme settings, read once from app/.streamlit/config.toml."""
     return tomllib.loads((ROOT / "app" / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
 
 
 def palette() -> list[str]:
-    """The shared categorical colours, in order."""
+    """Return the shared colors for categories, in order."""
     return theme()["theme"]["chartCategoricalColors"]
 
 
 def mode() -> str:
-    """'dark' or 'light': the theme the reader is using."""
+    """Return 'dark' or 'light', the theme the reader is using."""
     try:
         return "dark" if st.context.theme.type == "dark" else "light"
     except AttributeError:  # outside a running app
@@ -39,12 +40,12 @@ def mode() -> str:
 
 
 def colors() -> dict:
-    """Background, text and border colours for the reader's theme."""
+    """Return the background, text, and border colors for the reader's theme."""
     return theme()["theme"][mode()]
 
 
 def ink() -> str:
-    """The colour for an actual-values line, reference lines and text."""
+    """Return the color for an actual-values line, reference lines, and text."""
     return colors()["textColor"]
 
 
@@ -83,11 +84,11 @@ def chart_style():
 
 
 def cluster_scatter(scaled, labels, ax) -> None:
-    """Rows on the two main directions of spread (principal components, PCA).
+    """Plot rows on the two main directions of spread (principal components, PCA).
 
-    Each group has a colour, a marker and its number written at its centre.
+    Each group has a color, a marker, and its number written at its center.
 
-    This draws the same picture as dskit's pca_cluster_scatter, in the app's colours.
+    This draws the same picture as dskit's pca_cluster_scatter, in the app's colors.
     """
     import numpy as np
     from sklearn.decomposition import PCA
@@ -117,7 +118,7 @@ def cluster_scatter(scaled, labels, ax) -> None:
 
 
 def fix_black(ax) -> None:
-    """Shared plot helpers draw some reference lines in black. Use the theme's text colour."""
+    """Recolor black lines in the theme's text color, since shared helpers draw some in black."""
     for line in ax.get_lines():
         if mpl.colors.same_color(line.get_color(), "black"):
             line.set_color(ink())
@@ -129,10 +130,10 @@ def fix_black(ax) -> None:
 
 
 def push_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
-    """Horizontal bars that push right (up) or left (down) from zero, the largest on top.
+    """Draw horizontal bars that push right (up) or left (down) from zero, the largest on top.
 
-    Bars that push up take the first palette colour and bars that push down the second.
-    Each bar also carries its signed value, so the chart reads without the colours.
+    Bars that push up take the first palette color and bars that push down the second.
+    Each bar also carries its signed value, so the chart reads without the colors.
     """
     up, down = palette()[0], palette()[1]
     labels, values = list(labels)[::-1], [float(v) for v in values][::-1]
@@ -147,7 +148,7 @@ def push_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
 
 
 def rank_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
-    """Horizontal bars for a ranking, the largest on top, each with its value."""
+    """Draw horizontal bars for a ranking, the largest on top, each with its value."""
     labels, values = list(labels)[::-1], [float(v) for v in values][::-1]
     bars = ax.barh(labels, values, color=palette()[0], height=0.6)
     ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], padding=3, color=ink())

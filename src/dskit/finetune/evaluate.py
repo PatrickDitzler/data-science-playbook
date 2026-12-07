@@ -32,14 +32,15 @@ from dskit import settings
 
 #: The required answer: exactly ``sentiment: positive`` or ``sentiment: negative``
 STRICT_ANSWER_RE = re.compile(r"sentiment: (positive|negative)")
-#: set to ``1`` by ``dskit.build_notebooks`` (``poe build``); only that build writes ``metrics.json``
+#: set to ``1`` by ``dskit.build_notebooks`` (``poe build``).
+#: Only that build writes ``metrics.json``.
 BUILD_ENV = "DSKIT_BUILD"
 #: A readable answer: the same line, with any letter case and spacing after the colon
 ANSWER_RE = re.compile(r"sentiment:\s*(positive|negative)", re.IGNORECASE)
 
 
 def classification_metrics(y_true, y_pred, n_labels: int = 2) -> dict:
-    """Accuracy, precision, recall and F1 as plain numbers.
+    """Return accuracy, precision, recall, and F1 as plain numbers.
 
     Labels are ``0`` to ``n_labels - 1``. Precision is the share of predicted 1s that are
     right. Recall is the share of real 1s the model finds. F1 balances the two. With more
@@ -59,7 +60,7 @@ def classification_metrics(y_true, y_pred, n_labels: int = 2) -> dict:
 def confusion_table(
     y_true, y_pred, names: Sequence[str] = ("negative", "positive")
 ) -> pd.DataFrame:
-    """Count actual labels (rows) against predicted labels (columns)."""
+    """Return counts of actual labels (rows) against predicted labels (columns)."""
     matrix = confusion_matrix(y_true, y_pred, labels=list(range(len(names))))
     return pd.DataFrame(
         matrix,
@@ -81,9 +82,12 @@ def parse_sentiment(text: str, *, strict: bool = False) -> str | None:
 
 
 def exact_match(outputs: Sequence[str], expected: Sequence[str]) -> float:
-    """Share of outputs that match the expected text, ignoring case and extra spaces."""
+    """Return the share of outputs that match the expected text, ignoring case and spaces."""
     if len(outputs) != len(expected):
-        raise ValueError("outputs and expected must have the same length")
+        raise ValueError(
+            f"outputs has {len(outputs)} items and expected has {len(expected)}, so they "
+            "cannot be paired. Pass one expected answer for each output."
+        )
     if not len(outputs):
         return 0.0
 
@@ -94,7 +98,7 @@ def exact_match(outputs: Sequence[str], expected: Sequence[str]) -> float:
 
 
 def score_generations(outputs: Sequence[str], expected: Sequence[str]) -> dict:
-    """Check generated answers for format and correctness.
+    """Check generated answers for format and correctness, and return these shares.
 
     * ``valid_format``: share in exactly the required format (``parse_sentiment(strict=True)``);
     * ``readable``: share with an answer you can read, ignoring letter case and spacing;
@@ -102,7 +106,10 @@ def score_generations(outputs: Sequence[str], expected: Sequence[str]) -> dict:
     * ``accuracy_if_readable``: accuracy among the readable answers only.
     """
     if len(outputs) != len(expected):
-        raise ValueError("outputs and expected must have the same length")
+        raise ValueError(
+            f"outputs has {len(outputs)} items and expected has {len(expected)}, so they "
+            "cannot be paired. Pass one expected answer for each output."
+        )
     if not len(outputs):
         return dict.fromkeys(
             ["valid_format", "readable", "accuracy", "accuracy_if_readable"], 0.0
@@ -131,7 +138,7 @@ def disagreements(
     max_chars: int = 200,
     seed: int = settings.SEED,
 ) -> pd.DataFrame:
-    """Up to ``n`` rows where model A is right and model B is wrong.
+    """Return up to ``n`` rows where model A is right and model B is wrong.
 
     Swap the arguments for the reverse. Texts are cut to ``max_chars``.
     """
@@ -145,7 +152,7 @@ def disagreements(
 
 
 def accuracy_interval(correct, level: float = 0.95) -> dict:
-    """Accuracy with a range it probably lies in. ``correct`` holds one True/False per row.
+    """Return accuracy with a range it probably lies in. ``correct`` has one True/False a row.
 
     The range is a Wilson interval: with ``level=0.95``, ranges built this way cover the
     true accuracy 95 times in 100. Unlike the simple formula, it stays inside 0 to 1.
@@ -160,7 +167,7 @@ def accuracy_interval(correct, level: float = 0.95) -> dict:
 
 
 def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:
-    """Accuracy of A minus accuracy of B on the same rows, with an interval and a p-value.
+    """Return accuracy of A minus accuracy of B on the same rows, with an interval and p-value.
 
     Only rows where exactly one model is right carry information. ``a_only`` counts rows
     only A gets right, ``b_only`` the reverse. The interval is the usual normal one for
@@ -190,7 +197,7 @@ def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:
 def save_metrics(metrics: dict, path: str | Path = "metrics.json") -> bool:
     """Write ``metrics`` as JSON only when the notebook build runs (``DSKIT_BUILD=1``).
 
-    Test runs, FAST runs and runs by hand leave the tracked file alone, so ``git status``
+    Test runs, FAST runs, and runs by hand leave the tracked file alone, so ``git status``
     stays clean. Returns True when the file was written.
     """
     if settings.FAST or os.environ.get(BUILD_ENV) != "1":

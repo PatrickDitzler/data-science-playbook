@@ -1,9 +1,9 @@
-"""Settings shared by every notebook, template and script.
+"""Settings shared by every notebook, template, and script.
 
 FAST mode (``DSKIT_FAST=1``) makes a notebook run in seconds. It uses small samples
-or made-up data, keeps fewer rows and trains for less time. STRICT mode
+or stand-in data, keeps fewer rows, and trains for less time. STRICT mode
 (``DSKIT_STRICT=1``) makes the data loader stop with an error when real data is
-missing, instead of quietly using a stand-in.
+missing, instead of quietly using stand-in data.
 
 Two folders can move without editing any file. ``DSKIT_DATA_DIR`` is where data lives
 (default: ``data/``). ``DSKIT_OUTPUT_DIR`` is where results and trained models go
@@ -37,7 +37,7 @@ def _find_root() -> Path:
 
 
 def _folder(name: str, default: Path) -> Path:
-    """The folder in environment variable ``name``, or ``default``."""
+    """Return the folder in environment variable ``name``, or ``default``."""
     value = os.environ.get(name, "").strip()
     if not value:
         return default
@@ -59,7 +59,7 @@ SAMPLE_DIR: Path = ROOT / "data" / "sample"
 
 #: most rows kept from any dataset in FAST mode
 MAX_ROWS: int = 2_000
-#: rows in made-up stand-in data
+#: rows in stand-in data
 SYNTHETIC_ROWS: int = 1_000
 #: cross-validation folds (how many parts the data is split into for testing)
 CV_FOLDS: int = 2 if FAST else 5

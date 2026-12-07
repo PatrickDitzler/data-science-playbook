@@ -20,6 +20,7 @@ from dskit.data.samples import make_sample
 
 
 def expected_columns(name: str) -> set[str]:
+    """Return the columns (or table names) a file for dataset ``name`` should have."""
     stand_in = synthetic.make(name, n=20)
     if isinstance(stand_in, dict):
         return set(stand_in)  # table names, since multi-table data has no columns
@@ -27,6 +28,7 @@ def expected_columns(name: str) -> set[str]:
 
 
 def find(folder: Path, name: str) -> Path | None:
+    """Return the first file in ``folder`` with the right name and columns, or None."""
     ds = registry.get(name)
     expected = expected_columns(name)
     for path in sorted(folder.rglob(ds.local_file)):
@@ -63,7 +65,10 @@ def main() -> int:
         path = find(args.folder, name)
         if path is None:
             missing.append(name)
-            print(f"MISSING {name}: no {ds.local_file} with the expected columns")
+            print(
+                f"MISSING {name}: no {ds.local_file} with the expected columns in that folder. "
+                "Check the file name and its columns in docs/data-sources.md."
+            )
             continue
         data = loaders.LOCAL_READERS[name](path)
         loaders.cache_dataset(name, data)

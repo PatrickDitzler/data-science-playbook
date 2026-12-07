@@ -6,7 +6,7 @@ import pandas as pd
 
 
 def describe_numeric(df: pd.DataFrame) -> pd.DataFrame:
-    """Summary of each number column, plus skew, kurtosis and missing count.
+    """Return a summary of each number column, plus skew, kurtosis, and missing count.
 
     Skew says how lopsided the values are. Kurtosis says how heavy the extreme tails are.
     """
@@ -19,7 +19,7 @@ def describe_numeric(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def value_counts_table(df: pd.DataFrame, columns: list[str], top: int = 10) -> pd.DataFrame:
-    """The most common values of each column, with count and share."""
+    """Return the most common values of each column, with count and share."""
     rows = []
     for column in columns:
         counts = df[column].value_counts(dropna=False)
@@ -31,14 +31,14 @@ def value_counts_table(df: pd.DataFrame, columns: list[str], top: int = 10) -> p
 
 
 def missing_table(df: pd.DataFrame) -> pd.DataFrame:
-    """Missing count and share for each column with gaps, most missing first."""
+    """Return the missing count and share for each column with gaps, most missing first."""
     missing = df.isna().sum()
     table = pd.DataFrame({"missing": missing, "share": missing / len(df)})
     return table[table["missing"] > 0].sort_values("missing", ascending=False)
 
 
 def data_quality(df: pd.DataFrame) -> dict:
-    """Key counts in one row, so you can compare a table before and after cleaning."""
+    """Return key counts in one row, so you can compare a table before and after cleaning."""
 
     return {
         "rows": len(df),

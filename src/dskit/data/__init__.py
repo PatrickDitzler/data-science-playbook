@@ -1,4 +1,4 @@
-"""Find, load and fake every dataset the playbook uses."""
+"""Find and load every dataset the playbook uses, or stand-in data in its place."""
 
 from dskit.data.loaders import load_dataset, load_table
 

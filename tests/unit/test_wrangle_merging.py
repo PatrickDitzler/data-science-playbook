@@ -10,7 +10,7 @@ from dskit.wrangle import merging as m
 
 @pytest.fixture
 def small():
-    """Tiny sets, themes, inventories and minifigs tables you can check by hand."""
+    """Tiny sets, themes, inventories, and minifigs tables you can check by hand."""
     themes = pd.DataFrame(
         {"id": [1, 2, 3], "name": ["Town", "Space", "Town"], "parent_id": [np.nan, np.nan, 1]}
     )

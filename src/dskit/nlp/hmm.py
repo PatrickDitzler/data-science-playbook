@@ -1,6 +1,6 @@
 """Part-of-speech tagging with a hidden Markov model (HMM).
 
-Part-of-speech tagging labels each word as a noun, verb and so on. An HMM guesses each
+Part-of-speech tagging labels each word as a noun, verb, and so on. An HMM guesses each
 tag from the tag before it and the word itself.
 
 * ``make_estimator`` builds the probability estimators that NLTK's
@@ -38,9 +38,14 @@ def make_estimator(kind: str, gamma: float | None = None):
         return lambda fd, bins: ELEProbDist(fd, bins)
     if kind == "lidstone":
         if gamma is None or gamma <= 0:
-            raise ValueError("lidstone needs gamma > 0")
+            raise ValueError(
+                f"gamma is {gamma}, but lidstone adds gamma to every count, so it must be "
+                "above 0. Pass gamma > 0."
+            )
         return lambda fd, bins: LidstoneProbDist(fd, gamma, bins)
-    raise ValueError(f"unknown estimator {kind!r}. Use 'mle', 'ele' or 'lidstone'")
+    raise ValueError(
+        f"unknown estimator {kind!r}: only three are built in. Use 'mle', 'ele', or 'lidstone'."
+    )
 
 
 def viterbi(
@@ -112,14 +117,15 @@ class LogSpaceHMM:
         return cls(states, log_start, log_trans, emission, unknown)
 
     def emission_logprob(self, word) -> np.ndarray:
+        """Return the log probability of ``word`` under each tag."""
         return self.emission.get(word, self.unknown_logprob)
 
     def best_path(self, words: Sequence) -> list:
-        """The most likely tags for ``words``."""
+        """Return the most likely tags for ``words``."""
         return self.decode(words)[0]
 
     def decode(self, words: Sequence) -> tuple[list, float]:
-        """The best tags and their natural-log probability."""
+        """Return the best tags and their natural-log probability."""
         log_emit = np.array([self.emission_logprob(w) for w in words]).reshape(
             len(words), len(self.states)
         )
@@ -127,21 +133,24 @@ class LogSpaceHMM:
         return [self.states[i] for i in path], score
 
     def tag_sents(self, sentences: Sequence[Sequence]) -> list[list[tuple]]:
-        """``[(word, tag), ...]`` for every sentence."""
+        """Return ``[(word, tag), ...]`` for every sentence."""
         return [list(zip(s, self.best_path(s))) for s in sentences]
 
 
 def flatten_tags(tagged_sents: Sequence[Sequence[tuple]]) -> list:
-    """All tags from a list of tagged sentences, in order."""
+    """Return all tags from a list of tagged sentences, in order."""
     return [tag for _, tag in chain.from_iterable(tagged_sents)]
 
 
 def tag_confusion(
     gold: Sequence, predicted: Sequence, labels: Sequence | None = None
 ) -> pd.DataFrame:
-    """Count true tags (rows) against predicted tags (columns)."""
+    """Return counts of true tags (rows) against predicted tags (columns)."""
     if len(gold) != len(predicted):
-        raise ValueError("gold and predicted must have the same length")
+        raise ValueError(
+            f"gold has {len(gold)} tags and predicted has {len(predicted)}, so they cannot "
+            "be paired. Pass one predicted tag for each true tag."
+        )
     labels = sorted(set(gold) | set(predicted)) if labels is None else list(labels)
     index = {tag: i for i, tag in enumerate(labels)}
     matrix = np.zeros((len(labels), len(labels)), dtype=int)
@@ -155,7 +164,7 @@ def tag_confusion(
 
 
 def tag_report(gold: Sequence, predicted: Sequence, labels: Sequence | None = None) -> pd.DataFrame:
-    """Score each tag, plus overall averages.
+    """Return a score table for each tag, plus overall averages.
 
     Precision: share of predicted tags that are right. Recall: share of true tags found.
     F1 balances the two. Support: how often the tag truly appears.

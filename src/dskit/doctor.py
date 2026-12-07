@@ -27,6 +27,8 @@ UV_INSTALL = {
 
 @dataclass
 class Check:
+    """One line of the report: what was checked, if it is OK, and the fix if not."""
+
     name: str
     ok: bool
     detail: str = ""
@@ -34,6 +36,7 @@ class Check:
     required: bool = True
 
     def lines(self) -> list[str]:
+        """Return the printed lines: the status line, then the fix when there is one."""
         status = "OK" if self.ok else ("NOT OK" if self.required else "NOT OK (optional)")
         out = [f"{status:<18} {self.name}" + (f": {self.detail}" if self.detail else "")]
         if not self.ok and self.fix:
@@ -42,10 +45,12 @@ class Check:
 
 
 def uv_install_command(system: str | None = None) -> str:
+    """Return the command that installs uv on this system."""
     return UV_INSTALL["Windows" if (system or platform.system()) == "Windows" else "other"]
 
 
 def check_uv(which=shutil.which, run=subprocess.run) -> Check:
+    """Return a check that uv is installed, with its version."""
     path = which("uv")
     if path is None:
         return Check("uv", False, "not found. uv installs Python and every library.",
@@ -55,6 +60,7 @@ def check_uv(which=shutil.which, run=subprocess.run) -> Check:
 
 
 def check_python(version=sys.version_info) -> Check:
+    """Return a check that Python is 3.13 or newer."""
     text = f"{version[0]}.{version[1]}.{version[2]}"
     if tuple(version[:2]) >= (3, 13):
         return Check("Python", True, text)
@@ -63,7 +69,7 @@ def check_python(version=sys.version_info) -> Check:
 
 
 def check_explain(find_spec=None) -> Check:
-    """SHAP and LIME explain single predictions. They are part of the standard setup."""
+    """Return a check that SHAP and LIME, part of the standard setup, are installed."""
     find_spec = find_spec or importlib.util.find_spec
     missing = [name for name in ("shap", "lime") if find_spec(name) is None]
     if missing:
@@ -73,6 +79,7 @@ def check_explain(find_spec=None) -> Check:
 
 
 def check_extra(extra: str, installed=extras.installed, needed_by=extras.needed_by) -> Check:
+    """Return a check that one extra is installed, and which notebooks use it."""
     users = needed_by(extra)
     detail = extras.PURPOSE[extra] + (f". Used by: {', '.join(users)}" if users else "")
     required = extra in extras.STANDARD
@@ -86,25 +93,27 @@ def check_extra(extra: str, installed=extras.installed, needed_by=extras.needed_
 
 
 def check_dataset(dataset) -> Check:
+    """Return a check that one dataset is downloaded, and what notebooks use if not."""
     name = f"dataset '{dataset.name}'"
     if dataset.is_cached():
         return Check(name, True, "downloaded", required=False)
-    fallback = "a small sample" if dataset.has_sample() else "made-up stand-in data"
+    fallback = "a small sample" if dataset.has_sample() else "stand-in data"
     if getattr(dataset, "kind", "") == "local":  # cannot be downloaded
-        return Check(name, False, f"not redistributable; bring your own copy (docs/data-sources.md). "
+        return Check(name, False, "its license does not allow sharing, so bring your own copy "
+                     f"(docs/data-sources.md). "
                      f"Notebooks use {fallback}", required=False)  # fmt: skip
     return Check(name, False, f"not downloaded. Notebooks use {fallback} until you get it",
                  dataset.how_to_get(), required=False)  # fmt: skip
 
 
 def dataset_summary(checks: list[Check]) -> str:
-    """One line on the datasets, so a new setup does not open with a wall of NOT OK lines."""
+    """Return one line on the datasets, so a fresh setup does not open with many NOT OK lines."""
     have = sum(c.ok for c in checks)
     if have == len(checks):
         return f"All {have} datasets are downloaded."
     return (
         f"{have} of {len(checks)} datasets are downloaded. The others use a small sample or "
-        "made-up data, so every notebook still runs.\n"
+        "stand-in data, so every notebook still runs.\n"
         "Get the public ones with: uv run poe fetch\n"
         "See each dataset: uv run python -m dskit.doctor --datasets"
     )
@@ -114,8 +123,9 @@ def _home_page_runs() -> str | None:
     """Run the app's home page once without a browser. Return the error message, or None."""
     from streamlit.testing.v1 import AppTest
 
-    # Outside a real app Streamlit logs a harmless "missing ScriptRunContext" warning. Hide it.
-    # Streamlit gives each of its loggers its own level, so set every one, not only the parent.
+    # Outside a real app Streamlit logs a harmless "missing ScriptRunContext"
+    # warning. Hide it. Streamlit gives each of its loggers its own level,
+    # so set every one, not only the parent.
     for name in ["streamlit", *logging.root.manager.loggerDict]:
         if name.startswith("streamlit"):
             logging.getLogger(name).setLevel(logging.ERROR)
@@ -131,6 +141,7 @@ def _home_page_runs() -> str | None:
 
 
 def check_app(installed=extras.installed, home_page_runs=_home_page_runs) -> Check:
+    """Return a check that the app's home page loads."""
     if not installed("app"):
         return Check("app", False, "Streamlit is not installed", extras.standard_command())
     error = home_page_runs()
@@ -148,11 +159,12 @@ LIBRARY_NAMES = {"torch": "PyTorch", "keras": "Keras (TensorFlow)", "xgboost": "
 
 
 def gpu_setup_command(system: str | None = None) -> str:
+    """Return the setup command that installs the GPU builds on this system."""
     return GPU_SETUP["Windows" if (system or platform.system()) == "Windows" else "other"]
 
 
 def check_gpu(nvidia=device.nvidia_gpu, system=None, machine=None, usable=False) -> Check:
-    """Whether this computer has a GPU. Having none is fine: everything runs on the CPU.
+    """Return a check of whether this computer has a GPU. None is fine: all runs on the CPU.
 
     ``usable`` is True when an installed library already reports a GPU it can use.
     """
@@ -166,7 +178,7 @@ def check_gpu(nvidia=device.nvidia_gpu, system=None, machine=None, usable=False)
 def check_gpu_library(
     library: str, gpu_checks=None, nvidia=device.nvidia_gpu, system=None
 ) -> Check:
-    """Whether one library can use the GPU, and what DEVICE = "auto" picks for it."""
+    """Return a check of whether one library can use the GPU, and what "auto" picks for it."""
     gpu_checks = gpu_checks or device.GPU_CHECKS
     name = LIBRARY_NAMES[library]
     if library == "keras" and (system or platform.system()) == "Windows":
@@ -184,11 +196,11 @@ GPU_LIBRARIES = {"torch": "torch", "keras": "tensorflow", "xgboost": "xgboost"}
 
 
 def check_device_setting() -> Check | None:
-    """A line about DSKIT_DEVICE, only when it is set."""
+    """Return a check about DSKIT_DEVICE, or None when it is not set."""
     try:
         chosen, source = device.setting()
     except ValueError as exc:
-        return Check("DSKIT_DEVICE", False, str(exc), "set DSKIT_DEVICE to auto, cpu or gpu",
+        return Check("DSKIT_DEVICE", False, str(exc), "set DSKIT_DEVICE to auto, cpu, or gpu",
                      required=False)  # fmt: skip
     if source != "DSKIT_DEVICE":
         return None
@@ -196,6 +208,7 @@ def check_device_setting() -> Check | None:
 
 
 def compute_checks() -> list[Check]:
+    """Return the CPU and GPU checks for the libraries that are installed."""
     libraries = []
     for library, module in GPU_LIBRARIES.items():
         windows_keras = library == "keras" and platform.system() == "Windows"
@@ -210,6 +223,7 @@ DATASETS = "Datasets (optional: every notebook also runs on a small sample)"
 
 
 def run_checks() -> dict[str, list[Check]]:
+    """Return every check, grouped under the section titles the report prints."""
     return {
         "Tools": [check_uv(), check_python(), check_explain()],
         "Extras (optional ones add the larger notebooks)": [
@@ -222,6 +236,7 @@ def run_checks() -> dict[str, list[Check]]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Print the report, then exit with 1 if the standard setup is broken, else 0."""
     show_datasets = "--datasets" in (sys.argv[1:] if argv is None else argv)
     print("Checking your setup...")
     sections = run_checks()

@@ -32,12 +32,12 @@ def _tokens(review) -> list[str]:
 
 
 def feature_counts(review) -> Counter:
-    """Count each word in one review."""
+    """Return a count of each word in one review."""
     return Counter(_tokens(review))
 
 
 def score(review, weights: dict) -> list[float]:
-    """``[positive_score, negative_score]`` for one review."""
+    """Return ``[positive_score, negative_score]`` for one review."""
     score = [0, 0]
 
     for word, count in feature_counts(review).items():
@@ -49,7 +49,7 @@ def score(review, weights: dict) -> list[float]:
 
 
 def predict(reviews: Iterable, weights: dict) -> list[int]:
-    """Predict 1 (positive) or 0 (negative) for every review."""
+    """Return a prediction of 1 (positive) or 0 (negative) for every review."""
     predictions = []
     for review in reviews:
         pos, neg = score(review, weights)
@@ -58,7 +58,7 @@ def predict(reviews: Iterable, weights: dict) -> list[int]:
 
 
 def accuracy(pos_reviews: Sequence, neg_reviews: Sequence, weights: dict) -> float:
-    """Share of reviews the model labels correctly."""
+    """Return the share of reviews the model labels correctly. A tie counts as wrong."""
     correct = 0
 
     for review in pos_reviews:
@@ -75,7 +75,7 @@ def accuracy(pos_reviews: Sequence, neg_reviews: Sequence, weights: dict) -> flo
 
 
 def word_class_counts(pos_reviews: Iterable, neg_reviews: Iterable) -> tuple[Counter, Counter]:
-    """Count every word in the positive reviews and in the negative reviews."""
+    """Return word counts for the positive reviews and for the negative reviews."""
     pos_counts, neg_counts = Counter(), Counter()
     for review in pos_reviews:
         pos_counts.update(_tokens(review))
@@ -85,7 +85,7 @@ def word_class_counts(pos_reviews: Iterable, neg_reviews: Iterable) -> tuple[Cou
 
 
 def naive_bayes(pos_reviews: Iterable, neg_reviews: Iterable, alpha: float = 1.0) -> dict:
-    """Naive Bayes weights: log word probabilities, with ``alpha`` added to each count.
+    """Return Naive Bayes weights: log word probabilities, with ``alpha`` added to each count.
 
     ``weights[word] = [log P(word | positive), log P(word | negative)]`` where
     ``P(word | class) = (count + alpha) / (total words in class + alpha * vocabulary size)``.
@@ -119,7 +119,7 @@ def perceptron(
     seed: int = 42,
     return_history: bool = False,
 ):
-    """Train a perceptron until training accuracy reaches ``target_accuracy``.
+    """Train a perceptron until training accuracy reaches ``target_accuracy``; return weights.
 
     For each review it gets wrong, it adds the review's word counts to the right side's
     weights and subtracts them from the other side. It shuffles the reviews on each pass
@@ -161,7 +161,7 @@ def perceptron(
 
 
 def presence_features(tokenized_reviews: Iterable, sentiment=None) -> list:
-    """Turn reviews into ``{token: True}`` dicts, the input NLTK's classifiers expect.
+    """Return reviews as ``{token: True}`` dicts, the input NLTK's classifiers expect.
 
     With ``sentiment`` given, each item is a ``(features, sentiment)`` training pair.
     """
@@ -175,14 +175,14 @@ def presence_features(tokenized_reviews: Iterable, sentiment=None) -> list:
 
 
 def word_polarity(weights: dict) -> pd.Series:
-    """Positive weight minus negative weight for every word. Higher means more positive."""
+    """Return positive minus negative weight for every word. Higher means more positive."""
     return pd.Series({w: v[POS] - v[NEG] for w, v in weights.items()}, dtype=float, name="polarity")
 
 
 def top_words(
     weights: dict, n: int = 15, counts: Counter | None = None, min_count: int = 1
 ) -> pd.DataFrame:
-    """The ``n`` most positive and most negative words.
+    """Return the ``n`` most positive and most negative words.
 
     Pass ``counts`` (training word counts) and ``min_count`` to skip rare words. Their
     scores swing a lot on little evidence.
@@ -204,7 +204,7 @@ def top_words(
 
 
 def contributions(review, weights: dict) -> pd.DataFrame:
-    """Show how far each word in ``review`` pushed the score positive or negative.
+    """Return how far each word in ``review`` pushed the score positive or negative.
 
     One row per known word, with its count and ``contribution = count * (positive weight
     - negative weight)``. The biggest pushes, either way, come first.

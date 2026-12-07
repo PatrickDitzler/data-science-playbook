@@ -1,4 +1,4 @@
-"""Group, pivot and rank large tables.
+"""Group, pivot, and rank large tables.
 
 Small helpers around pandas ``groupby`` and ``pivot_table``. ``top_n`` sorts first and
 then takes the head of each group. That is faster than ``groupby().apply(top)`` and
@@ -13,12 +13,12 @@ import pandas as pd
 
 
 def apply_dtypes(df: pd.DataFrame, dtypes: Mapping[str, str]) -> pd.DataFrame:
-    """Set each column's data type from ``dtypes``. Columns not in ``df`` are skipped."""
+    """Return ``df`` with each column's data type set from ``dtypes``, skipping absent columns."""
     return df.astype({col: dtype for col, dtype in dtypes.items() if col in df.columns})
 
 
 def normalise_text_columns(df: pd.DataFrame, columns: Sequence[str] | None = None):
-    """Upper-case text columns and trim their spaces (all of them, or only ``columns``).
+    """Return a copy with text columns upper-cased and trimmed (all, or only ``columns``).
 
     This turns ``"Manhattan  "`` and ``"MANHATTAN"`` into one group.
     """
@@ -36,7 +36,7 @@ def top_n(
     by: str | Sequence[str] | None = None,
     drop_zero: bool = True,
 ) -> pd.DataFrame:
-    """The ``n`` rows with the largest ``column``, overall or within each ``by`` group.
+    """Return the ``n`` rows with the largest ``column``, overall or within each ``by`` group.
 
     Zeros are left out by default, because a zero salary means "not paid", not a low rank.
     """
@@ -54,12 +54,12 @@ def top_n(
 def top_groups(
     df: pd.DataFrame, by: str | Sequence[str], value: str, agg: str = "sum", n: int = 10
 ) -> pd.Series:
-    """Total up ``value`` per group (``agg`` picks how) and return the ``n`` largest."""
+    """Return the ``n`` largest group totals of ``value`` (``agg`` picks how to total)."""
     return df.groupby(by)[value].agg(agg).sort_values(ascending=False).head(n)
 
 
 def percent_of_total(series: pd.Series) -> pd.Series:
-    """Each category's share of a column, in percent. Missing values are left out."""
+    """Return each category's share of a column, in percent. Missing values are left out."""
     counts = series.value_counts()
     return counts / counts.sum() * 100
 
@@ -72,7 +72,7 @@ def pivot_with_totals(
     aggfunc: str = "median",
     fill_value=None,
 ) -> pd.DataFrame:
-    """A pivot table with an ``All`` row and column computed over all rows.
+    """Return a pivot table with an ``All`` row and column computed over all rows.
 
     The ``All`` cells use ``aggfunc`` too, so with a median they are medians, not sums.
     Empty cells stay blank. Filling them with 0 would show a median of 0 that no row has.

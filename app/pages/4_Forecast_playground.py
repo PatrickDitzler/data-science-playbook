@@ -86,7 +86,7 @@ with results():
         st.pyplot(fig)
         plt.close(fig)
     st.caption(
-        "The solid line is what really happened. Each forecast has its own colour, dash and "
+        "The solid line is what really happened. Each forecast has its own color, dash, and "
         "marker. The shaded part is the stretch the methods never saw."
     )
 
@@ -103,7 +103,7 @@ with results():
         f"{scores.loc[best, 'MAPE %']:.0f}% over the last {holdout} values."
     )
     st.caption(
-        "The naive rows simply repeat a past value. A method that cannot beat them is not "
+        "The naive rows repeat a past value. A method that cannot beat them is not "
         "worth using. If you tune the sliders until a method wins here, this stretch is no "
         "longer a fair test of it."
     )

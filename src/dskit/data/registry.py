@@ -27,29 +27,32 @@ class Dataset:
 
     @property
     def raw_path(self) -> Path:
-        """Where the downloaded copy goes in ``data/raw``. A folder for multi-table data."""
+        """Return where the downloaded copy goes in ``data/raw``. A folder for multi-table data."""
         suffix = {"frame": ".parquet", "tables": "", "arrays": ".npz"}[self.returns]
         return settings.RAW_DIR / f"{self.name}{suffix}"
 
     @property
     def sample_path(self) -> Path:
-        """Where the shared sample goes in ``data/sample``. A folder for multi-table data."""
+        """Return where the shared sample goes in ``data/sample``. A folder for multi-table data."""
         suffix = ".csv" if self.returns == "frame" else ""
         return settings.SAMPLE_DIR / f"{self.name}{suffix}"
 
     def is_cached(self) -> bool:
+        """Return True when the full data is already saved in ``data/raw``."""
         path = self.raw_path
         return path.is_dir() and any(path.iterdir()) if self.returns == "tables" else path.exists()
 
     def has_sample(self) -> bool:
+        """Return True when a small shared sample is in ``data/sample``."""
         path = self.sample_path
         return path.is_dir() and any(path.iterdir()) if self.returns == "tables" else path.exists()
 
     def how_to_get(self) -> str:
+        """Return one line saying how to get the full data."""
         if self.kind == "local":
             return (
-                f"not redistributable; bring your own {self.local_file} with the stand-in data's columns,"
-                " then run uv run poe import-data --from <its folder>"
+                f"its license does not allow sharing, so bring your own {self.local_file} with "
+                "the stand-in data's columns, then run uv run poe import-data --from <its folder>"
             )
         return f"uv run poe fetch --only {self.name}"
 
@@ -62,13 +65,16 @@ def _load() -> dict[str, Dataset]:
 
 
 def names() -> list[str]:
-    """All registered dataset names, in file order."""
+    """Return all registered dataset names, in file order."""
     return list(_load())
 
 
 def get(name: str) -> Dataset:
-    """Look up one dataset. A typo gets an error that lists the real names."""
+    """Return one dataset by name. A typo gets an error that lists the real names."""
     datasets = _load()
     if name not in datasets:
-        raise KeyError(f"Unknown dataset {name!r}. Known names: {', '.join(datasets)}")
+        raise KeyError(
+            f"Unknown dataset {name!r}: it is not in datasets.toml. "
+            f"Use one of these names: {', '.join(datasets)}"
+        )
     return datasets[name]

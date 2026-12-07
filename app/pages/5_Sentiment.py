@@ -31,12 +31,12 @@ PUNCTUATION = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~:$&\"'=^%@;,?/])")
 
 
 def escape(text: str) -> str:
-    """Make text show as typed in Markdown: no links, styles, maths or emoji codes."""
+    """Return text escaped so Markdown shows it as typed: no links, styles, math, or emoji codes."""
     return PUNCTUATION.sub(r"\\\1", text)
 
 
 def marked_text(text: str, weights: dict[str, float]) -> str:
-    """The review as Markdown, each word in ``weights`` on a blue or orange background.
+    """Return the review as Markdown, each word in ``weights`` on a blue or orange background.
 
     LIME splits text on anything that is not a letter or digit, so the same split finds
     the words it scored. Everything else is escaped, so the review shows as typed.
@@ -95,7 +95,7 @@ with results():
         else:
             st.markdown(marked_text(text, dict(zip(top["word"], top["weight"], strict=True))))
             st.caption(
-                "Blue words pushed towards positive. Orange words pushed towards negative. "
+                "Blue words pushed toward positive. Orange words pushed toward negative. "
                 f"These are LIME's top {len(top)} words."
             )
 look_for("sentiment")
@@ -126,7 +126,7 @@ with panel("Why this score?", ":material/help:"):
             )
         st.caption(
             f"LIME made {LIME_TEXT_SAMPLES:,} copies of your review with words removed at random, "
-            "then rescored each copy. Right of zero pushed towards positive."
+            "then rescored each copy. Right of zero pushed toward positive."
         )
     with own_tab:
         if words.empty:
@@ -135,7 +135,7 @@ with panel("Why this score?", ":material/help:"):
             st.bar_chart(words.set_index("term")["contribution"], height=260)
             st.caption(
                 "Each bar is a word or word pair from your review, times the model's weight for "
-                "it. Above zero pushed towards positive. These are exact for this model."
+                "it. Above zero pushed toward positive. These are exact for this model."
             )
             st.dataframe(words.round(3), hide_index=True, width="stretch")
     if not words.empty and not lime.empty:

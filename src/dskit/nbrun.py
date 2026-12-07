@@ -18,12 +18,13 @@ from dskit import extras, settings
 NETWORK_RE = re.compile(r"^#\s*dskit:\s*network(?:\s+hf-model=(\S+))?", re.MULTILINE)
 WARNING_RE = re.compile(r"\b\w*Warning\b")
 CONFIG_RE = re.compile(r"^CONFIG\s*=", re.MULTILINE)
-#: an environment variable ``DSKIT_SET_<KEY>`` changes ``CONFIG["<KEY>"]`` in ``dskit run``
+#: an environment variable ``DSKIT_SET_<KEY>`` changes ``CONFIG["<KEY>"]``
+#: in ``dskit run``
 SET_PREFIX = "DSKIT_SET_"
 
 
 def notebook_sources(root: Path | None = None) -> list[Path]:
-    """Every template and example notebook source, always in the same order."""
+    """Return every template and example notebook source, always in the same order."""
     root = root or settings.ROOT
     found = sorted((root / "templates").glob("*/*.py")) + sorted(
         (root / "examples").glob("*/*/notebook.py")
@@ -34,12 +35,12 @@ def notebook_sources(root: Path | None = None) -> list[Path]:
 
 
 def missing_optional(source: Path) -> list[str]:
-    """Extras (see ``dskit.extras``) that ``source`` uses but that are not installed."""
+    """Return the extras (see ``dskit.extras``) that ``source`` uses but are not installed."""
     return sorted(e for e in extras.extras_used(source) if not extras.installed(e))
 
 
 def network_models(source: Path) -> list[str] | None:
-    """Models a notebook marked ``network`` needs, or ``None`` if it has no such mark."""
+    """Return the models a notebook marked ``network`` needs, or ``None`` if it has no mark."""
     found = NETWORK_RE.findall(source.read_text(encoding="utf-8"))
     if not found:
         return None
@@ -47,7 +48,7 @@ def network_models(source: Path) -> list[str] | None:
 
 
 def hf_model_cached(model_id: str) -> bool:
-    """True when ``model_id`` is already in the local Hugging Face cache."""
+    """Return True when ``model_id`` is already in the local Hugging Face cache."""
     try:
         from huggingface_hub import scan_cache_dir
     except ImportError:
@@ -59,13 +60,13 @@ def hf_model_cached(model_id: str) -> bool:
 
 
 def missing_network_models(source: Path) -> list[str]:
-    """Models a ``network`` notebook needs that are not yet downloaded (empty if none)."""
+    """Return the models a ``network`` notebook needs that are not downloaded (empty if none)."""
     models = network_models(source) or []
     return [m for m in models if not hf_model_cached(m)]
 
 
 def parse_value(text: str):
-    """A Python value if ``text`` is one (``0.2``, ``True``, ``[1, 2]``), else the text itself."""
+    """Return a Python value if ``text`` is one (``0.2``, ``True``, ``[1, 2]``), else the text."""
     try:
         return ast.literal_eval(text)
     except (ValueError, SyntaxError):
@@ -73,7 +74,10 @@ def parse_value(text: str):
 
 
 def parse_overrides(pairs: list[str] | None = None, environ=None) -> dict:
-    """CONFIG changes from ``DSKIT_SET_<KEY>`` variables, then ``KEY=VALUE`` pairs (which win)."""
+    """Return CONFIG changes from ``DSKIT_SET_<KEY>`` variables and ``KEY=VALUE`` pairs.
+
+    A ``KEY=VALUE`` pair wins over a variable for the same key.
+    """
     environ = os.environ if environ is None else environ
     found = {
         key.removeprefix(SET_PREFIX): parse_value(value)
@@ -117,6 +121,8 @@ def add_overrides(nb, overrides: dict) -> None:
 
 @dataclass
 class RunResult:
+    """A notebook after its run, how many seconds the run took, and any warning lines."""
+
     notebook: object
     seconds: float
     warnings: list[str]
@@ -125,7 +131,7 @@ class RunResult:
 def execute(
     source: Path, *, fast: bool, timeout: int = 600, overrides: dict | None = None
 ) -> RunResult:
-    """Turn ``source`` into a notebook and run it in its own folder.
+    """Turn ``source`` into a notebook, run it in its own folder, and return a RunResult.
 
     ``overrides`` (see :func:`parse_overrides`) change CONFIG values for this run only.
     """
@@ -141,7 +147,8 @@ def execute(
     }
     nb.metadata.pop("jupytext", None)
     if sys.platform == "win32":
-        # pyzmq cannot use the default Windows event loop and warns about it. This one works.
+        # pyzmq cannot use the default Windows event loop and warns about it.
+        # This one works.
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     env_backup = {k: os.environ.get(k) for k in ("DSKIT_FAST", "MPLBACKEND")}
     os.environ["DSKIT_FAST"] = "1" if fast else "0"
@@ -154,8 +161,9 @@ def execute(
                 kernel_name="python3",
                 timeout=timeout,
                 resources={"metadata": {"path": str(source.parent)}},
-                # The kernel talks to this process on localhost only. Its log notice about
-                # unencrypted TCP is noise here, so show only kernel log errors.
+                # The kernel talks to this process on localhost only.
+                # Its notice about unencrypted TCP is noise here,
+                # so show only kernel log errors.
                 extra_arguments=["--IPKernelApp.log_level=ERROR"],
             )
             try:
@@ -177,7 +185,7 @@ def execute(
 
 
 def find_warnings(nb) -> list[str]:
-    """Lines of error output (stderr) that mention a Python warning."""
+    """Return the lines of error output (stderr) that mention a Python warning."""
     found = []
     for i, cell in enumerate(nb.cells):
         for output in cell.get("outputs", []):

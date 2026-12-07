@@ -4,8 +4,8 @@ The GitHub search API needs no login. Without a token it allows 10 searches a mi
 and each search returns at most 100 issues. So this takes the first 100 issues from
 each of several short windows in every month, which spreads the sample over the year.
 
-Only the title, the cleaned text, the date and the labels are kept. Usernames (as
-@mentions or in pasted diagnostics), emails, links, IP and MAC addresses, code, logs and
+Only the title, the cleaned text, the date, and the labels are kept. Usernames (as
+@mentions or in pasted diagnostics), emails, links, IP and MAC addresses, code, logs, and
 system-information tables are removed.
 """
 
@@ -22,7 +22,8 @@ REPO = "microsoft/vscode"
 WINDOW_STARTS = (1, 6, 11, 16, 21, 26)  # days of the month each search window starts on
 SKIP_LABELS = {"spam", "invalid", "testplan-item"}  # test plans are the team's own
 
-# Everything from these lines on is machine-written: versions, settings and system tables.
+# Everything from these lines on is machine-written:
+# versions, settings, and system tables.
 CUT_AT = re.compile(
     r"^\s*(?:Extension version:|VS Code version:|- VS Code Version:|- OS Version:|"
     r"Does this issue occur when all extensions are disabled|<details>|System Info)",
@@ -34,13 +35,15 @@ PERSONAL = [
     re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"),  # email addresses
     re.compile(r"\b[a-z][\w+.-]*:/+\S*", re.IGNORECASE),  # links and file:// paths
     re.compile(r"(?<![\w.])@[\w-]+"),  # @mentions of usernames
-    # Folder paths name the person's account: a Windows or Mac user folder, /home/name, ~/...
+    # Folder paths name the person's account:
+    # a Windows or Mac user folder, /home/name, ~/...
     re.compile(r"(?:[a-z]:)?[\\/]+(?:users|home)[\\/]+\S*", re.IGNORECASE),
     re.compile(r"~[\\/]\S*"),
     # MAC addresses (aa:bb:cc:dd:ee:ff or aa-bb-cc-dd-ee-ff)
     re.compile(r"\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b", re.IGNORECASE),
     # IPv6 addresses: three or more colons, or a "::" shortcut, maybe ending in IPv4.
-    # The IPv4 ending is tried first, so "::ffff:140.82.121.5" goes whole, not only "::ffff:140".
+    # The IPv4 ending is tried first, so "::ffff:140.82.121.5" goes whole,
+    # not only "::ffff:140".
     re.compile(
         r"(?<![\w:])(?:(?:[0-9a-f]{1,4}:){3,7}|[0-9a-f]{0,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}:)*)"
         r"(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{1,4})?(?![\w:])",
@@ -52,7 +55,7 @@ PERSONAL = [
     ),
 ]
 # Account names in pasted diagnostics, such as "GitHub Account: name", "Username: name",
-# "GitHub ID: [name](...)", "Logged in as name" or "Copilot token for name".
+# "GitHub ID: [name](...)", "Logged in as name", or "Copilot token for name".
 # The label stays and the name goes.
 ACCOUNT_NAME = re.compile(
     r"\b((?:account|username|user name|user|login|github id)\s*[:=]"
@@ -76,7 +79,7 @@ FORM_TAIL = re.compile(
     r"\s-?\s*(?:Copilot Chat Extension Version|VS Code Version|OS Version):", re.IGNORECASE
 )
 LONG_DASH = re.compile(rf"\s*{chr(0x2014)}\s*|\s+{chr(0x2013)}\s+")  # em dash, spaced en dash
-# Request ids, commit hashes and other long codes carry no theme.
+# Request ids, commit hashes, and other long codes carry no theme.
 CODES = re.compile(
     r"\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{12,}|[0-9a-f]{4}(?::[0-9a-f]{4,}){2,})\b",
     re.IGNORECASE,
@@ -90,7 +93,7 @@ SIGN_OFF = re.compile(
 
 
 def issue_kind(body: str, labels: list[str]) -> str:
-    """'bug', 'feature request' or 'other', from the reporter's own choice or the labels."""
+    """Return 'bug', 'feature request', or 'other', from the reporter's choice or the labels."""
     found = TYPE_LINE.search(body or "")
     if found:
         kind = found.group(1).strip().lower()
@@ -106,7 +109,7 @@ def issue_kind(body: str, labels: list[str]) -> str:
 
 
 def clean_issue(title: str, body: str | None, max_chars: int = 1500) -> str:
-    """The title plus the part of the body a person wrote, as plain text."""
+    """Return the title plus the part of the body a person wrote, as plain text."""
     body = body or ""
     cut = CUT_AT.search(body)
     if cut:
@@ -119,7 +122,7 @@ def clean_issue(title: str, body: str | None, max_chars: int = 1500) -> str:
 
 
 def tidy(text: str) -> str:
-    """Last pass on one-line text: form tails, codes and personal details in the title."""
+    """Return one-line text after a last pass: form tails, codes, and personal details go."""
     cut = FORM_TAIL.search(text)
     if cut:
         text = text[: cut.start()]
@@ -132,7 +135,7 @@ def tidy(text: str) -> str:
 
 
 def mostly_latin(text: str, share: float = 0.9) -> bool:
-    """True when at least ``share`` of the letters are plain A to Z."""
+    """Return True when at least ``share`` of the letters are plain A to Z."""
     letters = [c for c in text if c.isalpha()]
     return bool(letters) and sum(c.isascii() for c in letters) / len(letters) >= share
 
@@ -151,6 +154,7 @@ def windows(first_month: date, months: int = 12):
 
 
 def _search(start: date, end: date, get) -> list[dict]:
+    """Return up to 100 issues created from ``start`` to ``end``, retrying at the rate limit."""
     query = f"repo:{REPO} is:issue created:{start.isoformat()}..{end.isoformat()}"
     for attempt in range(5):
         response = get(
@@ -165,11 +169,15 @@ def _search(start: date, end: date, get) -> list[dict]:
             continue
         response.raise_for_status()
         return response.json()["items"]
-    raise RuntimeError(f"GitHub search kept refusing requests for {start} to {end}.")
+    raise RuntimeError(
+        f"GitHub search refused requests for {start} to {end} five times, which usually "
+        "means the rate limit. Wait a few minutes, then run "
+        "uv run poe fetch --only customer_feedback again."
+    )
 
 
 def fetch_issues(first_month: date, months: int = 12, pause: float = 6.5) -> pd.DataFrame:
-    """Issues from ``months`` whole months starting at ``first_month``, one row each."""
+    """Return the issues from ``months`` whole months from ``first_month``, one row each."""
     import requests
 
     rows = []
@@ -191,7 +199,7 @@ def fetch_issues(first_month: date, months: int = 12, pause: float = 6.5) -> pd.
 
 
 def finish(frame: pd.DataFrame) -> pd.DataFrame:
-    """Drop rows that carry no theme, and mark each issue as earlier or later."""
+    """Return the frame without rows that carry no theme, each issue marked earlier or later."""
     has_skip_label = (
         frame["labels"].str.split(";").map(lambda found: bool(SKIP_LABELS & set(found)))
     )

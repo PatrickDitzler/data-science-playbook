@@ -29,7 +29,7 @@ def _predictors(design: pd.DataFrame) -> list[str]:
 
 
 def vif_table(results) -> pd.DataFrame:
-    """Variance inflation factor (VIF) of every predictor, largest first.
+    """Return the variance inflation factor (VIF) of every predictor, largest first.
 
     VIF shows how well the other predictors can predict this one: 1 / (1 - R2).
     Look at anything above 5. Above 10 usually means two predictors measure the same thing.
@@ -44,7 +44,7 @@ def vif_table(results) -> pd.DataFrame:
 
 
 def standardized_coefficients(results) -> pd.Series:
-    """Slopes on a common scale: ``b * sd(x) / sd(y)``.
+    """Return the slopes on a common scale: ``b * sd(x) / sd(y)``.
 
     Each says how many standard deviations y moves when x moves by one standard deviation.
     Dummy (0/1) columns are scaled like any other column.
@@ -57,7 +57,7 @@ def standardized_coefficients(results) -> pd.Series:
 
 
 def standardized_residuals(results) -> pd.Series:
-    """Each residual divided by its own standard error, so all are on one scale."""
+    """Return each residual divided by its own standard error, so all are on one scale."""
     values = results.get_influence().resid_studentized_internal
     return pd.Series(values, index=results.fittedvalues.index, name="standardized residual")
 
@@ -86,7 +86,7 @@ def residual_diagnostic_plots(results, title: str = "", axes=None):
 
 
 def prediction_table(results, new_data: pd.DataFrame, level: float = 0.95) -> pd.DataFrame:
-    """Predict ``new_data``, with two ranges.
+    """Return predictions for ``new_data``, with two ranges.
 
     The confidence interval (CI) covers the average outcome. The wider prediction
     interval (PI) covers a single new case.
@@ -101,7 +101,7 @@ def prediction_table(results, new_data: pd.DataFrame, level: float = 0.95) -> pd
 
 
 def iqr_fences(values, k: float = 1.5) -> tuple[float, float]:
-    """Outlier cut-offs ``Q1 - k * IQR`` and ``Q3 + k * IQR``.
+    """Return the outlier cut-offs ``Q1 - k * IQR`` and ``Q3 + k * IQR``.
 
     IQR is the width of the middle half of the data.
     """
@@ -111,7 +111,7 @@ def iqr_fences(values, k: float = 1.5) -> tuple[float, float]:
 
 
 def iqr_outliers(values, k: float = 1.5) -> pd.Series:
-    """True where a value falls outside the IQR cut-offs."""
+    """Return True where a value falls outside the IQR cut-offs."""
 
     series = values if isinstance(values, pd.Series) else pd.Series(values)
     low, high = iqr_fences(series, k)
