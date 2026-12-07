@@ -25,6 +25,7 @@ Each section lists the templates to copy with `uv run dskit new <category>/<temp
 It also lists worked examples that use the same methods on real data, and the `dskit` functions that do the work (for code readers).
 Examples marked optional deep dive build a method by hand to show how it works inside.
 You do not need them to use the templates, so skip them on a first pass.
+Examples marked experimental try an idea that is not yet a method to reuse, and say plainly what it does and does not do.
 Every template folder has an `AGENTS.md` with the steps, what a good result looks like, and what to watch out for.
 Every template runs the same way on a laptop, a rented cloud machine, or a cluster.
 See [local or cloud](local-vs-cloud.md).
@@ -126,3 +127,6 @@ Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_t
 
 Examples: `examples/10-model-finetuning/sentiment-finetune`, `examples/10-model-finetuning/lora-instruction-tuning`.
 Key functions: `dskit.finetune.device`, `dskit.finetune.data`, `dskit.finetune.classifier`, `dskit.finetune.lora`, `dskit.finetune.evaluate`.
+
+## 11 Experiments: "try many things without fooling yourself"
+Examples: `examples/11-experiments/self-improving-loop` (experimental): a loop that proposes a change to a model's settings, keeps it if the validation score improves, and reports the gain on untouched test data.
