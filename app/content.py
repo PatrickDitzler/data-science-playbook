@@ -161,8 +161,22 @@ SECTIONS = [
         "title": "Deep learning",
         "question": "How does a neural network learn, and when is it worth using?",
         "situation": "You want to recognise objects in photos, where simpler models struggle.",
-        "after": "Watch one network learn step by step, then reuse a trained network for new categories.",
-        "url": example_url("09-deep-learning/backprop-by-hand"),
+        "after": (
+            "Watch one network learn step by step, reuse a trained network for new categories "
+            "and use a known equation to predict past a few measurements."
+        ),
+        "page": "pages/8_Physics_informed_network.py",
+        "page_label": "Open the Physics-informed network",
+        "more": [
+            {
+                "label": "Example: backpropagation by hand",
+                "url": example_url("09-deep-learning/backprop-by-hand"),
+            },
+            {
+                "label": "Example: transfer learning to new classes",
+                "url": example_url("09-deep-learning/transfer-learning"),
+            },
+        ],
     },
     {
         "key": "10-model-finetuning",
@@ -249,7 +263,18 @@ GOALS = {
     "Learn how neural networks work": (
         "09-deep-learning",
         "Deep learning runs many image and speech tools. This section shows how it works inside.",
-        None,
+        {
+            "label": "Read the worked example",
+            "url": example_url("09-deep-learning/backprop-by-hand"),
+        },
+    ),
+    "Use a known rule to predict with little data": (
+        "09-deep-learning",
+        "A physics-informed network learns from a few measurements and an equation you trust.",
+        {
+            "label": "Open the Physics-informed network",
+            "page": "pages/8_Physics_informed_network.py",
+        },
     ),
     "Teach an open AI model my own labels": (
         "10-model-finetuning",
@@ -427,6 +452,40 @@ PAGES = {
         "words": ["Token", "TF-IDF", "Topic model (NMF)", "Clustering"],
         "template": "08-nlp/feedback_themes",
     },
+    "pinn": {
+        "title": "Physics-informed network",
+        "section": "09-deep-learning",
+        "purpose": "Predict past a few noisy measurements by teaching a network the rule they follow.",
+        "what": (
+            "A few noisy measurements of a swing slowed by friction, like a pendulum. Three "
+            "models predict what happens after the last one: a plain network, a curve fit "
+            "that knows the formula and a physics-informed network (PINN)."
+        ),
+        "why": (
+            "Measurements are often few and costly, but the physics behind them is known. A "
+            "PINN uses that equation to fill the gap. It can also find a number nobody "
+            "measured, such as the friction."
+        ),
+        "try": [
+            "Press Retrain with the starting settings and compare the three tiles.",
+            "Set the physics weight to 0, then to 1000, and retrain each time.",
+            "Raise the noise to 0.15, or drop the measurements to 5.",
+            "Open Find the hidden friction and press its button.",
+        ],
+        "look_for": (
+            "Past the shaded part, the plain network wanders off while the PINN stays near the "
+            "truth. The curve fit does best, because it knows the exact formula. A weight of 0 "
+            "turns the PINN into the plain network, and 1000 flattens it."
+        ),
+        "words": [
+            "Neural network / epoch",
+            "Loss / early stopping",
+            "Derivative / differential equation",
+            "Physics-informed neural network (PINN) / extrapolation",
+            "MAE / RMSE",
+        ],
+        "template": "09-deep-learning/physics_informed_network",
+    },
 }
 
 # The guide blocks of the explanation panels inside a page, keyed by panel.
@@ -507,6 +566,7 @@ NAVIGATION = {
         {"key": "sentiment", "page": "pages/5_Sentiment.py"},
         {"key": "feedback", "page": "pages/6_Feedback_themes.py"},
     ],
+    "Neural networks": [{"key": "pinn", "page": "pages/8_Physics_informed_network.py"}],
 }
 
 ABOUT_PURPOSE = "Who made this app, what it is built on and how to run it yourself."

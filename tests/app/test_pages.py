@@ -48,6 +48,7 @@ GUIDED = {
     "forecast": "pages/4_Forecast_playground.py",
     "sentiment": "pages/5_Sentiment.py",
     "feedback": "pages/6_Feedback_themes.py",
+    "pinn": "pages/8_Physics_informed_network.py",
 }
 
 
@@ -197,6 +198,20 @@ def test_forecast_playground():
     best = table["MAE"].idxmin()  # the winner sentence can name a naive forecast
     assert any(m.value.startswith(f"In plain words: **{best}**") for m in at.markdown)
     assert "no longer a fair test" in texts(at)
+
+
+def test_physics_informed_network():
+    pytest.importorskip("torch")
+    at = run("pages/8_Physics_informed_network.py")
+    labels = [m.label for m in at.metric]
+    assert labels[:2] == ["plain network: error beyond the data", "PINN: error beyond the data"]
+    at.select_slider[0].set_value(0.0)
+    at.slider[0].set_value(5)
+    at.button[0].click().run()  # Retrain
+    assert not at.exception
+    at.button[1].click().run()  # Find the friction
+    assert not at.exception
+    assert "Friction estimate" in [m.label for m in at.metric]
 
 
 def test_sentiment():
