@@ -77,6 +77,8 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Specificity:** of the real negatives, the share the model correctly leaves alone.
 - **F1:** one number that balances precision and recall. It is high only when both are high.
 - **Macro F1:** F1 averaged over all classes, so a rare class counts as much as a common one.
+- **Macro and weighted average:** two ways to sum up a score over several classes. The macro average gives every class the same weight, so a weak rare class pulls it down. The weighted average counts each class by its share of the rows; its recall always equals accuracy.
+- **Per-class recall:** recall worked out for each class on its own: of the real cases of that class, the share the model labels correctly.
 - **Confusion matrix:** a table counting right and wrong predictions for each class. It shows which mistakes the model makes, not only how many.
 - **Probability / score:** how sure the model is that a row is positive, from 0 to 1.
 - **Threshold:** the score at or above which a row is called positive. The default 0.5 is often wrong, so pick it from the cost of each mistake.
