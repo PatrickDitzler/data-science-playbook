@@ -1,0 +1,34 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "reviews": 100,
+  "chat_model": {
+    "accuracy": 0.71,
+    "interval_95": [
+      0.6146,
+      0.7899
+    ],
+    "format_failures": 7
+  },
+  "tfidf": {
+    "accuracy": 0.93,
+    "interval_95": [
+      0.8625,
+      0.9657
+    ]
+  },
+  "tfidf_minus_chat_model": {
+    "difference": 0.22,
+    "interval_95": [
+      0.1342,
+      0.3058
+    ],
+    "p_value": 3e-06
+  },
+  "chat_model_misses": {
+    "answered in a sentence": 7,
+    "clear opinion, wrong label": 8,
+    "dark subject in a positive review": 3,
+    "mixed or hedged, wrong side": 8,
+    "sarcasm, jokes, or broken English": 3
+  }
+}

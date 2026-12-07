@@ -146,6 +146,10 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Pretrained, open-weight model / fine-tuning:** a published model whose weights you can download. Fine-tuning trains it a bit more on your own labeled examples.
 - **Zero-shot:** using a pretrained model on a task without training it on any examples of that task.
 - **LoRA adapter:** a small add-on you train instead of the whole model. It is cheap to train and store, and often nearly as good.
+- **Large language model (LLM) / prompt:** a language model trained on a huge amount of text that answers written instructions. The prompt is the text you send it, such as an instruction followed by one review.
+- **Evaluation set (eval set):** a fixed set of examples with known right answers, chosen before you try any prompt or model. Every version is scored on the same items, so scores can be compared.
+- **Error analysis:** reading every miss by hand and sorting the misses into a few plain groups. The biggest group tells you which fix to try first.
+- **Format failure:** an answer a program cannot read because it is not in the required shape, such as a sentence where one word was asked for. Count it apart from wrong answers.
 
 ## Tools and set-up
 - **Terminal:** the window where you type commands, such as PowerShell on Windows or Terminal on a Mac.
