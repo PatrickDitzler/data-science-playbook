@@ -13,23 +13,23 @@
 # So the question is not only "how often is the model right?" but "how often does it
 # make the dangerous mistake?".
 #
-# This notebook trains a small neural network to tell the two apart. A neural network
-# is a model built from layers of simple units that learn their weights from examples.
-# It uses 22 field-guide attributes, such as cap shape, odour, gill colour and spore
+# This notebook trains a small neural network to tell the two apart. A
+# [neural network](../../../docs/glossary.md#patterns-time-and-text) is a model built from layers of simple units that learn their weights from examples.
+# It uses 22 field-guide attributes, such as cap shape, odor, gill color, and spore
 # print. It asks two questions:
 #
 # * Where should you set the decision threshold when one kind of error can kill? The
-#   threshold is the cut-off score at or above which the model says "poisonous".
-# * Does PCA help? PCA (principal component analysis) squeezes many columns into fewer
-#   ones. Here it keeps 95% of the variance, meaning 95% of the spread in the data. Does
+#   [threshold](../../../docs/glossary.md#scores-for-predicting-categories) is the cut-off score at or above which the model says "poisonous".
+# * Does PCA help? [PCA](../../../docs/glossary.md#patterns-time-and-text) (principal component analysis) squeezes many
+#   columns into fewer ones. Here it keeps 95% of the variance, meaning 95% of the spread in the data. Does
 #   that cost accuracy or save training time?
 #
-# A final check asks *why* the task turns out to be easy, and which attribute carries
+# A final check asks *why* the score is so high, and which attribute carries
 # the answer.
 #
-# **Data:** UCI Mushroom data set (Schlimmer, 1987), licensed CC BY 4.0. It holds 8,124
+# **Data:** UCI Mushroom dataset (Schlimmer, 1987), licensed CC BY 4.0. It holds 8,124
 # gilled mushrooms of 23 species from the Agaricus and Lepiota families. Each is
-# labelled edible (`e`) or poisonous (`p`). Poisonous also covers "unknown, not
+# labeled edible (`e`) or poisonous (`p`). Poisonous also covers "unknown, not
 # recommended".
 
 # %%
@@ -71,8 +71,8 @@ set_seed(42)
 # %% [markdown]
 # ## Load the data
 #
-# Every attribute is a one-letter code. For example, odour `a` means almond, `f` means
-# foul and `n` means none. No cells are empty. The one gap is an unrecorded stalk root,
+# Every attribute is a one-letter code. For example, odor `a` means almond, `f` means
+# foul, and `n` means none. No cells are empty. The one gap is an unrecorded stalk root,
 # coded as `?`. Keep `?` as a category of its own.
 
 # %%
@@ -86,15 +86,15 @@ print("stalk_root recorded as '?':", int((mushrooms_data["stalk_root"] == "?").s
 # %% [markdown]
 # ## Explore
 #
-# The two classes are close to equal in size. So accuracy, the share of right answers,
-# is a fair headline number. But the number that matters is how many poisonous
+# The two classes are close to equal in size. So [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share
+# of right answers, is a fair headline number. But the number that matters is how many poisonous
 # mushrooms get called edible.
 
 # %%
 mushrooms_data["class"].value_counts().rename(index={"e": "edible", "p": "poisonous"})
 
 # %%
-# Share of poisonous mushrooms for each odour and each spore-print colour
+# Share of poisonous mushrooms for each odor and each spore-print color
 fig, axes = plt.subplots(1, 2, figsize=(13, 4))
 for ax, col in zip(axes, ["odor", "spore_print_color"], strict=True):
     share = (
@@ -113,9 +113,9 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# Odour alone almost splits the two classes. Every mushroom with a creosote, fishy,
-# foul, musty, pungent or spicy smell is poisonous. Every almond or anise one is edible.
-# Only the odourless group is mixed.
+# Odor alone almost splits the two classes. Every mushroom with a creosote, fishy,
+# foul, musty, pungent, or spicy smell is poisonous. Every almond or anise one is edible.
+# Only the odorless group is mixed.
 
 # %% [markdown]
 # ## Split and encode
@@ -123,7 +123,8 @@ plt.show()
 # Split the data so both sets keep the same edible/poisonous mix. This is called a
 # stratified split.
 #
-# One-hot encoding turns each category into its own 0/1 column. Fit the encoder on
+# [One-hot encoding](../../../docs/glossary.md#fitting) turns each category into its own 0/1 column. Fit the
+# encoder on
 # the training rows only, then apply it to the test rows. That way nothing about the
 # test set leaks into the features. `handle_unknown="ignore"` turns a level never seen
 # in training into all zeros, instead of an error.
@@ -165,7 +166,7 @@ print(f"Features after encoding: {X_train_feature_count_after_encoding}")
 
 # %% [markdown]
 # One-hot encoding turns the 22 attributes into one column per level seen. Some
-# attributes have many levels. Gill colour has 12. `veil_type` has only one level in
+# attributes have many levels. Gill color has 12. `veil_type` has only one level in
 # this data, so it becomes one column that never changes.
 
 # %% [markdown]
@@ -181,16 +182,17 @@ print(f"Features after encoding: {X_train_feature_count_after_encoding}")
 # standard rule for how far to move each weight at each step. The loss is binary
 # cross-entropy, the standard one for yes/no answers.
 #
-# The loss is the error score the network tries to push down while it learns.
+# The [loss](../../../docs/glossary.md#fitting) is the error score the network tries to push down while it learns.
 #
 # Training holds back 10% of the training rows for validation, a check set the model
 # does not learn from. It stops when the validation loss has not improved for five
 # epochs (full passes over the data). It then keeps the weights from the best epoch.
-# This is early stopping. It guards against overfitting: the network memorising the
+# This is [early stopping](../../../docs/glossary.md#fitting). It guards against [overfitting](../../../docs/glossary.md#fitting): the
+# network memorizing the
 # training rows and then doing worse on new ones.
 #
 # Both networks here use the same width (128 units), batch size (32 rows per weight
-# update) and stopping rule. So any difference between them comes from the inputs.
+# update), and stopping rule. So any difference between them comes from the inputs.
 
 # %%
 HIDDEN = (128,)
@@ -216,19 +218,22 @@ plt.show()
 # By default, a mushroom is called poisonous when its poison score is 0.5 or more. Here
 # you use a safer rule. **Call a mushroom edible only when its poison score is below
 # 0.1.** Treat everything else as poisonous. The score is not calibrated: nobody checked
-# that scores of 0.1 go with real rates near 10% (see calibration in
-# `docs/glossary.md`). So 0.1 does not mean a 10% risk. It is only a stricter cut-off.
+# that scores of 0.1 go with real rates near 10% (see
+# [calibration](../../../docs/glossary.md#scores-for-predicting-categories)).
+# So 0.1 does not mean a 10% risk. It is only a stricter cut-off.
 #
 # Get the direction right. If you required a score of 0.9 before calling something
 # *poisonous*, you would do the opposite. Borderline mushrooms would be called edible.
 #
-# The results come as a confusion matrix: a table of right and wrong answers by class.
-# The report under it gives three scores per class:
+# The results come as a [confusion matrix](../../../docs/glossary.md#scores-for-predicting-categories):
+# a table of right and wrong answers by class. The report under it gives three scores
+# per class:
 #
-# * Precision: of the mushrooms called poisonous, the share that really are.
-# * Recall: of the really poisonous mushrooms, the share the model catches. This is
-#   the one that keeps people safe.
-# * F1: one score that balances the two. It is high only when both are high.
+# * [Precision](../../../docs/glossary.md#scores-for-predicting-categories): of the mushrooms called
+#   poisonous, the share that really are.
+# * [Recall](../../../docs/glossary.md#scores-for-predicting-categories) (also called sensitivity): of
+#   the really poisonous mushrooms, the share the model catches. This is the one that keeps people safe.
+# * [F1](../../../docs/glossary.md#scores-for-predicting-categories): one score that balances the two. It is high only when both are high.
 
 # %%
 poison_threshold = 0.1
@@ -336,9 +341,9 @@ print("parameters by layer, PCA:    ", count_parameters(pca_input_dim, HIDDEN))
 comparison
 
 # %% [markdown]
-# ## Why is it this easy?
+# ## Why does it score so well?
 #
-# Be suspicious of a perfect or near-perfect score. Two quick checks show where the
+# Be suspicious of a perfect or near-perfect score. Two short checks show where the
 # signal lives.
 #
 # 1. A one-attribute rule. For each attribute, learn the most common class for each of
@@ -382,7 +387,7 @@ importance.groupby(attribute).sum().sort_values(ascending=False).head(5).to_fram
 # %% [markdown]
 # ## Save and reload
 #
-# Save the PCA network in Keras's `.keras` format, load it back and check it. The
+# Save the PCA network in Keras's `.keras` format, load it back, and check it. The
 # reloaded model must give the same predictions. For real use you would also save the
 # encoder and the PCA. The network expects PCA components, not raw attributes.
 
@@ -397,29 +402,38 @@ print(f"reloaded model: test loss {loss:.4f}, accuracy {accuracy:.4f}")
 #
 # These numbers come from the full-data run (the executed notebook in this folder).
 #
-# * **Both networks make no mistakes on the test set.** With the cautious rule (edible
-#   only below a poison score of 0.1), each network gets all 1,625 test mushrooms right.
-#   No poisonous mushroom is called edible. No edible one is thrown away. Zero misses in
-#   783 poisonous mushrooms still allows a true miss rate up to about 0.4% (3 in 783).
+# * **Both networks make no mistakes on the test set.**
+#   With the cautious rule (edible only below a poison score of 0.1), each network gets
+#   all 1,625 test mushrooms right, where calling every mushroom edible would let all 783
+#   poisonous ones through.
+#   No poisonous mushroom is called edible, and no edible one is thrown away.
+#   Zero misses in 783 poisonous mushrooms still allows a true miss rate up to about
+#   0.4% (3 in 783).
+# * **The test set may flatter the networks.**
 #   The split is random, so one species can sit in both the training and the test rows.
-# * **The threshold did not have to do any work.** No test mushroom got a poison score
-#   between 0.1 and 0.9. So thresholds of 0.1, 0.5 and 0.9 give the same
-#   results. Keep the cautious rule as your default anyway. It costs nothing here and
-#   protects you on harder data.
-# * **PCA compresses well but saves little time at this size.** 95% of the variance
-#   fits in 40 components instead of 117 one-hot columns. That cuts the network from
-#   15,233 to 5,377 parameters, with no loss of accuracy. Both networks train in well
-#   under a second per epoch on a CPU. Timings from a single run vary, so treat the
-#   gap in the table as rough.
-#
-#   With networks this small, much of the time goes on fixed overhead per batch, not
-#   on maths. The PCA network also needs more epochs before early stopping (27 against
-#   19). So its total training time is not clearly lower.
-# * **Odour carries the answer.** A rule using odour alone is right on 98.6% of test
-#   mushrooms. A depth-3 decision tree reaches 98.2%. Its first question is "odourless
-#   or not". At its default cut-off of 0.5, it lets 3 poisonous mushrooms through. The
-#   network's perfect score shows how clean this data set is, not a deep pattern. Do not
-#   expect the same from mushrooms picked in the field.
+#   So the test score says little about species the model never saw.
+# * **The threshold did not have to do any work.**
+#   No test mushroom got a poison score between 0.1 and 0.9, so thresholds of 0.1, 0.5,
+#   and 0.9 give the same results.
+#   Keep the cautious rule as your default anyway: it costs nothing here and protects
+#   you on harder data.
+# * **PCA compresses the inputs with no loss of accuracy.**
+#   95% of the variance fits in 40 components instead of 117 one-hot columns.
+#   That cuts the network from 15,233 to 5,377 parameters, and both networks still get
+#   every test mushroom right.
+# * **PCA saves little training time at this size.**
+#   Both networks train in well under a second per epoch.
+#   With networks this small, much of the time goes on fixed overhead per batch, and the
+#   PCA network needs more epochs before early stopping (27 against 19).
+#   Timings from a single run vary, so its total training time is not clearly lower.
+# * **Odor carries the answer.**
+#   A rule using odor alone is right on 98.6% of test mushrooms, and a depth-3 decision
+#   tree reaches 98.2%.
+#   The network's perfect score shows how clean this dataset is, not a deep pattern.
+#   Do not expect the same from mushrooms picked in the field.
+# * **The small tree makes the dangerous mistake.**
+#   Its first question is "odorless or not".
+#   At its default cut-off of 0.5, it lets 3 poisonous mushrooms through.
 #
 # ## Reuse
 #

@@ -9,14 +9,14 @@
 # %% [markdown]
 # # Where does a city's payroll go?
 #
-# **How does a city split its pay between agencies, boroughs, job titles and years, and
+# **How does a city split its pay between agencies, boroughs, job titles, and years, and
 # where does overtime pile up?** Payroll is one of a city's biggest costs. Knowing where
 # it goes is the first step for anyone planning a budget or asking about overtime.
 #
 # New York City publishes a pay summary for every city worker since fiscal year 2014.
-# (A fiscal year is the city's budget year, which ends on 30 June.) There is one row per
-# worker per year. Each row has the agency, work borough, job title and base salary. It
-# also has what was actually paid as regular pay, overtime and other pay.
+# (A fiscal year is the city's budget year, which ends on June 30.) There is one row per
+# worker per year. Each row has the agency, work borough, job title, and base salary. It
+# also has what was actually paid as regular pay, overtime, and other pay.
 #
 # You only see group totals and averages. No single person's record is shown, and
 # names are never downloaded.
@@ -31,8 +31,6 @@
 # picked. It holds the people whose surnames sort first. Totals below are totals *of
 # the sample* only. Near the end, you check the sample's shares and medians against
 # summary figures for the whole city.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import tempfile
@@ -104,7 +102,7 @@ group_cols = ["agency_name", "work_location_borough", "title_description", "pay_
 # ## Derived pay
 #
 # What a worker was actually paid in a year is regular pay plus overtime plus other
-# pay. Other pay covers lump sums, shift extras and back pay for raises.
+# pay. Other pay covers lump sums, shift extras, and back pay for raises.
 
 # %%
 nyc["total_gross_paid"] = nyc["regular_gross_paid"] + nyc["total_ot_paid"] + nyc["total_other_pay"]
@@ -120,8 +118,9 @@ print(f"median total paid: {nyc_latest['total_gross_paid'].median():,.0f}")
 # The mean is the plain average. The median is the middle worker: half earn less, half
 # earn more. A few large values pull the mean up but barely move the median.
 #
-# Here the mean is far above the median. Many rows are part-year, hourly or seasonal
-# workers, such as poll workers and per-session teachers. The pay-basis mix (paid per year, day or hour, in %) shows how many.
+# Here the mean is far above the median. Many rows are part-year, hourly, or seasonal
+# workers, such as poll workers and per-session teachers. The pay-basis mix (paid per
+# year, day, or hour, in %) shows how many.
 
 # %%
 pay_basis_percentages = percent_of_total(nyc_latest["pay_basis"])
@@ -172,7 +171,7 @@ plt.show()
 # You can put several summaries per agency into one table, each with its own name.
 # `Std` is the standard deviation: how far a typical worker's pay sits from the
 # agency's average. A large value means pay varies a lot inside that agency.
-# `Base_Salary_Mean` mixes yearly, daily and hourly rates, so a mean of 1.00 is a rate,
+# `Base_Salary_Mean` mixes yearly, daily, and hourly rates, so a mean of 1.00 is a rate,
 # not a salary. The next section compares yearly-salary rows only.
 
 # %%
@@ -192,7 +191,7 @@ summary_stats.loc[[a for a in biggest_agencies if a in summary_stats.index]]
 # ## By borough and title
 #
 # Base salary means different things for different pay bases. It can be a yearly
-# salary, an hourly rate or a daily rate. So compare salaries using yearly-salary rows
+# salary, an hourly rate, or a daily rate. So compare salaries using yearly-salary rows
 # only.
 
 # %%
@@ -263,7 +262,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# Now the highest earners: the top 1% of rows by total pay in each year. You see only
+# Next, the highest earners: the top 1% of rows by total pay in each year. You see only
 # a summary of this group, not the rows themselves.
 
 # %%
@@ -408,33 +407,36 @@ if not settings.FAST:
 # folder).
 #
 # * **The sample is close on shares but low on salaries.** For the ten largest
-#   agencies, its shares of pay and overtime are within 4.1 points of the city-wide
-#   figures. (A point here is a percentage point: the plain gap between two
-#   percentages.) Its yearly overtime share of pay is within 0.3 points. But its median
-#   yearly salary is 5.6% to 7.9% below the city's in every year. Surname order is
-#   not random, so medians from it run low. The bullets below give city-wide figures
-#   where the check measured them.
-# * **Two agencies take almost half the money.** Fiscal year 2025 is the latest year
-#   with agency names. (The 2026 rows have none.) City-wide in 2025, teachers (DEPT OF
-#   ED PEDAGOGICAL, 31.2%) and the Police Department (17.4%) get almost half of total
-#   pay. Fire is next at 7.1%. The sample said 28.9% and 18.9%, and only 5.5% for Fire.
+#   agencies, its shares of pay and overtime are within 4.1 percentage points (the plain
+#   gap between two percentages) of the city-wide figures. Its yearly overtime share of
+#   pay is within 0.3 points, but its median yearly salary is 5.6% to 7.9% below the
+#   city's in every year. Surname order is not random, so the bullets below give
+#   city-wide figures where the check measured them.
+# * **Two agencies take almost half the money.** City-wide in fiscal year 2025, teachers
+#   (DEPT OF ED PEDAGOGICAL, 31.2%) and the Police Department (17.4%) get almost half of
+#   total pay, and Fire is next at 7.1%. The sample said 28.9% and 18.9%, and only 5.5%
+#   for Fire. 2025 is the latest year with agency names, because the 2026 rows have none.
 # * **Overtime sits mostly in uniformed services.** City-wide, the Police Department
-#   logs 36.6% of all overtime hours, Fire 17.8% and Correction 10.4%. Correction
-#   relies on it most: overtime is 29.2% of its pay, against 18.1% for Police. In the
-#   sample, police officers alone log 18.7% of the overtime hours. The data shows
-#   where overtime sits. It does not show what would reduce it.
+#   logs 36.6% of all overtime hours, Fire 17.8%, and Correction 10.4%. In the sample,
+#   police officers alone log 18.7% of the overtime hours. The data shows where
+#   overtime sits, not what would reduce it.
+# * **Correction relies on overtime most.** City-wide, overtime is 29.2% of its pay,
+#   against 18.1% for Police. So almost a third of what Correction pays is overtime.
 # * **Overtime's share of pay has grown.** City-wide, overtime was 6.0-7.4% of total
-#   pay from 2014 to 2021, and 8.1-8.6% from 2023 to 2026. In the sample, among the
-#   top 1% of earners, it rose from 16.5% (2014) to about 30% (2024-2026). In 2025,
-#   most of the 194 top-1% sample rows are Police (53), Fire (42) or Correction (41).
-#   These top-1% figures were not checked city-wide.
-# * **Yearly salaries rose steadily.** City-wide, the median yearly base salary went
-#   from 67,095 in 2014 to 91,756 in 2026 (+37%). The sample shows the same rise from
-#   a lower level. In the 2025 sample the median total pay of all rows was 47,263 and
-#   the mean was 60,247. Many rows are paid by the day or hour, which pulls the
-#   median down.
-# * In the sample, among yearly-salary rows, Manhattan has the highest median base
-#   salary of the five boroughs. The Bronx has the lowest.
+#   pay from 2014 to 2021, and 8.1-8.6% from 2023 to 2026.
+# * **Among the top 1% of earners, overtime's share has nearly doubled.** In the sample,
+#   it rose from 16.5% of their pay (2014) to about 30% (2024-2026). In 2025, most of
+#   the 194 top-1% sample rows are Police (53), Fire (42), or Correction (41). These
+#   top-1% figures were not checked city-wide.
+# * **Yearly salaries rose steadily.** City-wide, the median yearly base salary went from
+#   67,095 in 2014 to 91,756 in 2026 (+37%). The sample shows the same rise from a lower
+#   level.
+# * **Total pay in the sample has a median far below its mean.** In the 2025 sample the
+#   median total pay of all rows was 47,263 and the mean was 60,247. Many rows are paid
+#   by the day or hour, which pulls the median down.
+# * **Manhattan has the highest median base salary of the five boroughs, and the Bronx
+#   the lowest.** Among yearly-salary rows in the sample, the medians are 88,715 and
+#   65,387. Sample salaries run low, so read these as a ranking, not as city-wide pay.
 #
 # The sample is the first 300,000 rows in surname order, about 4% of each year. Its
 # sums are only a few percent of the city's real totals.

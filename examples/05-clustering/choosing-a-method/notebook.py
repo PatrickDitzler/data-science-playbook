@@ -13,20 +13,21 @@
 # groups. Which grouping method should you trust? Pick the wrong one and you can act on
 # groups that are not really there.
 #
-# Clustering means asking the computer to sort rows into groups of similar cases,
+# [Clustering](../../../docs/glossary.md#patterns-time-and-text) means asking the computer to sort rows into groups of similar cases,
 # without telling it what the groups are. There are many ways to do it. Each one has its
 # own idea of what a group looks like. So they can give very different answers on the
 # same data.
 #
 # This notebook tries four common methods:
 #
-# * **k-means:** picks k centre points and puts each row with its nearest centre. It
+# * **k-means:** picks k center points and puts each row with its nearest center. It
 #   expects round groups of similar size.
 # * **hierarchical (Ward):** starts with every row alone and keeps joining the two
 #   closest groups until k are left.
-# * **Gaussian mixture:** fits k oval-shaped clouds that may overlap and differ in size.
+# * **[Gaussian mixture](../../../docs/glossary.md#patterns-time-and-text):** fits k
+#   oval-shaped clouds that may overlap and differ in size.
 #   Gaussian means each cloud is bell-shaped: dense in the middle, thinning out.
-# * **density (HDBSCAN):** looks for crowded areas of any shape. It decides the number of
+# * **density ([HDBSCAN](../../../docs/glossary.md#patterns-time-and-text)):** looks for crowded areas of any shape. It decides the number of
 #   groups itself, and leaves rows in empty areas without a group.
 #
 # You first see them on two small made-up datasets where you know the right answer.
@@ -35,18 +36,16 @@
 # For each method you get three checks:
 #
 # * a **picture** of the groups;
-# * the **silhouette score**, from -1 to 1: how much closer each row is to its own group
+# * the **[silhouette score](../../../docs/glossary.md#patterns-time-and-text)**, from -1 to 1: how much closer each row is to its own group
 #   than to the next group. Higher means tighter, better separated groups;
-# * **stability**: run the method five more times, each time on a different random 90% of
+# * **[stability](../../../docs/glossary.md#patterns-time-and-text)**: run the method five more times, each time on a different random 90% of
 #   the rows. Then measure how well the groups agree with the first run. The score is
-#   the adjusted Rand index: 1 means the same groups, 0 means no better than chance. Groups
+#   the [adjusted Rand index](../../../docs/glossary.md#patterns-time-and-text): 1 means the same groups, 0 means no better than chance. Groups
 #   that change every time you run the method are not worth acting on.
 #
 # **Data:** two made-up datasets from scikit-learn, then the IBM HR Analytics Employee
-# Attrition sample (1,470 fictional employees created by IBM; not shared here). The FAST
-# run uses a made-up stand-in for the employees.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# Attrition sample (1,470 fictional employees created by IBM; not shared here).
+# [FAST mode](../../../docs/glossary.md#data-and-set-up) uses [stand-in data](../../../docs/glossary.md#data-and-set-up) for the employees.
 
 # %%
 import matplotlib.pyplot as plt
@@ -101,7 +100,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# Each panel shows the same points, coloured by the group a method chose. Grey crosses
+# Each panel shows the same points, colored by the group a method chose. Gray crosses
 # are points the density method left without a group.
 
 # %%
@@ -119,7 +118,7 @@ results["moons"][1]
 # * **Curved moons:** only the density method finds the true shapes (match truth 1.000).
 #   k-means cuts each moon in half (0.242, close to a chance match).
 # * **The scores can mislead.** On the moons, k-means has the highest silhouette (0.489)
-#   and perfect stability (1.000). Yet its groups are wrong. Both scores favour round
+#   and perfect stability (1.000). Yet its groups are wrong. Both scores favor round
 #   groups. So always look at the picture as well as the numbers.
 # * Hierarchical clustering is the least stable on the moons (0.682). Small changes in
 #   the data move its groups.
@@ -128,7 +127,7 @@ results["moons"][1]
 # ## Real data: employees
 #
 # Now the same four methods on four columns HR holds for everyone: age, monthly income,
-# last salary increase and years at the company. These are the columns used in the
+# last salary increase, and years at the company. These are the columns used in the
 # workforce-segments example.
 #
 # The columns are on very different scales: income is in thousands, the raise is a few
@@ -155,7 +154,7 @@ comparison
 
 # %% [markdown]
 # The density method ignores k, so its rows repeat. Below are the groups each method
-# finds with k = 4. They are drawn with PCA (principal component analysis). PCA squeezes
+# finds with k = 4. They are drawn with [PCA](../../../docs/glossary.md#patterns-time-and-text) (principal component analysis). PCA squeezes
 # the four columns into the two directions where employees differ most, so they fit on
 # a flat chart.
 
@@ -182,7 +181,7 @@ print(f"overall agreement, k-means vs Gaussian mixture (adjusted Rand index): {a
 # %% [markdown]
 # The density method found no group at its default settings. Its answer depends on two
 # settings. `min_cluster_size` is the smallest crowd that counts as a group. Here the
-# default is 2% of the rows. `min_samples` is how many close neighbours a point needs to
+# default is 2% of the rows. `min_samples` is how many close neighbors a point needs to
 # sit in a crowd. It defaults to `min_cluster_size`. Try a few values.
 
 # %%
@@ -209,31 +208,35 @@ seg.cluster_profile(employees[columns], employee_labels["k-means"])
 # %% [markdown]
 # ## Findings
 #
-# * **No dense groups at the default settings.** At its default settings the density
-#   method puts every employee in "no group". With `min_samples` = 5 it finds 2 small
-#   groups and leaves 91.5% out. With `min_samples` = 1 it finds 3 groups and leaves 10.1%
-#   out. So the answer depends on the setting. The groups below are best read as slices
+# * **The density method finds no dense groups at its default settings.** It puts
+#   every employee in "no group". With `min_samples` = 5 it finds 2 small groups and
+#   leaves 91.5% out, and with `min_samples` = 1 it finds 3 groups and leaves 10.1% out.
+#   So the answer depends on the setting, and the groups below are best read as slices
 #   of one cloud, not as separate kinds of people.
 # * **k-means gives the steadiest slices.** It has the highest silhouette at every k
-#   (0.306 at k = 4). Its stability is the best too: 0.991 at k = 4, so reruns give
-#   almost the same groups. A silhouette near 0.3 still means the groups overlap a lot.
+#   (0.306 at k = 4, against 0.232 for the Gaussian mixture and 0.241 for
+#   hierarchical). Its stability is the best too, 0.991 at k = 4, so reruns give almost
+#   the same groups. A silhouette near 0.3 still means the groups overlap a lot.
 # * **Hierarchical clustering is not reliable here.** Its stability is only 0.547 to
-#   0.628. Leave out 10% of employees and its groups reshuffle.
-# * **Five groups is too many.** At k = 5, k-means stability falls to 0.818 and the
-#   Gaussian mixture to 0.625. Reruns no longer agree on who belongs where.
+#   0.628, against 0.818 to 0.991 for k-means. Leave out 10% of employees and its
+#   groups reshuffle.
+# * **Five groups is too many.** At k = 5, k-means stability falls to 0.818 (0.991 at
+#   k = 4) and the Gaussian mixture to 0.625 (0.949 at k = 4). Reruns no longer agree
+#   on who belongs where.
 # * **Two methods partly agree.** At k = 4, 572 of the 717 employees in k-means group 1
 #   land in one Gaussian mixture group, and 294 of the 371 in group 3 do too. Overall
-#   agreement is moderate: an adjusted Rand index of 0.567. 1 means the same groups and
-#   0 means chance.
-# * **The four k-means groups, in plain words:**
+#   agreement is moderate: an adjusted Rand index of 0.567, where 1 means the same
+#   groups and 0 means chance.
+# * **The four k-means groups differ by age, pay, raise, and years of service:**
 #   1. 717 younger staff (average age 33) on lower pay with small raises (13%);
 #   2. 135 long-serving senior staff (about 22 years at the company, highest pay);
 #   3. 371 staff like group 1 in age and pay, but with big raises (20%);
 #   4. 247 older, well-paid staff (average age 50) who joined recently (about 5.5 years).
 #
 # **What this means for a decision:** an HR team can use these four k-means groups to
-# describe its staff simply. Stability alone does not show they are real groups:
-# the workforce-segments example gets the same stability with every column shuffled.
+# describe its staff in four short profiles. Stability alone does not show they are
+# real groups: the workforce-segments example gets almost the same stability with
+# every column shuffled.
 # This data has no leaving column, so it cannot say which group is at risk of leaving.
 # People near a border could belong to either group.
 

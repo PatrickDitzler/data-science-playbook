@@ -13,21 +13,20 @@
 # what it already knows about them and their car. About one customer in four claims.
 # So a model can look accurate while missing most claimants.
 #
-# This is class imbalance: one outcome is much rarer than the other. Accuracy, the share
-# of all answers that are right, then rewards a model for ignoring the rare class.
+# This is [class imbalance](../../../docs/glossary.md#data-and-set-up): one outcome is much rarer than the
+# other. [Accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share of all answers
+# that are right, then rewards a model for ignoring the rare class.
 #
-# This notebook fits a logistic regression, a standard model for yes/no outcomes. It
-# shows why accuracy is the wrong yardstick here. Then it tests two rebalancing fixes:
-# oversampling the claimants, or giving them more weight. It compares both with the
-# plain option of moving the decision threshold. The threshold is the probability at or
-# above which the model says "claim".
+# This notebook fits a [logistic regression](../../../docs/glossary.md#fitting), a standard model for yes/no
+# outcomes. It shows why accuracy is the wrong yardstick here. Then it tests two
+# rebalancing fixes: oversampling the claimants, or giving them more weight. It compares
+# both with moving the decision [threshold](../../../docs/glossary.md#scores-for-predicting-categories). The
+# threshold is the probability at or above which the model says "claim".
 #
 # **Data:** a table of 7,232 car-insurance customers. Each has a yes/no `CLAIM` flag and
 # 18 customer and vehicle attributes, most already coded 0/1. The table is not shared
-# here because its licence is unclear. Without it, the notebook runs on a made-up
-# stand-in with the same columns.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# here because its license is unclear. Without it, the notebook runs on
+# [stand-in data](../../../docs/glossary.md#data-and-set-up) with the same columns.
 
 # %%
 import matplotlib.pyplot as plt
@@ -46,7 +45,7 @@ from dskit.tabular.thresholds import balanced_weights, roc_plot, upsample_minori
 pd.set_option("display.precision", 3)
 
 # %% [markdown]
-# ## Load and summarise
+# ## Load and summarize
 #
 # | Column | Meaning |
 # |---|---|
@@ -57,7 +56,7 @@ pd.set_option("display.precision", 3)
 # | `TRAVTIME` | commute in minutes |
 # | `CAR_USE`, `BLUEBOOK`, `CAR_AGE`, `RED_CAR` | commercial use; vehicle value (dollars); vehicle age; red car |
 # | `TWC` | years as a customer |
-# | `CLM_BEF`, `REVOKED`, `MVR_PTS` | claim in the previous five years; licence ever revoked; has traffic-record points |
+# | `CLM_BEF`, `REVOKED`, `MVR_PTS` | claim in the previous five years; license ever revoked; has traffic-record points |
 
 # %%
 insurance_df = load_dataset("insurance_claims")
@@ -70,9 +69,10 @@ print(f"{len(insurance_df):,} customers, {claim_rate:.2%} filed a recent claim")
 # %% [markdown]
 # ## Split 60 / 20 / 20
 #
-# This is a train/validation/test split. The training set fits the models. The
-# validation set compares them. You use the test set once, at the end, on the chosen
-# model. A test set the model never saw gives an honest score for new customers.
+# This is a train/validation/test split. The [training set](../../../docs/glossary.md#splitting-and-validation)
+# fits the models. The validation set compares them. You use the
+# [test set](../../../docs/glossary.md#splitting-and-validation) once, at the end, on the chosen model. A test
+# set the model never saw gives an honest score for new customers.
 
 # %%
 predictors = [c for c in insurance_df.columns if c != "CLAIM"]
@@ -133,9 +133,10 @@ plt.show()
 # many times the odds of a claim are multiplied. An odds ratio of 2 doubles the odds.
 # One of 0.5 halves them.
 #
-# The table also gives a 95% confidence interval: the range of odds ratios the data
-# still fit well. The p-value is the chance of a link this strong if the attribute
-# had none. Small p-values (below 0.05) suggest the link is real.
+# The table also gives a 95% [confidence interval](../../../docs/glossary.md#statistics): the range of odds
+# ratios the data still fit well. The [p-value](../../../docs/glossary.md#statistics) is how often a link this
+# strong would appear by chance if the attribute had none. Small p-values (below 0.05)
+# suggest the link is real.
 
 # %%
 formula = "CLAIM ~ " + " + ".join(predictors)
@@ -165,15 +166,17 @@ print(f"Odds ratio for URBANICITY: {odds_ratios.loc['URBANICITY', 'odds ratio']:
 odds_ratios.sort_values("odds ratio", ascending=False)
 
 # %% [markdown]
-# ## Validation: accuracy against sensitivity
+# ## Validation: accuracy against recall
 #
 # This uses the usual 0.5 threshold: a customer is flagged if the model gives them a
 # claim probability of one half or more.
 #
-# The confusion matrix is a table of right and wrong answers by class. Here it is built
-# on the validation set. A true positive is a real claimant the model flags. From the
-# matrix comes sensitivity (also called recall): the share of real claimants the model
-# catches. Compare that with overall accuracy.
+# The [confusion matrix](../../../docs/glossary.md#scores-for-predicting-categories) is a table of right and
+# wrong answers by class. Here it is built on the validation set. A true positive is a
+# real claimant the model flags. From the matrix comes
+# [recall](../../../docs/glossary.md#scores-for-predicting-categories) (also called sensitivity, the label the
+# printouts use): the share of real claimants the model catches. Compare that with
+# overall accuracy.
 
 # %%
 lr_probs_validate = lr_model.predict(Validate)
@@ -191,9 +194,9 @@ print(f"Accuracy: {validate_summary['accuracy']:.2%}")
 print(f"Sensitivity: {validate_summary['sensitivity']:.2%}")
 
 # %%
-# The ROC (receiver operating characteristic) curve shows every threshold at once. AUC,
-# the area under that curve, is the chance that a random claimant scores higher than a
-# random non-claimant (0.5 is guessing, 1 is perfect).
+# The ROC (receiver operating characteristic) curve shows every threshold at once.
+# AUC, the area under that curve, is the chance that a random claimant scores higher
+# than a random non-claimant (0.5 is guessing, 1 is perfect).
 fpr_validate, tpr_validate, _ = roc_curve(Validate["CLAIM"], lr_probs_validate)
 roc_plot({"original model": (fpr_validate, tpr_validate)}, title="ROC, original model")
 plt.show()
@@ -204,8 +207,8 @@ print(f"AUC: {auc_value:.2f}")
 # %% [markdown]
 # ## Rebalancing the training set
 #
-# Oversampling copies claimants at random from the training set until both classes are
-# the same size. The model then sees as many claims as non-claims while it learns.
+# [Oversampling](../../../docs/glossary.md#scores-for-predicting-categories) copies claimants at random from
+# the training set until both classes are the same size. The model then sees as many claims as non-claims while it learns.
 # Leave the validation and test sets alone. They must reflect the real mix of customers.
 
 # %%
@@ -235,9 +238,10 @@ print(f"AUC: {roc_auc_score(Validate['CLAIM'], lr_probs_oversample):.2f}")
 # ### The alternative: class weights
 #
 # Instead of copying rows, you can make each claimant count for more during fitting.
-# "Balanced" weights give each class the same total weight. Each row gets
-# `n / (2 * class count)`. The model is a binomial GLM (generalised linear model). It is
-# the same logistic regression, written in a form that accepts weights.
+# These are [class weights](../../../docs/glossary.md#scores-for-predicting-categories). "Balanced" weights
+# give each class the same total weight. Each row gets `n / (2 * class count)`. The
+# model is a binomial GLM (generalized linear model). It is the same logistic
+# regression, written in a form that accepts weights.
 
 # %%
 lr_weighted = smf.glm(formula, data=Train, family=sm.families.Binomial(),
@@ -257,8 +261,8 @@ print(f"AUC: {roc_auc_score(Validate['CLAIM'], lr_probs_weighted):.2f}")
 # 4. The oversampled model.
 # 5. The class-weighted model.
 #
-# Precision is the share of flagged customers who really claim. Specificity is the share
-# of non-claimants correctly left alone. A good option keeps both high while catching
+# [Precision](../../../docs/glossary.md#scores-for-predicting-categories) is the share of flagged customers
+# who really claim. Specificity is the share of non-claimants correctly left alone. A good option keeps both high while catching
 # most claimants.
 
 # %%
@@ -303,8 +307,8 @@ pd.DataFrame(
 # %% [markdown]
 # ## Final check on the test set
 #
-# For this insurer, a missed claimant costs more than a false alarm. So sensitivity
-# matters more than accuracy. Oversampling, class weights and a lowered threshold give
+# For this insurer, a missed claimant costs more than a false alarm. So recall
+# matters more than accuracy. Oversampling, class weights, and a lowered threshold give
 # the same trade-off above. The lowered threshold needs no refit and leaves the
 # probabilities on the real claim scale. So the original model at the training claim rate
 # goes forward. The test set is used once, here.
@@ -368,29 +372,41 @@ pd.DataFrame(
 #
 # These numbers come from the full-data run (the executed notebook in this folder).
 #
-# * **Accuracy misleads.** On the validation set, predicting "no claim" for everyone is
-#   74.6% accurate, and it finds no claimant at all. The logistic model at 0.5 is barely
-#   better (77.5%). Yet it catches only 38.6% of claimants and misses the rest.
-# * **Rebalancing only shifts the threshold. It does not make a better model.**
-#   Oversampling raises sensitivity to 74.7%: about three claimants in four are caught.
-#   Accuracy drops to 70.5%. Class weights give 75.0% and 70.5%. You get the same
-#   trade-off by lowering the original model's threshold to the training claim rate
-#   (0.26): 75.0% and 70.7%, with no refit. AUC stays at 0.785 to 0.786. So the
-#   ranking of customers does not improve. Apart from the intercept, the odds ratios
-#   barely move.
-# * **Where customers live has the strongest link.** Urban customers have 11.8 times the
-#   odds of a claim (95% interval 8.7 to 16.1), with everything else held fixed. This is
-#   a link in the data, not proof that city life is the reason. Next come commercial use
-#   (2.75), a revoked licence (2.10) and a claim in the previous five years (1.68).
-#   Married customers have less than half the odds (0.46).
-# * **On the test set**, the original model at t = 0.26 catches 294 claimants.
-#   Sensitivity is 75.2%: it finds about three claimants in four. Accuracy is 72.1%.
-#   Precision is 49.0%, so about half the customers it flags really do claim. AUC is
-#   0.81: a random claimant scores above a random non-claimant about 81% of the time.
-# * **Rebalanced probabilities run high.** For the "urban family" profile the oversampled
-#   model gives 0.385 and the original model 0.185. If you need a probability, for
-#   example to set prices, use the original model.
-# * Data caveat: `CAR_AGE` has a minimum of -3, so a few vehicle ages are wrong.
+# * **Accuracy hides a model that misses most claimants.** At the 0.5 threshold, the
+#   model is 77.5% accurate on the validation set, against 74.6% for always predicting
+#   "no claim". Its recall is 38.6%, so it catches fewer than 4 claimants in 10 and
+#   misses the rest. The always-"no claim" rule catches none, so accuracy alone cannot
+#   tell them apart.
+# * **Rebalancing gives the same trade-off as lowering the threshold.** Recall and
+#   accuracy are 74.7% and 70.5% with oversampling, 75.0% and 70.5% with class weights,
+#   and 75.0% and 70.7% for the original model at a threshold of 0.26 (the training
+#   claim rate). Each catches about 3 claimants in 4, against 38.6% at 0.5, and only the
+#   lower threshold needs no refit.
+# * **Rebalancing does not rank customers any better.** AUC is 0.785 for the original
+#   model and 0.786 for both rebalanced models, against 0.5 for guessing. With any of
+#   them, a random claimant scores above a random non-claimant about 79% of the time.
+#   Apart from the intercept, the odds ratios barely move.
+# * **Living in a city has the strongest link with claiming.** Urban customers have 11.8
+#   times the odds of a claim (95% confidence interval 8.7 to 16.1), with the other
+#   attributes held fixed. An odds ratio of 1 would mean no link, so this one is large.
+#   This is a link in the data, not proof that city life is the reason.
+# * **Commercial use, a revoked license, and a past claim come next.** Their odds ratios
+#   are 2.75, 2.10, and 1.68 (a claim in the previous five years). Married customers have
+#   0.46 times the odds, less than half, with the rest held fixed. These are links in
+#   the data, not causes.
+# * **On the test set, the chosen model catches about 3 claimants in 4.** At a threshold
+#   of 0.26 it finds 294 claimants, a recall of 75.2%, where always predicting "no
+#   claim" finds none. Its precision is 49.0%, so about half the customers it flags
+#   really claim. Its accuracy, 72.1%, is a little below the always-"no claim" rule,
+#   because it accepts false alarms to find claimants.
+# * **The test set confirms the ranking.** Test AUC is 0.81, against 0.5 for guessing. A
+#   random claimant scores above a random non-claimant about 81% of the time.
+# * **Rebalanced probabilities run high.** For the "urban family" profile, the
+#   oversampled model gives 0.385 and the original model 0.185. If you need a
+#   probability, for example to set prices, use the original model. This notebook does
+#   not check how close the original model's probabilities are to real claim rates.
+# * **A few vehicle ages are wrong.** `CAR_AGE` has a minimum of -3 years. The notebook
+#   keeps these rows as they are.
 #
 # ## Reuse
 #

@@ -9,8 +9,8 @@
 # %% [markdown]
 # # A hypothesis-testing cookbook: penguins and restaurant tips
 #
-# **Is this difference real, or could it be luck?** It is the most common question in
-# data work. Get it wrong and you act on noise, or miss something that matters.
+# **Many data questions come down to whether a difference is real or could be luck.**
+# Get it wrong and you act on noise, or miss something that matters.
 #
 # To answer it, you pick a statistical test that fits your data. This notebook covers
 # the everyday cases on two small public datasets:
@@ -34,15 +34,13 @@
 # The effect sizes you meet here:
 # * Cohen's d (d_z for paired data): the gap between averages, in standard deviations.
 # * Rank-biserial r: from -1 to 1, how often values in one group beat the other's.
-# * Cohen's w and Cramer's V: how far counts sit from "no link", from 0 upwards.
+# * Cohen's w and Cramer's V: how far counts sit from "no link", from 0 upward.
 # * Eta squared and epsilon squared: the share of variation that lines up with the group.
 #
 # Labels such as "small" or "large" are rough conventions, not rules.
 #
 # **Data:** Palmer penguins (CC0) and the restaurant tips data from Bryant and Smith
 # (1995), both loaded through seaborn.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -236,8 +234,8 @@ pd.DataFrame(
 ).set_index("bills")  # fmt: skip
 
 # %% [markdown]
-# How fragile is the percentage result? Drop the most generous tips a few at a time
-# and rerun the t-test. A bootstrap confidence interval shows the plausible range for
+# To see how fragile the percentage result is, drop the most generous tips a few at a
+# time and rerun the t-test. A bootstrap confidence interval shows the plausible range for
 # the mean. It draws a new sample of bills from the data many times, allowing the same
 # bill to be picked twice. The spread of those means shows how much the mean could
 # move.
@@ -292,9 +290,8 @@ smoker_time.details["table"]
 #
 # Does flipper length differ between the three penguin species? ANOVA (analysis of
 # variance) answers "is at least one average different?". Tukey HSD (honestly
-# significant difference) then compares
-# every pair. It keeps the overall chance of a false alarm at 5%, even across many
-# comparisons.
+# significant difference) then compares every pair. It keeps the overall chance of a
+# false alarm at 5%, even across many comparisons.
 #
 # The ANOVA effect size is eta squared: the share of all the variation in flipper
 # length that lines up with species. 0 means none, 1 means all of it.
@@ -305,7 +302,7 @@ normality_by_group(penguins, "species", "flipper_length_mm")
 
 # %% [markdown]
 # Gentoo fails the Shapiro-Wilk check, but you keep ANOVA here. Its skew is mild, the
-# groups are large and the spreads match, and ANOVA tolerates that well. The
+# groups are large, and the spreads match. ANOVA tolerates that well. The
 # Kruskal-Wallis test below is the rank-based check on that choice.
 
 # %%
@@ -334,7 +331,7 @@ print(day_anova)
 #
 # `compare_groups` checks for a bell curve and for equal spread. It then picks the
 # parametric or the rank-based test. A group of 30 or more rows with mild skew counts
-# as bell-shaped enough, the same judgement as for flipper length above. It returns
+# as bell-shaped enough, the same judgment as for flipper length above. It returns
 # both tests, so you can check its choice. The checks it ran are in the result too.
 
 # %%
@@ -396,42 +393,48 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 # These numbers come from the run on the full data (the executed notebook in this
 # folder).
 #
-# * **This waiter's diners tip a little above 15% per party, but not per dollar.** The
-#   average tip is 16.1% of the bill (one-sample t p = 0.006; signed-rank p = 0.016).
-#   The 95% bootstrap interval runs from 15.3% to 16.9%. The effect is tiny (Cohen's
-#   d 0.18). d is the gap in standard deviations, and below 0.2 counts as negligible.
-#   In dollars against 15% of each bill, the average gap is $0.03 (paired t p = 0.665).
-# * **The percentage result sits in the small bills and is fragile.** Bills at or
-#   below the median ($17.80) average 17.7% (p < 0.001). Larger bills average 14.5%
-#   (p = 0.254). Dropping the 5 most generous tips moves p to 0.0497. This is one
-#   waiter's tables, so it says little about tips elsewhere.
-# * **No evidence that smokers and non-smokers tip a different share.** 16.3% against
-#   15.9% (Welch p = 0.682, d = 0.06). Smokers' tips vary far more (Levene p < 0.001,
-#   variance ratio 4.5). This sample detects gaps of d = 0.37 or more, about 2.3
-#   percentage points, 80% of the time. A smaller gap could go unseen. There is no
-#   evidence of a gap by day either (Kruskal-Wallis p = 0.607, epsilon squared 0.008).
-#   Epsilon squared is the rank-based share of variation tied to the day, so day
-#   accounts for almost none of it. Only 19 meals fall on a Friday.
-# * **Species goes with most of the variation in penguin flipper length.** One-way
-#   ANOVA gives eta squared = 0.775: species lines up with about 78% of the variation in
-#   flipper length. Gentoo fails the bell-curve check (Shapiro
-#   p = 0.0018), but its skew is mild and Kruskal-Wallis agrees (p < 0.001). Tukey HSD
-#   separates all three pairs. The gaps run from 5.7 mm (Adelie against Chinstrap) to
-#   27.1 mm (Adelie against Gentoo).
-# * **Species and island are strongly linked** (Cramer's V 0.65, on a 0 to 1 scale
-#   where 0 means no link and 1 means island fully tells you species). In this sample,
-#   Gentoo penguins were seen only on Biscoe and Chinstraps only on Dream. Male Adelie
-#   penguins outweigh females (4,043 g against 3,369 g, d = 2.17). That gap is more than
-#   two standard deviations, a very large effect.
-# * The recorded bills are not spread evenly across days (goodness of fit p < 0.001,
-#   Cohen's w 0.42; only 19 Friday bills). Cohen's w measures how far the counts sit
-#   from an even split, and 0.42 is a medium-to-large gap. That tells you more about
-#   when the data was collected than about the restaurant.
-# * `compare_groups` makes the same call you make by hand. For bill length by species,
-#   Gentoo fails the bell-curve check (Shapiro p = 0.0199), but its skew is mild and the
-#   group is large. So `compare_groups` picks ANOVA (eta squared 0.707). Kruskal-Wallis
-#   agrees (epsilon squared 0.714). The rank-based pairwise follow-up with Holm
-#   separates all three pairs, as Tukey does.
+# * **This waiter's diners tip a little above 15% per party, but the gap is negligible.**
+#   The average tip is 16.1% of the bill (one-sample t p = 0.006, signed-rank p = 0.016),
+#   with a 95% bootstrap interval of 15.3% to 16.9%. The effect size is Cohen's d 0.18,
+#   the gap in standard deviations, and below 0.2 counts as negligible. In dollars
+#   against 15% of each bill, the average gap is $0.03 (paired t p = 0.665).
+# * **The percentage result sits in the small bills and is fragile.** Bills at or below
+#   the median ($17.80) average 17.7% (p < 0.001), and larger bills average 14.5%
+#   (p = 0.254). Dropping the 5 most generous tips moves p from 0.006 to 0.0497, only
+#   slightly under the 0.05 cut-off. This is one waiter's tables, so it says little
+#   about tips elsewhere.
+# * **There is no evidence that smokers and non-smokers tip a different share.** They
+#   tip 16.3% and 15.9% of the bill (Welch p = 0.682, d = 0.06). This sample detects
+#   gaps of d = 0.37 or more, about 2.3 percentage points, 80% of the time. A smaller
+#   gap could go unseen.
+# * **Smokers' tip percentages vary far more than non-smokers'.** Levene's test gives
+#   p < 0.001, and the variance ratio is 4.5. So one group's variance is 4.5 times the
+#   other's, which is why Welch's t-test is the right choice here.
+# * **There is no evidence that the tip share differs by day.** Kruskal-Wallis gives
+#   p = 0.607 and epsilon squared 0.008. Epsilon squared is the rank-based share of
+#   variation tied to the day, so day accounts for almost none of it. Only 19 meals
+#   fall on a Friday.
+# * **Species goes with most of the variation in penguin flipper length.** One-way ANOVA
+#   gives eta squared = 0.775, so species lines up with about three quarters of the
+#   variation. Tukey HSD separates all three pairs, with gaps from 5.7 mm (Adelie
+#   against Chinstrap) to 27.1 mm (Adelie against Gentoo). Gentoo fails the bell-curve
+#   check (Shapiro p = 0.0018), but its skew is mild and Kruskal-Wallis agrees
+#   (p < 0.001).
+# * **Species and island are strongly linked.** Cramer's V is 0.65, on a 0 to 1 scale
+#   where 0 means no link and 1 means island fully tells you species. In this sample,
+#   Gentoo penguins were seen only on Biscoe and Chinstraps only on Dream.
+# * **Male Adelie penguins are much heavier than females.** They average 4,043 g against
+#   3,369 g (d = 2.17). That gap is more than two standard deviations, a very large
+#   effect.
+# * **The recorded bills are not spread evenly across days.** The goodness-of-fit test
+#   gives p < 0.001 and Cohen's w 0.42, a medium gap from an even split, with only 19
+#   Friday bills. That tells you more about when the data was collected than about the
+#   restaurant.
+# * **`compare_groups` makes the same call you make by hand.** For bill length by
+#   species, Gentoo fails the bell-curve check (Shapiro p = 0.0199), but its skew is mild
+#   and the group is large, so it picks ANOVA (eta squared 0.707). Kruskal-Wallis agrees
+#   (epsilon squared 0.714). The rank-based pairwise follow-up with Holm separates all
+#   three pairs, as Tukey does.
 #
 # ## Reuse
 #

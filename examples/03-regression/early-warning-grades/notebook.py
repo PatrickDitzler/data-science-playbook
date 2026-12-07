@@ -10,17 +10,17 @@
 # # How early can a school flag students at risk?
 #
 # If a school waits for the final exam to find out who is struggling, it has waited
-# too long. This notebook asks how well you can predict a student's final maths grade
+# too long. This notebook asks how well you can predict a student's final math grade
 # (`G3`, on a 0-20 scale). The school year has three terms. You try at three moments:
 #
-# * **at enrolment**, from background, habits and past failures alone;
+# * **at enrollment**, from background, habits, and past failures alone;
 # * **after the first term**, when the first-term grade (`G1`) is known;
 # * **after the second term**, when `G2` is known too, about two-thirds of the way
 #   through the year.
 #
 # Once a term grade is known, a rule needs no model at all. Copy the latest term grade
 # as the final grade. Any model has to beat that rule to be worth using. At
-# enrolment no such rule exists, so that is where a model could help most.
+# enrollment no such rule exists, so that is where a model could help most.
 #
 # A school acts on a yes/no flag, not on a predicted grade. So the test section also
 # counts how many students who went on to fail each model would have flagged. Failing
@@ -29,8 +29,6 @@
 #
 # **Data:** UCI Student Performance (mathematics course), Cortez and Silva (2008),
 # licensed CC BY 4.0. 395 students from two Portuguese secondary schools.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -101,7 +99,7 @@ print(f"train: {len(X_train)} students, test: {len(X_test)} students")
 # %% [markdown]
 # ## Explore the training set
 #
-# The columns fall into three groups. Each group gets its own plot type now and its own
+# The columns fall into three groups. Each group gets its own plot type here and its own
 # preparation later:
 #
 # * **numerical:** real amounts, such as age;
@@ -159,7 +157,7 @@ _ = target_vs_feature_grid(target_col, train, ordinal_data, "ordinal", num_cols=
 # * **numerical:** age and the earlier term grades. The feature builder below adds
 #   workday and weekend alcohol use (`Dalc`, `Walc`) into one `alcohol_total` score.
 # * **not used: absences.** The public UCI file has one `absences` column, counted over
-#   the whole school year. So you would not know it at enrolment or after term 1 or 2.
+#   the whole school year. So you would not know it at enrollment or after term 1 or 2.
 #   It also acts like a record of the outcome. In the training set, every student with
 #   a final grade of 0 has 0 recorded absences (next cell). Those students most likely
 #   stopped coming, not attended perfectly. Using it would let the models peek at the
@@ -252,7 +250,7 @@ for moment, preprocessor in preprocessors.items():
 # The four models, in one line each:
 #
 # * **Linear regression:** a weighted sum of the inputs.
-# * **Lasso:** linear regression that shrinks weak weights to zero (regularisation),
+# * **Lasso:** linear regression that shrinks weak weights to zero (regularization),
 #   so it uses fewer inputs.
 # * **SVR (support-vector regression):** fits a band around the data and ignores
 #   misses smaller than the band.
@@ -260,7 +258,7 @@ for moment, preprocessor in preprocessors.items():
 #   misses.
 #
 # Gradient boosting is held back (shallow trees, at least 20 students per leaf). Each
-# fold trains on only about 200 students. Deep trees can memorise those and then do
+# fold trains on only about 200 students. Deep trees can memorize those and then do
 # badly on new students. That is called overfitting.
 
 # %%
@@ -308,7 +306,7 @@ print(f"final = second-term grade, training students: RMSE {rmse(y_train, X_trai
 # search tries every combination and keeps the one with the best cross-validated score.
 #
 # This grid has 60 combinations. It tries both kernels (shapes of fit), three values of
-# `C` and five of `epsilon`. The RBF (radial basis function) kernel also gets three
+# `C`, and five of `epsilon`. The RBF (radial basis function) kernel also gets three
 # values of `gamma`. Each setting controls how closely the model follows the training data. You
 # only need the best combination, not their meaning.
 #
@@ -453,11 +451,10 @@ print(
 # gradient boosting after term 1, the moment a school can still act. It tells you
 # which inputs this kind of model leans on. It does not explain the SVR's predictions.
 #
-# * **SHAP** (SHapley Additive exPlanations) splits each prediction into a
-#   contribution from each input, in grade points. The average prediction plus the
-#   contributions add up to the prediction.
-# * **LIME** (Local Interpretable Model-agnostic Explanations) fits a small
-#   straight-line model on made-up rows drawn from the training data, weighted towards
+# * **SHAP** splits each prediction into a contribution from each input, in grade
+#   points. The average prediction plus the contributions add up to the prediction.
+# * **LIME** fits a small
+#   straight-line model on made-up rows drawn from the training data, weighted toward
 #   rows like this one. It is random, so you run it with five seeds and check that
 #   they agree. A seed fixes the random draws so a run repeats.
 #
@@ -553,7 +550,7 @@ print(dep.groupby(top)["contribution"].mean().round(2).to_dict())
 # Red bars push the prediction up, blue bars push it down.
 #
 # LIME is random. The spread table reruns it with five seeds and shows each weight's
-# mean, lowest and highest value. `same_sign` is the share of runs that agree with the
+# mean, lowest, and highest value. `same_sign` is the share of runs that agree with the
 # mean's sign. A range that crosses zero is noise. The last line flips `school` for
 # every test student and checks whether any prediction moves.
 
@@ -593,45 +590,53 @@ plt.show()
 # These numbers come from the run on the full data (the executed notebook in this
 # folder).
 #
-# * **At enrolment the models know little, and this is where they matter.** No term
-#   grade exists yet, so there is no copy rule. The tuned SVR misses by **4.21
-#   points** on the 0-20 scale (test RMSE). Always guessing the training average misses
-#   by 4.55. On 79 test students that gain (0.35 points) could be chance. Its 95%
-#   bootstrap interval runs from -0.01 to 0.74, which includes no gain at all.
-#   Cross-validation shows a small gain (SVR 4.28 ± 0.04 against 4.59 for the average).
-#   The enrolment flag catches 13 of the 27 students who failed, so it misses half.
+# * **At enrollment the models know little, and this is where they matter.** The tuned
+#   SVR misses by **4.21 points** on the 0-20 scale (test RMSE), against 4.55 for always
+#   guessing the training average. On 79 test students that gain (0.35 points) could be
+#   chance: its 95% bootstrap interval runs from -0.01 to 0.74, which includes no gain.
+#   Cross-validation shows a small gain too (SVR 4.28 ± 0.04 against 4.59 for the
+#   average).
+# * **A flag at enrollment misses about half the students who go on to fail.** The SVR's
+#   enrollment flag catches 13 of the 27 students who failed (recall 0.481), with
+#   precision 0.619. So it finds about half of them, and about 6 in 10 flagged students
+#   did fail. No term grade exists yet, so there is no copy rule to fall back on.
 # * **Once a term grade is known, the models add nothing measurable.** Copying the
-#   second-term grade misses by **2.07 points** on the test students. The tuned SVR
-#   misses by 2.13 and linear regression by 2.15. After term 1, copying `G1` misses by
-#   2.40, against 2.55 and 2.63. Both SVR gains over the copy rule have intervals that
-#   cross zero, so neither is a real gain. On the training students the copy rules
-#   score 1.99 and 2.90. That is level with cross-validated linear regression
-#   (1.88 ± 0.11 and 2.77 ± 0.34). The flag "second-term grade under 10" catches 26 of
-#   the 27 who failed with 32 flags. Its precision is 0.81: 81% of flagged students
-#   did fail. The SVR catches all 27 with 36 flags (precision 0.75, so 75%). So a
-#   school can use the latest term grade as it is.
-# * **Students with a final grade of 0 need their own model.** All 33 training students
-#   with a final grade of 0 have 0 recorded absences. The absence count covers the whole
-#   year, so it would leak end-of-year information. That is why it was left out. Five
-#   test students have a final grade of 0 (they did not sit the final exam). Leave them
-#   out and the after-term-2 RMSE falls to 1.14. A real early-warning system should
-#   predict "does not sit the exam" separately.
-# * **A tree model leans almost entirely on the first-term grade.** This explains
-#   gradient boosting after term 1 (test RMSE 2.70; cross-validation 2.75 against 2.77
-#   for linear regression). SHAP gives `G1` 69% of all credit. On average it moves a
-#   prediction by 3.27 grade points. Past failures come second (0.46). Permutation importance agrees
-#   on the top two. Below them the rankings disagree, and shuffling any other input
-#   raises test RMSE by under 0.08 points. Flipping `school` changes no prediction
-#   (0.00 points), so any `school` weight from LIME is sampling noise.
+#   second-term grade misses by **2.07 points** on the test students, against 2.13 for
+#   the tuned SVR and 2.15 for linear regression. After term 1, copying `G1` misses by
+#   2.40, against 2.55 and 2.63. Both SVR gains over the copy rule have 95% intervals
+#   that cross zero, so neither is a real gain.
+# * **On the training students, the copy rules are level with linear regression.** The
+#   copy rules score 1.99 (after term 2) and 2.90 (after term 1), against 1.88 ± 0.11
+#   and 2.77 ± 0.34 for cross-validated linear regression. Each gap is no bigger than
+#   the fold-to-fold spread, so you cannot tell them apart.
+# * **A school can use the latest term grade as it is.** The flag "second-term grade
+#   under 10" catches 26 of the 27 who failed with 32 flags (precision 0.81). So 81% of
+#   flagged students did fail. The SVR catches all 27, but with 36 flags (precision
+#   0.75).
+# * **Students with a final grade of 0 need their own model.** Five test students have a
+#   final grade of 0 (they most likely did not sit the final exam). Leave them out and
+#   the after-term-2 RMSE of the SVR falls from 2.13 to 1.14. A real early-warning
+#   system should predict "does not sit the exam" separately.
+# * **The absence count is left out because it leaks the outcome.** All 33 training
+#   students with a final grade of 0 have 0 recorded absences. The count covers the
+#   whole year, so it would let the models see end-of-year information.
+# * **A tree model leans almost entirely on the first-term grade.** In gradient boosting
+#   after term 1 (test RMSE 2.70; cross-validation 2.75 against 2.77 for linear
+#   regression), SHAP gives `G1` 69% of all credit. On average `G1` moves a prediction
+#   by 3.27 grade points, and past failures come second (0.46). Permutation importance
+#   agrees on the top two, but below them the rankings disagree.
+# * **The other inputs barely matter to the tree model.** Shuffling any input other than
+#   the top two raises test RMSE by under 0.08 points. Flipping `school` changes no
+#   prediction (0.00 points), so any `school` weight from LIME is sampling noise.
 # * **For one student, SHAP and LIME agree only on the two largest inputs.** The model
-#   predicts 9.82, just under the pass mark; the final grade was 6. A `G1` of 8 pulls
-#   the prediction down (SHAP -2.33, LIME -6.63). School support pushes it up (1.32 and
-#   0.92). Below that they differ: LIME gives age 0.82 (0.73 to 0.90 across seeds), SHAP
-#   only 0.27.
-# * **This explains the model, not the world.** A contribution is not a cause. The
-#   model adds points for school support; that does not mean support raises grades. In
-#   the exploration plots, past class failures are the clearest signal outside grades.
-#   These are patterns in one sample, so do not single out students on them alone.
+#   predicts 9.82, slightly under the pass mark, and the final grade was 6. A `G1` of 8
+#   pulls the prediction down (SHAP -2.33, LIME -6.63), and school support pushes it up
+#   (1.32 and 0.92). Below that they differ: LIME gives age 0.82 (0.73 to 0.90 across
+#   seeds), SHAP only 0.27.
+# * **This explains the model, not the world.** A contribution is not a cause: the model
+#   adds points for school support, but that does not mean support raises grades. In the
+#   exploration plots, past class failures are the clearest signal outside grades. These
+#   are patterns in one sample, so do not single out students on them alone.
 #
 # ## Reuse
 #
@@ -639,4 +644,4 @@ plt.show()
 # * Functions: `dskit.tabular.pipelines.build_preprocessor`,
 #   `dskit.tabular.model_selection.compare_models` and `tune`,
 #   `dskit.tabular.metrics.regression_report`, `dskit.eda.plots.target_vs_feature_grid`,
-#   `correlation_heatmap`, `residual_plot`, `dskit.explain` (SHAP, LIME and their checks).
+#   `correlation_heatmap`, `residual_plot`, and `dskit.explain` (SHAP, LIME, and their checks).

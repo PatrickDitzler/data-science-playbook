@@ -9,7 +9,7 @@
 # %% [markdown]
 # # What do reality-competition winners have in common?
 #
-# **Is there a "type" of person who wins *Survivor*?** Fans argue about it every season.
+# **This notebook asks whether there is a "type" of person who wins *Survivor*.**
 # The data lets you check whether winners really differ from the players they beat, or
 # whether the gaps are small enough to be luck.
 #
@@ -28,11 +28,9 @@
 # Along the way you see two ways to store a text category for analysis: as a pandas
 # category, and as one 0/1 column per letter.
 #
-# **Data:** tables from the open-source `survivoR` R package (MIT licence), exported
+# **Data:** tables from the open-source `survivoR` R package (MIT license), exported
 # to Excel. The workbook is not copied into this repo. FAST mode uses made-up stand-in
 # data with five of the sheets.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -161,8 +159,8 @@ letter_share.round(1)
 
 # %% [markdown]
 # With under 40 winners, a gap of a few people can appear by chance. A binomial test
-# asks: if winners were picked at random from all contestants, how often would you
-# see a count this far from the expected one? That chance is the p-value.
+# works out how often you would see a count this far from the expected one, if winners
+# were picked at random from all contestants. That chance is the p-value.
 #
 # A small p-value means luck alone rarely gives a gap this big. Below 0.05 (1 in 20)
 # is the usual bar for calling a gap "significant".
@@ -302,28 +300,33 @@ unanimous[unanimous["votes_against"] == 0]
 # These numbers come from the run on the full data (the executed notebook in this
 # folder).
 #
-# * **No age gap is significant.** 39.0% of winners were in their 30s when they
-#   played, against 27.9% of all contestants. That is 16 winners where 11.4 were
-#   expected. A binomial test gives p = 0.12: pure luck would give a gap this big
-#   about 12% of the time. Only 5 of 41 winners were 40 or over, where 10.4 were
-#   expected (p = 0.070). Neither passes the usual 0.05 bar, and five gaps were
-#   checked. Mean age is 31 for winners and 33 overall. Treat the age pattern as a
-#   hint, not a result.
+# * **No age gap is significant.** 39.0% of winners were in their 30s when they played,
+#   against 27.9% of all contestants: 16 winners where 11.4 were expected. A binomial
+#   test gives p = 0.12, so pure luck would give a gap this big about 12% of the time.
+#   Five gaps were checked and none passes the usual 0.05 bar, so treat the age pattern
+#   as a hint, not a result.
+# * **Fewer winners are 40 or over than expected, but the gap could be luck.** Only 5 of
+#   41 winners were 40 or over, where 10.4 were expected (p = 0.070). Mean age is 31 for
+#   winners and 33 overall. The p-value is above the 0.05 bar, and this is one of five
+#   gaps checked.
 # * **No personality gap is significant either.** Of the 39 winners with a known type,
-#   61.5% are extroverts (53.6% of 606 contestants). 51.3% are intuitive (44.9%). Only
-#   43.6% are feeling types (54.5%). Both groups split the same on perceiving/judging
-#   (59%). With 39 winners, an 8-point gap is about three people. The binomial tests
-#   give p = 0.20 to 1.00, so these gaps fit chance.
-# * **Unanimous juries are rare:** 5 of 41 seasons. Only 2 of those winners (seasons 18
-#   and 26) also never got a vote at tribal council, the "perfect game".
-# * Two people have won twice.
-# * The category type keeps 16 labels in one column. The letter split gives 4 columns.
-#   Only the letter split lets you compare winners with everyone at a glance. So use it
-#   when the parts of a code each mean something.
+#   61.5% are extroverts, against 53.6% of 606 contestants. With 39 winners, an 8-point
+#   gap is about three people. The binomial tests give p = 0.20 to 1.00 across the four
+#   letters, so these gaps fit chance.
+# * **On the other letters, winners differ from everyone else by chance-sized gaps.**
+#   51.3% of winners are intuitive (44.9% of all contestants), 43.6% are feeling types
+#   (54.5%), and 59.0% are perceiving types (59.9%). None of these gaps passes the 0.05
+#   bar.
+# * **Unanimous juries are rare.** 5 of 41 seasons had one. Only 2 of those winners
+#   (seasons 18 and 26) also never got a vote at tribal council, the "perfect game".
+# * **Two people have won twice.**
+# * **Split a code into letters when each letter means something.** The category type
+#   keeps 16 labels in one column, and the letter split gives 4 columns. Only the letter
+#   split lets you compare winners with everyone at a glance.
 #
 # ## Reuse
 #
 # * Template: `templates/01-data-wrangling/excel_multisheet.py`. It loads every sheet,
-#   tidies names, summarises and joins sheets, and turns a text category into numbers.
+#   tidies names, summarizes and joins sheets, and turns a text category into numbers.
 # * Functions: `dskit.wrangle.merging.normalise_names` (tidies every sheet and column
 #   name in one call), `split_and_encode_letters`.

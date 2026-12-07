@@ -7,19 +7,20 @@
 # ---
 
 # %% [markdown]
-# # Splitting employees into segments for HR programmes
+# # Splitting employees into segments for HR programs
 #
-# Can a workforce be split into a few groups that each need a different HR programme?
-# One programme treats a 25-year-old new hire and a 50-year-old senior manager the same
-# way. Groups that are real would let HR aim each programme at the right people.
+# Can a workforce be split into a few groups that each need a different HR program?
+# One program treats a 25-year-old new hire and a 50-year-old senior manager the same
+# way. Groups that are real would let HR aim each program at the right people.
 #
-# This notebook splits employees into groups, called segments or clusters. It uses four
-# numbers HR already holds for everyone: age, monthly income, last salary increase and
+# This notebook splits employees into groups, called segments or clusters
+# ([clustering](../../../docs/glossary.md#patterns-time-and-text)). It uses four
+# numbers HR already holds for everyone: age, monthly income, last salary increase, and
 # years at the company.
 #
 # Two methods run side by side: k-means and Ward hierarchical clustering. You compare
 # the segments they find. Then you check whether the split is any clearer than one made
-# on data with no groups. Each segment is described in plain terms that a programme
+# on data with no groups. Each segment is described in plain terms that a program
 # owner can use.
 #
 # The copy used here has its attrition column (who left) removed. So this notebook
@@ -27,9 +28,7 @@
 #
 # **Data:** IBM HR Analytics Employee Attrition sample data. The 1,470 employees are
 # fictional, created by IBM data scientists (also published on Kaggle). The data is not
-# shared here. The FAST run uses a made-up stand-in with the same columns.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# shared here. [FAST mode](../../../docs/glossary.md#data-and-set-up) uses [stand-in data](../../../docs/glossary.md#data-and-set-up) with the same columns.
 
 # %%
 import matplotlib.pyplot as plt
@@ -96,12 +95,12 @@ hr_scaled.describe().loc[["mean", "std"]].round(3)
 # %% [markdown]
 # ## How many segments?
 #
-# The elbow plot shows, for k = 1 to 10 segments, how spread out employees are inside
+# The [elbow plot](../../../docs/glossary.md#patterns-time-and-text) shows, for k = 1 to 10 segments, how spread out employees are inside
 # their segments. The measure is the within-cluster sum of squares (`wss`): the total
-# squared distance from each employee to their segment's centre. Lower means tighter
+# squared distance from each employee to their segment's center. Lower means tighter
 # segments. Look for the "elbow", where adding segments stops helping much.
 #
-# The silhouette score asks a second question. How much closer is each employee to
+# The [silhouette score](../../../docs/glossary.md#patterns-time-and-text) asks a second question. How much closer is each employee to
 # their own segment than to the next-nearest one? It runs from -1 to 1. Higher is
 # better.
 
@@ -126,7 +125,7 @@ elbow_table.merge(silhouette_df, on="k", how="left").set_index("k").T
 # %% [markdown]
 # ## k-means with four segments
 #
-# Four segments is a practical number for designing programmes. k-means starts from
+# Four segments is a practical number for designing programs. k-means starts from
 # random points, so you restart it many times. That way one unlucky start cannot decide
 # the result.
 
@@ -188,8 +187,8 @@ silhouette_summary(hr_scaled, k4).T
 #
 # * the lowest and highest between/within ratio;
 # * the mean silhouette;
-# * stability: k-means is rerun on five random 90% subsets of the rows. The adjusted
-#   Rand index compares each result with the full-data groups. 1 means the same groups,
+# * [stability](../../../docs/glossary.md#patterns-time-and-text): k-means is rerun on five random 90% subsets of the rows. The
+#   [adjusted Rand index](../../../docs/glossary.md#patterns-time-and-text) compares each result with the full-data groups. 1 means the same groups,
 #   0 means no more alike than chance.
 
 # %%
@@ -361,8 +360,8 @@ plt.show()
 # %% [markdown]
 # ### Other methods
 #
-# Two more methods give a wider view. A Gaussian mixture fits oval groups that may
-# overlap. HDBSCAN looks for dense areas and leaves rows outside them with no group.
+# Two more methods give a wider view. A [Gaussian mixture](../../../docs/glossary.md#patterns-time-and-text) fits oval groups that
+# may overlap. [HDBSCAN](../../../docs/glossary.md#patterns-time-and-text) looks for dense areas and leaves rows outside them with no group.
 # Stability is the same subset test as above.
 
 # %%
@@ -372,7 +371,7 @@ methods_table
 # %% [markdown]
 # HDBSCAN's answer depends on its settings. `min_cluster_size` is the smallest crowd
 # that counts as a group (here 2% of the rows). `min_samples` is how many close
-# neighbours a point needs to sit in a crowd, and defaults to `min_cluster_size`.
+# neighbors a point needs to sit in a crowd, and defaults to `min_cluster_size`.
 
 # %%
 default_size = max(10, round(0.02 * len(hr_scaled)))
@@ -392,7 +391,8 @@ pd.DataFrame(density_rows)
 #
 # These numbers come from the full-data run (the executed notebook in this folder).
 #
-# * **Four readable segments.** k-means with k = 4 splits the 1,470 employees like this:
+# * **k-means with k = 4 gives four readable segments.** It splits the 1,470 employees
+#   like this:
 #   * 717 *early-career staff on standard raises*: average age 32.7, $4,544 a month,
 #     13.0% raise, 5.6 years. None of them has a rating of 4.
 #   * 371 *early-career staff on high raises*: similar age and pay, but a 20.0% raise.
@@ -403,35 +403,39 @@ pd.DataFrame(density_rows)
 #   * 135 *long-tenure leaders*: 21.6 years, $14,639 a month.
 # * **The high-raise segment is largely a rating split.** In this data, a raise of 20%
 #   or more goes with a rating of 4 for all 226 rating-4 employees. So that segment
-#   mostly restates the performance rating. A programme owner can use the rating directly.
-# * **Treat the segments as a convenient split, not a discovery.** The between/within
-#   ratios run from 1.32 to 2.75: outsiders sit that many times farther away than
-#   fellow members. That proves nothing on its own. Shuffling each column on its own
-#   removes every link between columns. That data still gives ratios of 1.37 to 1.92.
-#   Its mean silhouette is 0.28, close to 0.31 here. So the real segments are barely
-#   tighter than ones cut from shuffled data. Correlated Gaussian noise gives ratios of
-#   1.33 to 2.05.
-# * **k = 4 is a choice made for programme design.** k = 2 scores higher (silhouette
-#   0.39) and the elbow is gradual. At its default settings HDBSCAN finds 0 dense
-#   groups and leaves 100.0% of employees without one. With `min_samples` = 1 it finds
-#   3 groups and leaves about 10% out, so that answer depends on the setting.
+#   mostly restates the performance rating, and a program owner can use the rating
+#   directly.
+# * **The between/within ratios prove nothing on their own.** They run from 1.32 to
+#   2.75: outsiders sit that many times farther away than fellow members. Shuffled
+#   columns, which keep each column's shape but lose every link between columns, still
+#   give 1.37 to 1.92, and correlated Gaussian noise gives 1.33 to 2.05.
+# * **The real segments are barely tighter than ones cut from shuffled data.** The mean
+#   silhouette is 0.31, against 0.28 for shuffled columns and 0.17 for Gaussian noise.
+#   Treat the segments as a convenient split, not a discovery.
+# * **k = 4 is a choice made for program design.** k = 2 scores higher (silhouette
+#   0.39, against 0.31 at k = 4), and the elbow is gradual.
+# * **HDBSCAN finds no dense groups at its default settings.** It leaves 100.0% of
+#   employees without a group. With `min_samples` = 1 it finds 3 groups and leaves about
+#   10% out, so that answer depends on the setting.
 # * **Repeatability does not show real structure.** On random 90% subsets, k-means gives
-#   almost the same segments (adjusted Rand index 0.99). Shuffled columns score 0.98 and
-#   correlated noise 0.95. So stable slices can come from column shapes alone.
+#   almost the same segments (adjusted Rand index 0.99). Shuffled columns score 0.98
+#   and correlated noise 0.95, so stable slices can come from column shapes alone.
 # * **Membership depends on scaling.** Logging income and years before z-scoring gives
-#   different segments. They agree with the plain run only at an adjusted Rand index of
-#   0.462. That is about halfway between chance (0) and the same groups (1). The
-#   silhouette is lower too (0.232). Pick the scaling before naming segments.
-# * **Ward clustering matches two segments well and two loosely.** The standard-raise and
-#   high-raise groups match both ways (80.1% and 98.4% one way, 95.5% and 83.9% back).
-#   83.7% of long-tenure leaders land in one Ward cluster. But leaders make up only
-#   58.5% of it. The senior mid-tenure hires match least (53.8% one way, 55.2% back).
-#   Treat those two segments as provisional.
-# * **Ward segments are as tight but overlap more.** Mean within-cluster distance is
-#   about the same (1.91 for Ward, 1.92 for k-means). The mean silhouette is lower (0.24
-#   against 0.31). Ward stability is 0.55, so its groups reshuffle when a few rows
-#   change. A Gaussian mixture scores 0.23 and 0.95.
-#   So k-means is the better base for programmes.
+#   segments that agree with the plain run only at an adjusted Rand index of 0.462. That
+#   is about halfway between chance (0) and the same groups (1), and the silhouette is
+#   lower too (0.232 against 0.31). Pick the scaling before naming segments.
+# * **Ward clustering matches two segments well.** The standard-raise and high-raise
+#   groups match both ways: 80.1% and 98.4% one way, 95.5% and 83.9% back.
+# * **Ward matches the other two segments loosely.** 83.7% of long-tenure leaders land
+#   in one Ward cluster, but leaders make up only 58.5% of it. The senior mid-tenure
+#   hires match least (53.8% one way, 55.2% back). Treat those two segments as
+#   provisional.
+# * **Ward segments are as tight as the k-means ones but overlap more.** Mean
+#   within-cluster distance is about the same (1.91 for Ward, 1.92 for k-means). The
+#   mean silhouette is lower (0.24 against 0.31).
+# * **k-means is the steadiest base for programs.** Its stability is 0.99, against 0.55
+#   for Ward and 0.95 for a Gaussian mixture (silhouette 0.23). Ward's groups reshuffle
+#   when a few rows change.
 # * **This data cannot rank segments by retention risk.** The copy used here has no
 #   column saying who left. To target retention, add leaving data and compare the
 #   leaving rate per segment before spending budget.

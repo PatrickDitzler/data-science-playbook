@@ -9,8 +9,8 @@
 # %% [markdown]
 # # Least squares from first principles: search for the line, then solve for it
 #
-# What does a computer actually do when it "fits a line" through data? Knowing that
-# makes a regression less of a black box. It also shows you why some fits go wrong.
+# This notebook shows what a computer does when it "fits a line" through data. Knowing
+# that makes a regression less of a black box. It also shows you why some fits go wrong.
 #
 # `LinearRegression().fit()` hides a small amount of algebra. Here you watch that
 # algebra work on real data: predict a penguin's body mass from its flipper length.
@@ -21,10 +21,8 @@
 # Then you get the same line exactly, with a little algebra, and check it against
 # scikit-learn. Finally, the matrix form of the same idea fits a model with four inputs.
 #
-# **Data:** Palmer penguins (Gorman, Williams and Fraser, 2014), CC0, loaded through
+# **Data:** Palmer penguins (Gorman, Williams, and Fraser, 2014), CC0, loaded through
 # seaborn.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -53,7 +51,7 @@ plt.show()
 # ## Search: try many lines
 #
 # A line is `mass = slope * flipper + intercept`. The slope is the difference in grams
-# for each extra millimetre of flipper. The intercept is where the line crosses zero
+# for each extra millimeter of flipper. The intercept is where the line crosses zero
 # flipper length. No penguin has a zero flipper, so the intercept has no real meaning.
 # Its error on one penguin is the gap between the line and that penguin's real mass.
 # Least squares scores a line by the sum of squared errors (SSE). Squaring makes every
@@ -66,7 +64,7 @@ plt.show()
 # Score every pair on a grid of slopes and intercepts, and keep the lowest.
 
 # %%
-slopes = np.linspace(0, 100, 201)  # grams per extra millimetre of flipper
+slopes = np.linspace(0, 100, 201)  # grams per extra millimeter of flipper
 intercepts = np.linspace(-15_000, 5_000, 201)  # grams
 sse_grid = ols.sse_surface(flipper, mass, slopes, intercepts)
 
@@ -89,10 +87,10 @@ plt.show()
 # %% [markdown]
 # The low region is a long, thin diagonal valley, not a round bowl. A steeper slope can
 # be partly made up for by a lower intercept, because flipper lengths sit near 200 mm,
-# far from 0. Centring flipper length (subtracting its mean) would make the valley
+# far from 0. Centering flipper length (subtracting its mean) would make the valley
 # round. So the two settings are tied together, and you have to find them at the same
-# time. The grid answer is also only as fine as the
-# grid. The next step finds the exact bottom.
+# time. The grid answer is also only as fine as the grid. The next step finds the exact
+# bottom.
 #
 # ## Solve: find the bottom exactly
 #
@@ -192,21 +190,26 @@ pd.DataFrame(
 #
 # * **A grid search gets close but not exact.** On 333 penguins, the best of 40,401 grid
 #   lines has slope 50.0 g per mm and intercept -5,800 g. Its SSE is 1.1% above the true
-#   minimum, so its misses add up to slightly more than the best line's.
-# * **The exact methods agree.** The two equations, the covariance shortcut and
-#   scikit-learn give the same line. Its slope is 50.15 g per mm and its intercept
-#   -5,872 g. Each extra millimetre of flipper goes with about 50 g more body mass. The
-#   intercept is the line carried down to a zero flipper, so it is not a real mass.
-# * **Slope and intercept are tied together.** The SSE forms a long diagonal valley.
-#   Changing one shifts the best value of the other, so you solve for both at once.
+#   minimum, so its misses add up to slightly more than the best line's. The grid answer
+#   is only as fine as the grid.
+# * **The exact methods agree.** The two equations, the covariance shortcut, and
+#   scikit-learn all give slope 50.15 g per mm and intercept -5,872 g. So each extra
+#   millimeter of flipper goes with about 50 g more body mass. The intercept is the line
+#   carried down to a zero flipper, so it is not a real mass.
+# * **Slope and intercept are tied together.** The SSE forms a long diagonal valley, not
+#   a round bowl. Changing one shifts the best value of the other, so you solve for both
+#   at once.
 # * **The normal equation works for many inputs.** It matches scikit-learn to every
-#   printed digit. With bill size and sex in the model, the flipper slope drops from
-#   50.2 to 38.8 g per mm. Males weigh 541 g more at the same measurements. The inputs
-#   move together, so they share credit. The slopes are in different units, so
-#   their sizes cannot be compared directly. These are associations in one sample of
+#   printed digit, for the intercept and all four coefficients.
+# * **With bill size and sex in the model, the flipper slope drops.** It falls from 50.2
+#   to 38.8 g per mm, and males weigh 541 g more at the same measurements. The inputs
+#   move together, so they share credit. These are associations in one sample of
 #   penguins, not causes.
-# * Solve the equations with `np.linalg.solve` rather than inverting `X^T X`. Inverting
-#   can lose accuracy when inputs are strongly correlated (they rise and fall together).
+# * **The slopes are in different units, so their sizes cannot be compared directly.**
+#   Bill depth's -86.1 is grams per mm, but male's 541 is grams for being male.
+# * **Solve the equations with `np.linalg.solve` rather than inverting `X^T X`.**
+#   Inverting can lose accuracy when inputs are strongly correlated (they rise and fall
+#   together).
 #
 # ## Reuse
 #

@@ -1,34 +1,35 @@
 # Explain groups and route feedback
 
-You have split employees into groups: what sets each group apart, and where does a new
-hire belong? You have a pile of user messages: which team should each one go to? This
-example answers both with XGBoost, a strong model built from many small decision trees.
+This example uses XGBoost, a model built from many small decision trees, for two jobs.
+Part 1 explains employee groups found by k-means and sorts new employees into them, and part 2 sends user messages to the right team.
+The [notebook](notebook.ipynb) has the detail.
 
-XGBoost needs an answer column, so it cannot find groups by itself. Part 1 explains and
-reuses employee groups found by k-means, a clustering method. SHAP, which splits each
-prediction into a push from each column, says what marks out each group. The model
-re-draws the groups for 98.0% of new employees, but it does almost as well on pure noise.
-So high agreement does not prove the groups are real.
+## What you'll learn
+- How to explain [clustering](../../../docs/glossary.md#patterns-time-and-text) groups by training [XGBoost](../../../docs/glossary.md#fitting) to predict them.
+- How [SHAP](../../../docs/glossary.md#fitting), which splits each prediction into a push from each column, shows what marks out each group.
+- How a pure-noise control shows that a model re-drawing the groups does not prove they are real.
+- How to route messages with word features ([TF-IDF](../../../docs/glossary.md#patterns-time-and-text)), scored by [balanced accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the average share of each label found.
+- How to choose a cut-off ([threshold](../../../docs/glossary.md#scores-for-predicting-categories)) from what each routing mistake costs.
+- How [LIME](../../../docs/glossary.md#fitting), another way to see which inputs push a prediction, shows which words moved a few routings.
 
-Part 2 sorts VS Code issues into bug reports and feature requests from their words.
-Issues with neither label are counted and left out. It compares XGBoost with logistic
-regression on the newest six months: they tie, at a balanced accuracy (the average share
-of each label found) of about 0.75. LIME, another way to see which inputs push a
-prediction, shows which words pushed a few of those routings.
+## Result
+XGBoost puts 98.0% of new employees in the same group as k-means, against 51.7% for always guessing the biggest group.
+That does not make the groups real: the same steps on uniform noise give 92.9%.
+For routing, logistic regression and XGBoost tie on the newer months, at balanced accuracy 0.757 and 0.752 against 0.500 for always guessing "bug".
+The scores cover only issues labeled bug or feature request, so a router in use would also meet messages they do not describe.
 
-* **Notebook:** [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-* **Data:** part 1 uses the IBM HR Analytics Employee Attrition sample data (fictional
-  employees; not shared here). Part 2 uses the VS Code issues from
-  [`feedback-themes`](../../08-nlp/feedback-themes) (not shared here). FAST mode uses made-up stand-ins.
-  Licences: IBM sample data; the issue text belongs to its authors and is read under
-  GitHub's Acceptable Use Policies (see [docs/data-sources.md](../../../docs/data-sources.md)).
-* **Techniques:** k-means groups, XGBoost, SHAP per group, a
-  pure-noise control, word features, a cost-based cut-off and LIME on words.
-* **Template:** [`templates/04-classification/explain_groups.py`](../../../templates/04-classification/explain_groups.py)
+## Terms
+[clustering](../../../docs/glossary.md#patterns-time-and-text), [XGBoost](../../../docs/glossary.md#fitting), [SHAP](../../../docs/glossary.md#fitting), [LIME](../../../docs/glossary.md#fitting), [TF-IDF](../../../docs/glossary.md#patterns-time-and-text), [balanced accuracy](../../../docs/glossary.md#scores-for-predicting-categories), [threshold](../../../docs/glossary.md#scores-for-predicting-categories), [stand-in data](../../../docs/glossary.md#data-and-set-up)
 
-This quick run only checks that the notebook works, on a made-up stand-in.
-Its numbers are not results:
+## Files and data
+- Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
+- Data: part 1 uses the IBM HR Analytics Employee Attrition sample data (fictional employees, not shared here).
+  Part 2 uses the VS Code issues from [`feedback-themes`](../../08-nlp/feedback-themes) (not shared here).
+  License: IBM sample data, and the issue text belongs to its authors and is read under GitHub's Acceptable Use Policies (see [`docs/data-sources.md`](../../../docs/data-sources.md)).
+  [FAST mode](../../../docs/commands.md#fast-mode) uses [stand-in data](../../../docs/glossary.md#data-and-set-up).
+- Template: [`templates/04-classification/explain_groups.py`](../../../templates/04-classification/explain_groups.py)
 
+## Run it
 ```powershell
 uv run poe test-notebooks -k explain-groups
 ```

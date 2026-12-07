@@ -1,21 +1,33 @@
-# How has the LEGO catalogue changed?
+# How has the LEGO catalog changed?
 
-Are LEGO sets getting bigger, and what are they made of? The answer is spread across
-many linked tables, so this is also practice in joining tables without losing or
-doubling rows.
+This example asks whether LEGO sets are getting bigger, and what they are made of.
+It joins the twelve linked tables of the Rebrickable LEGO database to track set size by decade, the biggest product lines, the most-used colors, and how often a minifigure comes in more than one set.
+The [notebook](notebook.ipynb) has every step and the full findings.
 
-You join (match rows on a shared column) the twelve tables of the Rebrickable LEGO
-database. You track how set size changed over the decades, the biggest product lines,
-the most-used colours, and how often a minifigure appears in more than one set.
+## What you'll learn
+- How to join two tables, matching rows on a shared column, without losing or doubling rows.
+- How to check the keys before a join: the share of rows that find a match, and whether the key in the second table is unique.
+- How to build a parts list from four tables, filtering first and joining second so a query only touches the rows it needs.
+- How to roll sub-themes up to their top-level theme, to get one count per product line.
+- Why the median describes a typical set better than the mean when the sizes have a [skew](../../../docs/glossary.md#statistics), a long tail of a few huge sets.
 
-* **Notebook:** [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-* **Data:** Rebrickable database downloads (free to use; LEGO is a trademark of the
-  LEGO Group). `uv run poe fetch` downloads them. A 500-set subset of all twelve
-  tables, which still link up correctly, is saved in `data/sample/lego/`.
-* **Techniques:** checking keys before joins, a four-table parts list, rolling sub-themes up.
-* **Template:** [`templates/01-data-wrangling/multi_table_join.py`](../../../templates/01-data-wrangling/multi_table_join.py)
+## Result
+LEGO sets have grown since the 1980s.
+Among sets with parts, the median set has 113 parts in the 2020s, against 62 in the 2010s and 32 in the 1980s.
+So a typical 2020s set has 1.8 times the parts of a 2010s one.
+The 2020s cover only six years of the download, and sets with no parts listed (books, gear, bundles) are left out.
 
-To check that it runs, use the small committed sample. Its numbers are not results:
+## Terms
+[skew](../../../docs/glossary.md#statistics)
+
+## Files and data
+- Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
+- Data: Rebrickable database downloads (free to use; LEGO is a trademark of the LEGO Group).
+  `uv run poe fetch` downloads them.
+  A 500-set subset of all twelve tables, which still link up correctly, is saved in `data/sample/lego/`.
+- Template: [`templates/01-data-wrangling/multi_table_join.py`](../../../templates/01-data-wrangling/multi_table_join.py)
+
+## Run it
 
 ```powershell
 uv run poe test-notebooks -k lego-catalogue

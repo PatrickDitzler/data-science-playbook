@@ -9,29 +9,28 @@
 # %% [markdown]
 # # Can a flat picture show the three penguin species apart?
 #
-# A flat scatter plot is the quickest way to see whether a table holds distinct groups.
-# But squeezing many columns onto a page can make groups look clearer, or murkier, than
-# they are. This notebook tests how far you can trust such a picture.
+# A flat scatter plot is the most direct way to see whether a table holds distinct
+# groups. But squeezing many columns onto a page can make groups look clearer, or
+# murkier, than they are. This notebook tests how far you can trust such a picture.
 #
-# Each penguin in the Palmer data has six columns: island, sex and four body
+# Each penguin in the Palmer data has six columns: island, sex, and four body
 # measurements. No single scatter plot can show all six at once. So this notebook
 # squeezes them into two dimensions, in two ways:
 #
-# * PCA (principal component analysis), which finds the directions where the data
-#   spreads most;
-# * t-SNE (t-distributed stochastic neighbour embedding), which keeps close neighbours
-#   close.
+# * [PCA](../../../docs/glossary.md#patterns-time-and-text) (principal component
+#   analysis), which finds the directions where the data spreads most;
+# * [t-SNE](../../../docs/glossary.md#patterns-time-and-text), which keeps close neighbors close.
 #
-# Each result is an embedding: every penguin becomes one point on a flat map.
+# Each result is an embedding, a form of
+# [dimensionality reduction](../../../docs/glossary.md#patterns-time-and-text): every
+# penguin becomes one point on a flat map.
 #
 # It asks which picture separates the species most clearly. The methods never see the
 # species labels. It also shows what goes wrong if you skip putting the columns on a
 # common scale first.
 #
-# **Data:** Palmer penguins (Gorman, Williams and Fraser, 2014), CC0, loaded through
+# **Data:** Palmer penguins (Gorman, Williams, and Fraser, 2014), CC0, loaded through
 # seaborn. 344 penguins from three islands in the Palmer Archipelago, Antarctica.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -62,7 +61,7 @@ print(f"{len(penguins)} complete rows")
 penguins["species"].value_counts()
 
 # %% [markdown]
-# Keep the species names aside to colour the plots. The reductions never see them.
+# Keep the species names aside to color the plots. The reductions never see them.
 # Island and sex are text, so turn each into whole-number codes (alphabetical order).
 # These codes add an order that is not there: Torgersen (2) sits twice as far from
 # Biscoe (0) as Dream (1) does. The template avoids this with one 0/1 column per value.
@@ -82,11 +81,11 @@ features.describe().T[["mean", "std", "min", "max"]]
 # ## Why the columns must be scaled first
 #
 # PCA looks for the directions where values vary most. Body mass is in grams and varies
-# by hundreds. Bill depth varies by a few millimetres. So on the raw columns, the first
+# by hundreds. Bill depth varies by a few millimeters. So on the raw columns, the first
 # component is little more than body mass.
 #
-# Standardising rescales every column to an average of 0 and a standard deviation of
-# 1. A standard deviation is the typical distance of a value from the average. Each
+# Standardizing rescales every column to an average of 0 and a
+# [standard deviation](../../../docs/glossary.md#statistics) of 1. A standard deviation is the typical distance of a value from the average. Each
 # column then starts with equal weight.
 #
 # The table below shows each column's loading on the raw components. A loading is how
@@ -129,7 +128,7 @@ pd.DataFrame(pca.components_.T, index=features.columns, columns=["PC1", "PC2"]).
 # %% [markdown]
 # ## t-SNE
 #
-# t-SNE places points so that close neighbours in the six-column data stay close in two
+# t-SNE places points so that close neighbors in the six-column data stay close in two
 # dimensions. It often draws separate islands of points. The islands, and the gaps
 # between them, carry no meaning on their own. Nor does the size of each island. t-SNE
 # can split one smooth group into islands, or push two similar groups far apart. Use it
@@ -159,11 +158,12 @@ tsne_xy_measures = tsne.fit_transform(measurements_scaled)
 # %% [markdown]
 # ## Compare the pictures
 #
-# As well as looking, you can score each picture with the silhouette score of the true
+# As well as looking, you can score each picture with the
+# [silhouette score](../../../docs/glossary.md#patterns-time-and-text) of the true
 # species. It asks: is each penguin closer to its own species than to the nearest other
 # one? 1 means perfectly separated. 0 means overlapping.
 #
-# Take care with t-SNE here. It pulls neighbours together, so its 2D silhouette shows how
+# Take care with t-SNE here. It pulls neighbors together, so its 2D silhouette shows how
 # separated the picture *looks*. It does not show that the species are easier to tell
 # apart. The fair reference is the silhouette in the columns each method starts from.
 # That is the original space, before any reduction.
@@ -229,8 +229,9 @@ species_silhouette = pd.DataFrame(
 species_silhouette
 
 # %% [markdown]
-# t-SNE has one main setting, the perplexity: roughly how many neighbours each point
-# tries to keep close. The default is 30. The picture, and its silhouette, change with
+# t-SNE has one main setting, the
+# [perplexity](../../../docs/glossary.md#patterns-time-and-text): roughly how many
+# neighbors each point tries to keep close. The default is 30. The picture, and its silhouette, change with
 # it. PCA has no such setting.
 
 # %%
@@ -284,31 +285,37 @@ pd.DataFrame(
 #
 # These numbers come from the full-data run (the executed notebook in this folder).
 #
-# * **You must scale.** On the raw columns, PC1 is body mass alone (loading 1.000). It
-#   holds 99.99% of the variance, because grams dwarf millimetres. That picture has the
-#   lowest species silhouette of all (0.15), so the species overlap heavily in it. After
-#   standardising, two components keep 79.4% of the variance of all six columns.
-# * **Gentoo penguins stand apart under every scaled method.** Adelie and Chinstrap only
-#   look clearly separated in t-SNE on the four measurements. Their pair silhouette is
-#   0.54 in that picture and 0.32 in PCA of the same columns. Before any drawing, the
-#   four measurements give the pair 0.37. So the extra gap is in the drawing. With all
-#   six columns, the pair scores 0.21 before drawing, 0.11 in PCA and 0.15 in t-SNE.
+# * **You must scale the columns first.** On the raw columns, PC1 is body mass alone
+#   (loading 1.000) and holds 99.99% of the variance, because grams dwarf millimeters.
+#   That picture has the lowest species silhouette of all (0.15, against 0.27 for PCA on
+#   the scaled columns), so the species overlap heavily in it. After standardizing, two
+#   components keep 79.4% of the variance of all six columns.
+# * **Gentoo penguins stand apart under every scaled method.** Only Adelie and Chinstrap
+#   overlap, so the notebook also scores that pair alone.
+# * **Adelie and Chinstrap only look clearly separated in t-SNE on the four
+#   measurements.** Their pair silhouette is 0.54 in that picture, against 0.32 in PCA
+#   of the same columns and 0.37 in those columns before any drawing. So the extra gap
+#   is in the drawing, not in the data.
+# * **With all six columns, the Adelie and Chinstrap pair overlaps more.** It scores
+#   0.21 before drawing, 0.11 in PCA, and 0.15 in t-SNE. All three are close to 0, which
+#   means overlapping.
 # * **Sex splits each species into clumps.** In the six-column t-SNE picture, species
-#   and sex together score 0.70. Species and island score 0.24, about the same as
-#   species alone (0.25). Island adds little because it nearly encodes species: all
-#   Chinstrap are on Dream and all Gentoo on Biscoe.
+#   and sex together score 0.70, against 0.25 for species alone. Species and island
+#   score 0.24, about the same as species alone. Island adds little because it nearly
+#   encodes species: all Chinstrap are on Dream and all Gentoo on Biscoe.
 # * **The four body measurements separate the species best.** Measured in the original
 #   columns, their species silhouette is 0.44, against 0.32 for all six scaled columns.
 #   PCA to two dimensions keeps almost all of it (0.43).
 # * **t-SNE looks clearest only on the four measurements, and only in the drawing.** Its
-#   picture of the four measurements scores 0.64. But the same species score 0.44 in the
-#   columns t-SNE started from. t-SNE pulls neighbours together, so the extra 0.20 is in
-#   the drawing, not the data. On the six scaled columns, whether t-SNE or PCA (0.27)
-#   scores higher depends on the perplexity. At the default of 30 t-SNE scores 0.25. At
-#   5 to 50 it ranges from 0.21 to 0.31.
-# * The lesson: before you reduce, decide which columns describe the thing you want to
-#   see. Take care with categories coded as numbers. Scaling gives a two-value code as
-#   much weight as a real measurement.
+#   picture of the four measurements scores 0.64, but the same species score 0.44 in the
+#   columns t-SNE started from. t-SNE pulls neighbors together, so the gap is in the
+#   drawing, not the data.
+# * **On the six scaled columns, the winner depends on the perplexity.** PCA scores
+#   0.27. t-SNE scores 0.25 at the default perplexity of 30, and from 0.21 to 0.31 at
+#   perplexities from 5 to 50.
+# * **Decide which columns describe what you want to see before you reduce.** Take care
+#   with categories coded as numbers. Scaling gives a two-value code as much weight as a
+#   real measurement.
 #
 # ## Reuse
 #

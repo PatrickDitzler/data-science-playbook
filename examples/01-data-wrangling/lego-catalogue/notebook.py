@@ -7,13 +7,13 @@
 # ---
 
 # %% [markdown]
-# # How has the LEGO catalogue changed?
+# # How has the LEGO catalog changed?
 #
-# **Are LEGO sets getting bigger, and what are they made of?** The answer is spread
-# across many linked tables, as in most company databases. So this is also practice in
-# joining tables without losing or doubling rows.
+# **This notebook asks whether LEGO sets are getting bigger, and what they are made
+# of.** The answer is spread across many linked tables, as in most company databases.
+# So this is also practice in joining tables without losing or doubling rows.
 #
-# Rebrickable is a fan-run database of every LEGO set. It lists the parts and colours
+# Rebrickable is a fan-run database of every LEGO set. It lists the parts and colors
 # in each set and the minifigures that come with it. The data is spread over twelve
 # linked tables.
 #
@@ -22,7 +22,7 @@
 #
 # * Have sets grown bigger over the decades?
 # * Which product lines are largest?
-# * Which colours does LEGO use most?
+# * Which colors does LEGO use most?
 # * How often does the same minifigure appear in more than one set?
 #
 # Along the way you use a few lookup functions: themes by year, sets by theme,
@@ -32,8 +32,6 @@
 # **Data:** Rebrickable database downloads (free to use; LEGO is a trademark of the
 # LEGO Group, which does not sponsor or endorse this analysis). FAST mode uses a saved
 # 500-set subset. All twelve tables in it still link up correctly.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -62,7 +60,7 @@ pd.set_option("display.max_columns", None)
 # The schema is the map of how the tables link. Sets link to everything else through
 # **inventories**. An inventory is a set's contents list. A set can have several
 # inventory versions, for example a re-release with changed parts. Each inventory lists
-# its parts (with colour and quantity), its minifigures and any smaller sets inside it.
+# its parts (with color and quantity), its minifigures, and any smaller sets inside it.
 #
 # A key is the column used to match rows between tables.
 #
@@ -77,7 +75,7 @@ pd.set_option("display.max_columns", None)
 # | `minifigs` | `fig_num` | |
 # | `parts` | `part_num` | `part_cat_id` -> `part_categories.id` |
 # | `part_categories` | `id` | |
-# | `part_relationships` | (`child_part_num`, `parent_part_num`) | `parts.part_num` (prints, moulds, alternates) |
+# | `part_relationships` | (`child_part_num`, `parent_part_num`) | `parts.part_num` (prints, molds, alternates) |
 # | `elements` | `element_id` | `part_num` -> `parts.part_num`, `color_id` -> `colors.id` |
 # | `colors` | `id` | |
 
@@ -107,11 +105,11 @@ pd.DataFrame(
 ).T
 
 # %% [markdown]
-# Before you trust a join, check that its keys line up. What share of rows find a
-# match? A match rate of 1 means every row finds a partner.
+# Before you trust a join, check that its keys line up. First, check what share of rows
+# find a match. A match rate of 1 means every row finds a partner.
 #
-# Is the key in the second table unique? If it is not, the join copies rows and your
-# counts grow by mistake.
+# Then check that the key in the second table is unique. If it is not, the join copies
+# rows and your counts grow by mistake.
 
 # %%
 pd.DataFrame(
@@ -191,8 +189,8 @@ print(f"sets in any theme named {showcase_theme!r}: {len(same_theme):,}")
 same_theme.sort_values("num_parts", ascending=False).head()
 
 # %% [markdown]
-# Now all minifigures that ever appeared in this set's theme. Then, for each minifigure
-# in this set, the number of sets it appears in.
+# Then all minifigures that ever appeared in this set's theme. After that, for each
+# minifigure in this set, the number of sets it appears in.
 
 # %%
 theme_figs = minifigs_in_theme(lego, showcase["theme_id"])
@@ -212,7 +210,7 @@ fig_reach
 
 # %% [markdown]
 # Finally, the full parts list. It joins four tables: inventories, inventory parts,
-# parts and colours.
+# parts, and colors.
 
 # %%
 showcase_parts = parts_list(lego, showcase_set, showcase_version)
@@ -220,9 +218,9 @@ print(f"{len(showcase_parts):,} part/colour lines, {showcase_parts['quantity'].s
 showcase_parts.groupby("colour")["quantity"].sum().sort_values(ascending=False).head(8)
 
 # %% [markdown]
-# ## The catalogue as a whole
+# ## The catalog as a whole
 #
-# The rest of the notebook summarises every set. Sets with no parts listed (books,
+# The rest of the notebook summarizes every set. Sets with no parts listed (books,
 # gear, bundles) are left out of the size figures. So are years after the last full
 # year in the download, because a part-year would look too small.
 #
@@ -298,7 +296,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# ### Most-used colours
+# ### Most-used colors
 #
 # Count pieces from the first inventory version of every set, leaving out spare parts.
 # As in the lookups above, filter the inventories before the join to keep it small.
@@ -334,7 +332,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# Here is how the top colours' shares (% of pieces) changed by decade.
+# Here is how the top colors' shares (% of pieces) changed by decade.
 
 # %%
 pieces_years = pieces.merge(built[["set_num", "year"]], on="set_num", how="inner")
@@ -388,28 +386,31 @@ plt.show()
 # These numbers come from the run on the full data (the executed notebook in this
 # folder).
 #
-# * **Sets have grown since the 1980s.** Among sets with parts, the median fell from 56
-#   parts in the 1970s to 32 in the 1980s. It then rose to 41 in the 1990s, 50 in the
-#   2000s, 62 in the 2010s and **113 in the 2020s**. The mean rose from 126 in the 1990s
-#   to 370 in the 2020s. So the median 2020s set has 1.8 times the parts of a 2010s
-#   one. The mean sits far above the median because a few very large sets pull it up.
-#   The 2010s released the most sets (6,260), but the 2020s cover only six years. Per
-#   year, the 2020s release more: 802 sets against 626.
-# * **Duplo has the most sets** (1,376). Next come Educational and Dacta (971), Star
-#   Wars (958) and City (845). Star Wars has the most parts in total (398,282). Technic
-#   is second among the top 15 lines.
-# * **Black is the most-used colour.** It makes up 18.2% of 4,169,903 pieces, spares
-#   left out. Light Bluish Gray (11.4%) and White (11.2%) follow. Red fell from 27% of
-#   pieces in the 1960s to 5% in the 2020s. The bluish greys only appear from the
-#   2000s, when they replaced the older greys.
+# * **Sets have grown since the 1980s.** Among sets with parts, the median rose from 32
+#   parts in the 1980s to 41 in the 1990s, 50 in the 2000s, 62 in the 2010s, and **113
+#   in the 2020s**. So the median 2020s set has 1.8 times the parts of a 2010s one.
+#   Before that, the median fell from 56 parts in the 1970s to 32 in the 1980s.
+# * **A few very large sets pull the mean far above the median.** The mean rose from 126
+#   parts in the 1990s to 370 in the 2020s. So the median is the better guide to a
+#   typical set.
+# * **The 2020s release the most sets per year.** The 2010s released the most sets in
+#   total (6,260), but the 2020s cover only six years. Per year, the 2020s release
+#   more: 802 sets against 626.
+# * **Duplo has the most sets.** It has 1,376, then Educational and Dacta (971), Star
+#   Wars (958), and City (845). By total parts, Star Wars comes first (398,282) and
+#   Technic second among the top 15 lines.
+# * **Black is the most-used color.** It makes up 18.2% of 4,169,903 pieces, spares left
+#   out, followed by Light Bluish Gray (11.4%) and White (11.2%).
+# * **Red has faded.** It fell from 27% of pieces in the 1960s to 5% in the 2020s. The
+#   bluish grays only appear from the 2000s, when they replaced the older grays.
 # * **Most minifigures come in only one set.** Of 17,090 minifigures that appear in a
-#   set, 80.6% appear in exactly one. Only 2.3% appear in five or more. So a collector
-#   who wants a given figure usually has to buy one specific set. The most shared is a
-#   standard skeleton (41 sets), then a battle droid (37) and the classic red spaceman
+#   set, 80.6% appear in exactly one, and only 2.3% in five or more. So a collector who
+#   wants a given figure usually has to buy one specific set. The most shared is a
+#   standard skeleton (41 sets), then a battle droid (37), and the classic red spaceman
 #   (35).
-# * The 2017 Millennium Falcon has 7,541 parts. Its four-table parts list has 726
-#   part/colour lines and 7,649 pieces. Two thirds are in the two bluish greys. Its
-#   Chewbacca minifigure appears in 21 sets. The Porg appears in only this one.
+# * **The 2017 Millennium Falcon has 7,541 parts.** Its four-table parts list has 726
+#   part/color lines and 7,649 pieces, and two thirds are in the two bluish grays. Its
+#   Chewbacca minifigure appears in 21 sets, but the Porg appears in only this one.
 #
 # ## Reuse
 #

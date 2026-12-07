@@ -9,11 +9,11 @@
 # %% [markdown]
 # # From a messy candy survey to a model-ready table
 #
-# **Do a person's candy ratings say anything about who they are?** Before you can even
-# ask, the survey has to be usable. Real surveys rarely are, so most of the work here is
-# cleaning.
+# **This notebook asks whether a person's candy ratings say anything about who they
+# are.** Before you can ask, the survey has to be usable. Real surveys rarely are, so
+# most of the work here is cleaning.
 #
-# People type answers into free-text boxes. The same country is spelled fifty ways.
+# People type answers into free-text boxes. The same country is spelled many ways.
 # Ages say "old enough". Ratings are left blank. This notebook cleans one such survey,
 # step by step, into a table a model can use.
 #
@@ -22,11 +22,9 @@
 # beat that simple guess to show it learned anything.
 #
 # **Data:** the 2017 Candy Hierarchy survey. Its authors published it for anyone to
-# analyse. It is not copied into this repo. About 2,500 people rated more than 100
-# treats as JOY, MEH or DESPAIR. The loader drops the free-text comment and "other"
+# analyze. It is not copied into this repo. About 2,500 people rated more than 100
+# treats as JOY, MEH, or DESPAIR. The loader drops the free-text comment and "other"
 # columns, so no personal comments reach this notebook.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import re
@@ -81,7 +79,7 @@ print(
 # ## Clean
 #
 # Each step is short, and most use a small function from `dskit.wrangle.cleaning`.
-# The free-text answers come first, because they need the most judgement.
+# The free-text answers come first, because they need the most judgment.
 #
 # ### Fix the column names
 #
@@ -269,7 +267,7 @@ plt.show()
 # ## Inputs and target
 #
 # The target, the thing the model tries to guess, is gender as 1 (male) or 0 (female).
-# The inputs are the candy ratings only. Age, country, going-out and the two trivia
+# The inputs are the candy ratings only. Age, country, going-out, and the two trivia
 # questions stay out. That keeps the question to "what do ratings alone reveal?".
 
 # %%
@@ -312,7 +310,7 @@ encoder = make_column_transformer(
 )
 models = {
     "Majority baseline": make_pipeline(encoder, DummyClassifier(strategy="most_frequent")),
-    # A small C keeps the weights small, so the model does not memorise rare answers
+    # A small C keeps the weights small, so the model does not memorize rare answers
     "Logistic regression": make_pipeline(encoder, LogisticRegression(C=0.1, max_iter=2000)),
 }
 
@@ -336,8 +334,9 @@ for name, model in models.items():
 pd.DataFrame(test_results).T
 
 # %% [markdown]
-# Which ratings push the guess towards "male" or "female"? Each coefficient is the
-# weight the model gives one answer. The chart shows the largest in each direction.
+# The chart shows which ratings push the guess toward "male" or "female". Each
+# coefficient is the weight the model gives one answer. Only the largest in each
+# direction are shown.
 
 # %%
 logit = models["Logistic regression"]
@@ -362,30 +361,32 @@ top.round(3)
 # folder).
 #
 # * **The cleaned table has no gaps.** 2,460 raw answers become 2,306 rows and 107
-#   columns. Missing cells drop from 80,758 to none. You removed 41 blank gender
+#   columns, and missing cells drop from 80,758 to none. You removed 41 blank gender
 #   answers and 113 "other" or "rather not say" answers. The public file had no
 #   repeated IDs.
 # * **Free text groups well.** On all 2,460 raw answers, a short alias table and a
 #   four-step rule turn 128 country spellings into four regions: USA 2,032, Canada 227,
-#   Europe 74, Other 127. 112 ages were unusable (84 blank, 25 text such as "old
-#   enough", 3 above 100). They land in an `unknown` band instead of being thrown away.
-# * **A quarter of people rated nothing.** 601 of the 2,306 people kept left every treat
-#   blank. They make up most of the 534 "duplicate" rows in the clean table. They tell
-#   you nothing about taste, so you might drop them before studying preferences.
+#   Europe 74, Other 127. The rule misses a few typos such as "Unied States", so a few
+#   US answers may sit in Other.
+# * **Unusable ages are kept, not thrown away.** 112 ages were unusable (84 blank, 25 text
+#   such as "old enough", 3 above 100). They land in an `unknown` band, so those people
+#   stay in the table.
+# * **About a quarter of people rated nothing.** 601 of the 2,306 people kept left every
+#   treat blank. They make up most of the 534 "duplicate" rows in the clean table. They
+#   tell you nothing about taste, so you might drop them before studying preferences.
 # * **Full-sized candy bars win, broken glow sticks lose.** "Any full-sized candy bar"
-#   has the best net score (+1,463). Reese's Peanut Butter Cups and Kit Kat come next.
-#   The joke entries are the most hated: broken glow stick (-1,512), baseball-card gum
-#   and white bread.
+#   has the best net score (+1,463 JOY minus DESPAIR), with Reese's Peanut Butter Cups
+#   and Kit Kat next. The joke entries are the most hated: broken glow stick (-1,512),
+#   baseball-card gum, and white bread.
 # * **Ratings say a little about gender, not much.** The logistic regression scores
-#   0.681 accuracy in cross-validation: it guesses right for about 68% of people. It
-#   scores 0.667 on the test set. Always guessing "male" already scores 0.636, so the
-#   model adds only a few points. ROC AUC is 0.686 on the test set: closer to a coin
-#   toss (0.5) than to perfect (1). The test set has only 462 rows, so its small gain
-#   could be chance. Lean on the cross-validation figure instead. Joke
-#   and niche items carry many of the biggest weights. JOY for a Reggie Jackson Bar or
-#   Chick tracts leans male. JOY for Kinder Happy Hippo, pencils or chips leans female.
-#   Real candies such as Mike and Ike and Lindt Truffle also appear. Do not use ratings
-#   to guess who someone is.
+#   0.681 accuracy in cross-validation, against 0.636 for always guessing "male". So it
+#   guesses right for about 68% of people, only a few points above that baseline. On the
+#   test set it scores 0.667 accuracy and ROC AUC 0.686 (0.5 is a coin toss), but with
+#   only 462 test rows that small gain could be chance, so lean on the CV figure.
+# * **Joke and niche items carry many of the biggest weights.** JOY for a Reggie Jackson
+#   Bar or Chick tracts leans male, and JOY for Kinder Happy Hippo, pencils, or chips
+#   leans female. Real candies such as Mike and Ike and Lindt Truffle also appear. Do
+#   not use ratings to guess who someone is.
 #
 # ## Reuse
 #

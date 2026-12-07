@@ -1,29 +1,32 @@
 # Can a flat picture show the three penguin species apart?
 
-A flat scatter plot is the quickest way to see whether a table holds distinct groups. But
-squeezing many columns onto a page can make groups look clearer than they are. This
-example tests how far you can trust such a picture.
+Squeezing many columns onto a flat scatter plot can make groups look clearer than they are.
+This example reduces six penguin columns to two dimensions in two ways, and scores how well each picture separates the three species.
+The [notebook](notebook.ipynb) has the detail.
 
-It reduces six penguin columns to two dimensions with PCA (principal component analysis,
-which keeps the directions of most spread) and t-SNE (which keeps close neighbours close).
-It scores how well each picture separates the species with the silhouette
-score (1 means fully separated, 0 means overlapping). It compares that with the same score
-in the original columns. The methods never see the species labels.
+## What you'll learn
+- How to scale columns first, so one column measured in large units does not decide the picture alone.
+- How [PCA](../../../docs/glossary.md#patterns-time-and-text) keeps the directions in which the data spreads most, and how to read its variance plots.
+- How [t-SNE](../../../docs/glossary.md#patterns-time-and-text) keeps close neighbors close, and why distances between its clumps mean little.
+- How the [silhouette score](../../../docs/glossary.md#patterns-time-and-text) of known labels measures separation, from -1 to 1.
+- How the t-SNE [perplexity](../../../docs/glossary.md#patterns-time-and-text) setting, roughly how many neighbors each point keeps close, changes the result.
 
-On the four body measurements, t-SNE draws the clearest-looking picture. It does not make
-the species more separable than the columns it starts from. On all six columns, whether
-PCA or t-SNE scores higher depends on the t-SNE perplexity setting (roughly how many
-neighbours each point tries to keep close).
+## Result
+On the four body measurements, t-SNE draws the clearest picture, with a species silhouette of 0.64.
+The same species score only 0.44 in the four columns it starts from, so the extra separation is in the drawing, not the data.
+PCA keeps almost all of the real separation (0.43).
+On all six columns, whether PCA or t-SNE scores higher depends on the perplexity setting.
 
-* **Notebook:** [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-* **Data:** Palmer penguins (Gorman, Williams and Fraser, 2014; CC0), loaded through
-  seaborn by `uv run poe fetch`.
-* **Techniques:** scaling, PCA with variance plots, t-SNE maps, and how well known labels separate.
-* **Template:** [`templates/06-dimensionality-reduction/embed_and_plot.py`](../../../templates/06-dimensionality-reduction/embed_and_plot.py)
+## Terms
+[PCA](../../../docs/glossary.md#patterns-time-and-text), [t-SNE](../../../docs/glossary.md#patterns-time-and-text), [silhouette score](../../../docs/glossary.md#patterns-time-and-text), [perplexity](../../../docs/glossary.md#patterns-time-and-text)
 
-This quick run only checks that the notebook works, on a made-up stand-in.
-Its numbers are not results:
+## Files and data
+- Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
+- Data: Palmer penguins (Gorman, Williams, and Fraser, 2014; CC0), loaded through seaborn.
+  `uv run poe fetch` downloads it.
+- Template: [`templates/06-dimensionality-reduction/embed_and_plot.py`](../../../templates/06-dimensionality-reduction/embed_and_plot.py)
 
+## Run it
 ```powershell
 uv run poe test-notebooks -k pca-tsne-visualisation
 ```

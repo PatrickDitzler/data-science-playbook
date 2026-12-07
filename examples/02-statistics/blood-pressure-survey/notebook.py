@@ -9,7 +9,7 @@
 # %% [markdown]
 # # Which everyday factors go with a high-blood-pressure diagnosis?
 #
-# **Do body weight, household income and fried-potato habits go with a
+# **Do body weight, household income, and fried-potato habits go with a
 # high-blood-pressure diagnosis?** A phone survey can ask all three in seconds. If they
 # line up with the diagnosis, a health campaign knows whom to reach first.
 #
@@ -17,8 +17,8 @@
 # pressure is high. Among the people who answered this survey, it is about four in ten.
 # The weights section at the end explains the gap.
 #
-# Why these three? Lower income may mean cheaper, less healthy food. Higher income may
-# mean eating out more. Weight may reflect both.
+# Each of the three has a reason to be on the list. Lower income may mean cheaper, less
+# healthy food. Higher income may mean eating out more. Weight may reflect both.
 #
 # The survey stores answers as number codes. So most of the work is turning codes into
 # real values with the codebook, the guide that says what each code means. Next you
@@ -27,8 +27,6 @@
 #
 # **Data:** CDC Behavioral Risk Factor Surveillance System (BRFSS) 2021, public domain.
 # 438,693 phone interviews. The loader keeps only the columns used here.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import re
@@ -55,7 +53,7 @@ from dskit.wrangle.cleaning import (
 
 pd.set_option("display.precision", 3)
 sns.set_palette("colorblind")
-plt.rcParams["text.parse_math"] = False  # income labels have "$", which would start maths
+plt.rcParams["text.parse_math"] = False  # income labels have "$", which would start math
 
 # %% [markdown]
 # ## Load
@@ -71,7 +69,7 @@ brfss.head()
 # Every column stores codes, not values. The codebook entries below translate them:
 #
 # * **`BPHIGH6`** (ever told blood pressure is high) becomes a 0/1 outcome. "Yes" and
-#   "borderline, pre-hypertensive or elevated" count as 1. "No" and "only during
+#   "borderline, pre-hypertensive, or elevated" count as 1. "No" and "only during
 #   pregnancy" count as 0, because a pregnancy-only reading is temporary.
 # * **`WEIGHT2`** is stored in pounds (50-776) or as 9000 + kilograms (9023-9352).
 #   You convert kilograms to whole pounds.
@@ -82,7 +80,7 @@ brfss.head()
 #   times per day. A month counts as 30 days. "Less than monthly" counts as once every
 #   60 days. (The codebook labels 3xx "month/year", but the survey only offers months.)
 #
-# "Don't know", "refused", blanks and any code not in the codebook become missing. You
+# "Don't know", "refused", blanks, and any code not in the codebook become missing. You
 # drop those people.
 
 # %%
@@ -183,7 +181,8 @@ compare_outlier_rules(brf["FRENCHF1"])
 # %% [markdown]
 # Before you apply the weight fence, look at who it would remove. A skewness target is
 # about the shape of the chart. It says nothing about whether a value is a mistake. A
-# 320-lb adult is unusual but real. Is the fence removing errors, or real people?
+# 320-lb adult is unusual but real. The next cell checks whether the fence removes
+# errors or real people.
 
 # %%
 WEIGHT2_lower, WEIGHT2_upper = outlier_bounds(brf["WEIGHT2"], weight_rule)
@@ -342,7 +341,7 @@ brf.groupby("BPHIGH6").agg(
 # %% [markdown]
 # ## A logistic regression
 #
-# Model 1 predicts the 0/1 diagnosis from weight, fried potatoes and income.
+# Model 1 predicts the 0/1 diagnosis from weight, fried potatoes, and income.
 #
 # Income goes in as **treatment-coded** groups. Each bracket gets its own coefficient
 # (its weight in the model), measured against the lowest bracket (< $10K). So read
@@ -372,7 +371,7 @@ print(model_1.summary().tables[1])
 
 # %%
 def odds_ratio_table(results) -> pd.DataFrame:
-    """Odds ratios, 95% confidence intervals and p-values from a fitted logit."""
+    """Odds ratios, 95% confidence intervals, and p-values from a fitted logit."""
     ci = np.exp(results.conf_int())
     table = pd.DataFrame(
         {
@@ -439,7 +438,8 @@ age_or = odds_ratio_table(model_3)
 age_or[age_or.index.str.startswith("C(_AGEG5YR)")]
 
 # %% [markdown]
-# Do older adults eat fewer fried potatoes? Group 1 is 18-24 and group 13 is 80 and over.
+# This table checks whether older adults eat fewer fried potatoes. Group 1 is 18-24 and
+# group 13 is 80 and over.
 
 # %%
 brf_age.groupby("_AGEG5YR")["FRENCHF1"].mean().rename("mean fried potatoes per day").to_frame().T
@@ -495,10 +495,9 @@ print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * b_w
 # %% [markdown]
 # ## How well do the models discriminate?
 #
-# A model always fits its own data better than new data. A held-out test set, people
-# the model never saw,
-# shows how well each model separates people with and without a diagnosis. You refit
-# each model on 80% of the people and score it on the other 20%.
+# A model always fits its own data better than new data. A test set (people the model
+# never saw) shows how well each model separates people with and without a diagnosis.
+# You refit each model on 80% of the people and score it on the other 20%.
 #
 # The score is ROC AUC (area under the receiver operating characteristic curve). It is
 # the chance the model ranks a random person with a diagnosis above one without. 0.5
@@ -525,7 +524,7 @@ auc_table.to_frame()
 # %% [markdown]
 # ## Does the weight fence change the answer?
 #
-# Now refit the model with age and sex on only the people inside the 60-300 lb fence.
+# Refit the model with age and sex on only the people inside the 60-300 lb fence.
 # Compare the main odds ratios with the version that keeps everyone.
 
 # %%
@@ -535,7 +534,7 @@ model_3_fenced = smf.logit(model_3_formula, data=inside).fit(disp=0)
 
 
 def headline(results, rows) -> pd.Series:
-    """Weight per 10 lbs, fried potatoes and two income brackets, as odds ratios."""
+    """Weight per 10 lbs, fried potatoes, and two income brackets, as odds ratios."""
     p = results.params
     return pd.Series(
         {
@@ -559,7 +558,7 @@ pd.DataFrame(
 # %% [markdown]
 # ## A note on survey weights
 #
-# BRFSS does not sample adults in proportion to the population. Some states, ages and
+# BRFSS does not sample adults in proportion to the population. Some states, ages, and
 # groups get extra people on purpose. So each person carries a weight (`_LLCPWT`)
 # saying how many US adults they stand for.
 #
@@ -591,42 +590,48 @@ pd.DataFrame(
 # These numbers come from the run on the full data (the executed notebook in this
 # folder).
 #
-# * **The codebook does most of the cleaning.** Of 438,693 interviews, 307,643 have a
-#   usable answer on all four questions. Income is the answer people most often hold
-#   back (85,566 "don't know" or "refused"). The 0-3 fried-potato range removes another
-#   928 (0.3%). That leaves 306,715 adults. Of these, 40.6% report a diagnosis.
+# * **The codebook step drops more people than any other step.** Of 438,693 interviews,
+#   307,643 have a usable answer on all four questions. Income is the answer people most
+#   often hold back (85,566 "don't know" or "refused"). The people kept may differ from
+#   those who held back their income.
+# * **The fried-potato range removes very few people.** The 0-3 times a day range removes
+#   another 928 (0.3%), which leaves 306,715 adults. Of these, 40.6% report a diagnosis.
 # * **The skewness rule would have removed the people most at risk.** It picks the IQR
-#   fence for weight (60 to 300 lbs). That fence removes 5,385 people, nearly all heavy.
-#   Of them, 66.1% are diagnosed, against 40.1% of everyone else. So the main analysis
-#   keeps them. Refitting with the fence barely moves the answer: weight 1.135 per
-#   10 lbs instead of 1.126, and $200K+ income 0.378 instead of 0.381.
-# * **Weight goes with higher odds, even after adjusting for age.** In the model with
-#   age, sex, income and fried potatoes, each extra 10 lbs goes with odds 1.126 times
-#   higher (95% CI 1.124-1.128). The interval is narrow, but it ignores how the survey
-#   picked people, so the real uncertainty is wider. People with a diagnosis weigh 196
-#   lbs on average. People without weigh 177 lbs.
-# * **Once age is in the model, the odds fall steadily as income rises.** Against the
-#   lowest bracket (< $10K), the odds ratio is 0.95 at $10-15K (95% CI 0.89-1.01). That
-#   interval includes 1, so this bracket may not differ from the lowest at all. It is
-#   0.57 at $50-75K and 0.38 at $200K+ (0.36-0.40). So the richest group has about 38%
-#   of the odds of the poorest. Without age, the $10-15K bracket looked riskier (1.32).
-#   That bump goes with age: 24% of the lowest bracket is 65 or over, against 42% of
-#   the next one. Income adds little to prediction once age is known. Test ROC AUC
-#   rises only from 0.763 to 0.769: the model ranks a diagnosed person above an
-#   undiagnosed one about 76% or 77% of the time. So age is the better guide to
-#   whom a health campaign should reach.
+#   fence for weight (60 to 300 lbs), which removes 5,385 people, nearly all heavy. Of
+#   them, 66.1% are diagnosed, against 40.1% of everyone else. So the main analysis keeps
+#   them.
+# * **Applying the weight fence barely moves the answer.** With the fence, the odds ratio
+#   is 1.135 per 10 lbs instead of 1.126, and 0.378 instead of 0.381 for $200K+ income.
+#   So the choice of fence does not change any conclusion here.
+# * **Weight goes with higher odds of a diagnosis, even after adjusting for age.** In the
+#   model with age, sex, income, and fried potatoes, each extra 10 lbs goes with odds 1.126
+#   times higher (95% CI 1.124-1.128), where 1 would mean no link. On average, people
+#   with a diagnosis weigh 196 lbs and people without weigh 177 lbs. The interval ignores
+#   how the survey picked people, so the real uncertainty is wider.
+# * **Once age is in the model, richer people have lower odds of a diagnosis.** Against
+#   the lowest bracket (< $10K), the odds ratio is 0.57 at $50-75K and 0.38 at $200K+
+#   (95% CI 0.36-0.40). So the richest group has about 38% of the poorest group's odds.
+# * **Income adds little to prediction once age is known.** Test ROC AUC rises only from
+#   0.763 to 0.769, where 0.5 is a coin flip. The model ranks a diagnosed person above an
+#   undiagnosed one about 76% of the time without income, and about 77% with it. So age
+#   is the better guide to whom a health campaign should reach.
+# * **The $10-15K bracket looks riskier only when age is left out.** Without age, its odds
+#   ratio is 1.32, but with age in the model it is 0.95 (95% CI 0.89-1.01). That bracket
+#   is older: 42% are 65 or over, against 24% of the lowest bracket. The interval
+#   includes 1, so this bracket may not differ from the lowest at all.
 # * **The fried-potato link flips sign once age is in the model.** Without age, each
 #   extra daily serving goes with lower odds (odds ratio 0.69). With age group and sex,
-#   it is linked with slightly higher odds: 1.087 (95% CI 1.054-1.121). This is the
-#   confounding the age check looked for. Adults aged 18-24
-#   eat fried potatoes 0.32 times a day, those 80+ only 0.17. The 80+ group has 27 times
-#   the odds of a diagnosis of the 18-24 group. The order in time is also unclear. The
-#   question asks if you were ever told, but diet is asked about now. People already
-#   diagnosed may have cut fried food since.
+#   it goes with slightly higher odds: 1.087 (95% CI 1.054-1.121). The diagnosis may be
+#   years old while the diet question is about the present, so people already diagnosed
+#   may have cut fried food since.
+# * **Age is the confounder behind the flip.** Adults aged 18-24 eat fried potatoes 0.32
+#   times a day, and those 80+ only 0.17. The 80+ group has 27 times the odds of a
+#   diagnosis of the 18-24 group. So leaving age out makes fried potatoes look like they
+#   go with lower odds.
 # * **These numbers describe the people who answered, not all US adults.** The
 #   unweighted share with a diagnosis is 40.6%. With the survey weights it is 34.1%, or
-#   about one in three. Age is one visible difference. Adults aged 65 and over are 34.0%
-#   of the people analysed, but 21.1% of the weighted population.
+#   about one in three. Age is one visible difference: adults aged 65 and over are 34.0%
+#   of the people analyzed, but 21.1% of the weighted population.
 #
 # ## Reuse
 #

@@ -10,8 +10,9 @@
 # # Screening from symptoms: trading precision for recall with class weights
 #
 # A screening test that misses infected people is worse than one that sends a few
-# healthy people for a second test. This notebook trains a small neural network to flag
-# likely COVID-19 positives. It uses five self-reported symptoms, sex and contact
+# healthy people for a second test. This notebook trains a small
+# [neural network](../../../docs/glossary.md#patterns-time-and-text) to flag
+# likely COVID-19 positives. It uses five self-reported symptoms, sex, and contact
 # history. Only about one test in nineteen is positive.
 #
 # Trained the plain way on such data, a network learns to say "negative". It still
@@ -24,20 +25,22 @@
 #
 # Terms you will see throughout:
 #
-# * **recall**, the share of real positives the model catches;
-# * **precision**, the share of flagged people who really are positive;
-# * **accuracy**, the share of all answers that are right. With rare positives it
+# * [recall](../../../docs/glossary.md#scores-for-predicting-categories) (also called sensitivity), the share of real positives the model
+#   catches;
+# * [precision](../../../docs/glossary.md#scores-for-predicting-categories), the share of flagged people who really are positive;
+# * [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share of all answers that are right. With rare positives it
 #   stays high even when the model misses them all;
-# * **F1**, one score that balances recall and precision. It is high only when both
+# * [F1](../../../docs/glossary.md#scores-for-predicting-categories), one score that balances recall and precision. It is high only when both
 #   are high;
-# * **threshold**, the score at or above which the model flags someone as positive.
+# * [threshold](../../../docs/glossary.md#scores-for-predicting-categories), the score at or above which the model flags someone as positive.
 #
-# A class this rare is a case of class imbalance: one outcome far outnumbers the other.
+# A class this rare is a case of [class imbalance](../../../docs/glossary.md#data-and-set-up): one outcome far
+# outnumbers the other.
 #
 # **Data:** COVID-19 test results with symptoms, published by the Israeli Ministry of
 # Health (2020). The table is not shared here. The notebook uses a local copy if you
-# have one. Otherwise it uses a made-up stand-in with the same columns (see
-# `docs/data-sources.md`).
+# have one. Otherwise it uses [stand-in data](../../../docs/glossary.md#data-and-set-up) with the same
+# columns (see `docs/data-sources.md`).
 
 # %%
 # Stop with the install command if this notebook's libraries are missing.
@@ -210,7 +213,7 @@ n_distinct = len(covid[features].drop_duplicates())
 print(f"distinct combinations of the {len(features)} features: {n_distinct}")
 
 # %% [markdown]
-# Sore throat, shortness of breath and headache are rare (under 1% of tests). But when
+# Sore throat, shortness of breath, and headache are rare (under 1% of tests). But when
 # they appear, the result is almost always positive. Be careful with that. Symptoms may
 # have been recorded more fully for confirmed cases, which would produce the same
 # pattern. Fever and a known exposure are far more common. They go with a positive rate
@@ -266,7 +269,7 @@ pd.DataFrame(
 # The network has one hidden layer of 128 units and one output. The hidden units use
 # ReLU, a simple rule that passes positive values and zeroes out negatives. The output
 # uses a sigmoid, which gives a probability between 0 and 1. You
-# train with Adam (a standard optimiser) on binary cross-entropy (the standard loss for
+# train with Adam (a standard optimizer) on binary cross-entropy (the standard loss for
 # yes/no answers). Training runs for 10 epochs (full passes over the data), in batches
 # of 100.
 
@@ -301,14 +304,15 @@ confusion_heatmap(confusion_matrix(y_test, y_predicted), labels, title="Unweight
 plt.show()
 
 # %% [markdown]
-# Accuracy is high, but the confusion matrix shows the problem. The confusion matrix
-# is a table of right and wrong answers by class. Far more positives are missed (false
-# negatives) than healthy people flagged (false positives). For a screen,
-# that is the wrong way round.
+# Accuracy is high, but the confusion matrix shows the problem. The
+# [confusion matrix](../../../docs/glossary.md#scores-for-predicting-categories) is a table of right and wrong answers by class. Far more
+# positives are missed (false negatives) than healthy people flagged (false positives).
+# For a screen, that is the wrong way around.
 #
 # ## Weighting the rare class
 #
-# Each class gets the weight `n_samples / (n_classes * freq)`, worked out on the
+# These are [class weights](../../../docs/glossary.md#scores-for-predicting-categories). Each class gets the weight
+# `n_samples / (n_classes * freq)`, worked out on the
 # training labels. So the positive weight is the negative weight times the ratio of
 # negatives to positives. Missing one positive then costs as much as misclassifying
 # many negatives. Overall, the two classes count equally.
@@ -329,10 +333,10 @@ assert class_weights == balanced_class_weights(y_train.astype(int))
 
 # %% [markdown]
 # Train a fresh network of the same shape with these weights. It runs for up to 20
-# epochs in batches of 64. Early stopping watches the validation loss, the error score
-# on the validation weeks. It stops when that stops improving, then restores the
-# weights from the best epoch. That guards against overfitting: learning the training
-# weeks by heart and doing worse on new tests.
+# epochs in batches of 64. [Early stopping](../../../docs/glossary.md#fitting) watches the validation loss, the
+# error score on the validation weeks. It stops when that stops improving, then
+# restores the weights from the best epoch. That guards against [overfitting](../../../docs/glossary.md#fitting):
+# learning the training weeks by heart and doing worse on new tests.
 
 # %%
 callback = early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)
@@ -369,8 +373,9 @@ plt.show()
 # `MISS_COST` to match your setting. For each model, try thresholds on the validation
 # set and keep the one with the lowest total cost.
 #
-# Two simple baselines go into the same comparison. A baseline is a plain method any
-# model has to beat to be worth its cost:
+# Two simple baselines go into the same comparison. A
+# [baseline](../../../docs/glossary.md#splitting-and-validation) is a plain method any model has to beat to
+# be worth its cost:
 #
 # * a **lookup table**: the positive rate of each feature combination in the training
 #   weeks (a combination never seen gets the overall training rate);
@@ -505,37 +510,42 @@ pd.DataFrame(
 # These numbers come from the full-data run (the executed notebook in this folder).
 # Models train on tests from 11 March to 15 April. Test figures use 22 to 30 April.
 #
-# * **The data changed over time.** The positive share is 7.5% in the training weeks
-#   and 2.1% in the test weeks. Positives who report any symptom fall from 70.0% to
+# * **The data changed over time.** The positive share is 7.5% in the training weeks and
+#   2.1% in the test weeks, and positives who report any symptom fall from 70.0% to
 #   30.1%. This suggests symptom recording changed during the period. The lower recall
 #   on later weeks goes with that change.
 # * **A random split looks far better than it is.** Split at random, the weighted
-#   network catches 83.4% of positives with 23.9% precision. Trained on earlier weeks
-#   and tested on the last ones, it catches 64.2% with 11.8% precision. Precision falls
-#   partly because positives are rarer in the last weeks, so compare recall. The date
-#   split is the honest one, because a real screen always works on future tests.
-# * **Missing age marks dates, not people.** Dropping incomplete rows would remove 50%
-#   of tests and raise the positive share from 5.4% to 7.8%. Age is recorded only from
-#   17 March to 14 April. So the model leaves age out.
-# * **Accuracy hides the misses.** Always saying "negative" scores 97.9% test accuracy.
-#   The unweighted network scores the same, but it misses 1,282 of the 1,284 positive
-#   tests.
-# * **Class weights swap one error for the other.** The weights are 0.54 (negative) and
-#   6.69 (positive). Recall rises to 64.2%, and missed positives fall to 460. The price
-#   is 6,141 false alarms. Precision is 11.8%, so about 1 in 8 people flagged are
-#   infected.
-# * **A threshold chosen from a cost beats the 0.5 default.** Suppose a miss costs as
-#   much as 10 false alarms. The thresholds chosen on validation data (0.10 unweighted,
-#   0.58 weighted) give the same test predictions. Recall is 56.3%: a little over half
-#   the positives are caught. Precision is 14.3%. Total cost is 9,940, against 10,741
-#   for the weighted network at 0.5. Changing the threshold of the plain network does
-#   this without retraining.
-# * **The network adds nothing over a lookup table.** The features allow only 187
-#   distinct inputs. A table of positive rates per input has test ROC AUC 0.7952. The
-#   weighted network has 0.7953, so both rank people equally well. Their rankings have
-#   Spearman correlation 0.9998: they put the test rows in almost the same order.
-#   At its own chosen threshold (0.14), the table has the lowest cost of all (9,635).
-#   The rule "any symptom or known exposure" catches 66.1% with 10.7% precision.
+#   network catches 83.4% of positives (precision 23.9%), against 64.2% (precision
+#   11.8%) when trained on earlier weeks and tested on the last ones. A real screen
+#   always works on future tests, so the date split is the honest one. Precision falls
+#   partly because positives are rarer in the last weeks, so compare recall.
+# * **Missing age marks dates, not people.** Age is recorded only from 17 March to 14
+#   April. Dropping incomplete rows would remove 50% of tests and raise the positive
+#   share from 5.4% to 7.8%. So the model leaves age out and keeps the rows.
+# * **Accuracy hides the misses.** Always saying "negative" scores 97.9% test accuracy,
+#   and the unweighted network scores the same. But the network misses 1,282 of the
+#   1,284 positive tests.
+# * **Class weights swap one error for the other.** With weights of 0.54 (negative) and
+#   6.69 (positive), recall rises to 64.2% and missed positives fall from 1,282 to 460.
+#   The price is 6,141 false alarms, against 9 for the unweighted network. Precision is
+#   11.8%, so about 1 in 8 people flagged are infected.
+# * **A threshold chosen from a cost beats the 0.5 default.** With a miss costing as
+#   much as 10 false alarms, total test cost is 9,940, against 10,741 for the weighted
+#   network at 0.5 and 12,840 for always saying "negative". The thresholds chosen on
+#   validation data (0.10 unweighted, 0.58 weighted) give the same test predictions:
+#   recall 56.3% (a little over half the positives) and precision 14.3%. Changing the
+#   threshold of the plain network does this without retraining.
+# * **The network ranks people no better than a lookup table.** The features allow only
+#   187 distinct inputs, and a table of positive rates per input has test ROC AUC
+#   0.7952, against 0.7953 for the weighted network and 0.5 for guessing. Their rankings
+#   have Spearman correlation 0.9998, so they put the test rows in almost the same
+#   order.
+# * **The lookup table has the lowest cost of all.** At its own chosen threshold (0.14),
+#   its test cost is 9,635, against 9,940 for the networks at their chosen thresholds.
+# * **A plain rule catches the most positives, at a low precision.** The rule "any
+#   symptom or known exposure" catches 66.1% of positives with 10.7% precision. It also
+#   raises the most false alarms in the table (7,090), so it sends the most healthy
+#   people for a second test.
 # * **The misses are people the features cannot describe.** Of the 460 positives the
 #   weighted network misses, 94.6% reported no symptom and 100.0% had no known exposure.
 #   To catch them you need more information, not a different network.

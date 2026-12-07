@@ -10,14 +10,14 @@
 # # PCA by hand, and whether one "size" score is worth using for cars
 #
 # When several columns say nearly the same thing, can one score replace them all? Fewer
-# numbers are easier to plot, explain and feed to a model. But a combined score is only
+# numbers are easier to plot, explain, and feed to a model. But a combined score is only
 # worth it if it does a better job than one plain column.
 #
-# Principal component analysis (PCA) finds new axes that sum up many related columns in
+# Principal component analysis ([PCA](../../../docs/glossary.md#patterns-time-and-text)) finds new axes that sum up many related columns in
 # fewer numbers. Each new axis is a component. In scikit-learn, PCA is usually one line.
-# This notebook builds it from the maths instead, in five steps:
+# This notebook builds it from the math instead, in five steps:
 #
-# 1. Standardise each column.
+# 1. Standardize each column.
 # 2. Work out the covariance matrix, which shows how the columns move together.
 # 3. Find its eigenvectors (the new axes) and eigenvalues (how much spread each holds).
 #    An eigenvector v of the covariance matrix C satisfies C v = lambda v. So C only
@@ -32,8 +32,6 @@
 #
 # **Data:** Palmer penguins (CC0) and UCI Auto MPG (CC BY 4.0), both loaded through
 # seaborn.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -61,7 +59,7 @@ pd.set_option("display.precision", 4)
 # %% [markdown]
 # ## Four penguin measurements, step by step
 #
-# Bill length, bill depth, flipper length and body mass all say something about a
+# Bill length, bill depth, flipper length, and body mass all say something about a
 # penguin's size and shape. Some of them move together. PCA finds the few directions
 # that hold most of the spread.
 
@@ -72,15 +70,16 @@ table = penguins[measures].to_numpy(dtype=float)
 print(f"{len(penguins)} penguins, {table.shape[1]} measurements")
 
 # %% [markdown]
-# **Step 1: standardise.** A z-score says how many standard deviations a value sits from
-# the column average. This puts grams and millimetres on one scale, so no column wins
-# just because its numbers are bigger.
+# **Step 1: standardize.** A z-score says how many
+# [standard deviations](../../../docs/glossary.md#statistics) a value sits from the column average. This puts
+# grams and millimeters on one scale, so no column wins only because its numbers are
+# bigger.
 #
 # **Step 2: covariance.** Covariance measures how two columns rise and fall together.
-# For standardised data, the covariance matrix equals the correlation matrix. It has 1
+# For standardized data, the covariance matrix equals the correlation matrix. It has 1
 # on the diagonal and values from -1 to 1 elsewhere.
 #
-# **Want the detail?** Every z-score here uses the sample standard deviation (`ddof=1`,
+# **Details:** Every z-score here uses the sample standard deviation (`ddof=1`,
 # dividing by n - 1). That is the same divisor `np.cov` uses. If you mix `ddof=0`
 # z-scores with `np.cov`, the diagonal becomes `n/(n-1)` instead of exactly 1.
 
@@ -103,7 +102,7 @@ pd.DataFrame(eigenvectors, index=measures, columns=components)
 
 # %% [markdown]
 # **Step 5: project.** Each penguin's position on the new axes (its scores) is the
-# standardised table times the eigenvectors. You can read the share of spread each
+# standardized table times the eigenvectors. You can read the share of spread each
 # component holds from the eigenvalues. The variance of the scores gives the same share.
 
 # %%
@@ -171,7 +170,7 @@ penguin_pca.loadings()
 # %% [markdown]
 # ## A size score for cars
 #
-# Cylinders, displacement, horsepower and weight all describe how big and powerful a
+# Cylinders, displacement, horsepower, and weight all describe how big and powerful a
 # car is. Their first component is a single "size" score. Use it as the only input to a
 # straight-line regression that predicts fuel economy (miles per gallon).
 #
@@ -201,7 +200,7 @@ explained_variance_table(car_pca.eigenvalues)
 # %% [markdown]
 # ### Fitting the line by hand
 #
-# The least-squares line is the one with the smallest sum of squared prediction errors.
+# The least-squares line ([OLS](../../../docs/glossary.md#scores-for-predicting-numbers)) is the one with the smallest sum of squared prediction errors.
 # With one input, its slope is the covariance of input and target divided by the
 # variance of the input. The line always passes through the two averages, which gives
 # the intercept.
@@ -230,15 +229,16 @@ plt.show()
 #
 # Compare three models. One uses the size score. One uses weight alone, the simplest
 # rival. One uses all four columns. Score each on the cars it was fitted on (in sample).
-# Then score each by cross-validation. It splits the cars into parts called folds. Each
+# Then score each by [cross-validation](../../../docs/glossary.md#splitting-and-validation). It splits the cars into parts called folds. Each
 # fold takes a turn as unseen test cars while the model fits on the rest. Scaling and
 # PCA are refitted inside each fold, so the held-out cars never help build the score.
 #
 # The rows of this table are sorted by model year. Plain `cv=5` would cut it into five
 # blocks of years. So the folds are shuffled with a fixed seed.
 #
-# R-squared is the share of the spread in mpg the model explains. RMSE (root mean
-# squared error) is the typical size of a prediction error, in mpg.
+# [R-squared](../../../docs/glossary.md#scores-for-predicting-numbers) is the share of the spread in mpg the model explains.
+# [RMSE](../../../docs/glossary.md#scores-for-predicting-numbers) (root mean squared error) is the typical size of a prediction error, in
+# mpg.
 
 # %%
 print("rows sorted by model year:", cars["model_year"].is_monotonic_increasing)
@@ -268,23 +268,30 @@ pd.DataFrame(rows).T
 # * **The hand-built PCA matches scikit-learn.** On the four penguin measurements, both
 #   give the same variance shares and the same scores after sign alignment. Two of the
 #   four components came back with the opposite sign, so the alignment step is needed.
-# * **Penguins need two numbers, not one.** PC1 holds 68.8% of the spread and PC2 another
-#   19.3% (88.2% together). PC1 is overall size: bill length, flipper length and body
-#   mass load 0.46 to 0.58, and bill depth loads -0.40. PC2 is mostly the bill (depth
-#   0.80, length 0.60).
-# * **The four car columns are close to one number.** PC1 holds 92.4% of their spread.
-#   Cylinders, displacement, horsepower and weight all load 0.49 to 0.51. The fitted
-#   line is mpg = 23.45 - 3.37 x size score, the same by hand and in scikit-learn.
-# * **The size score is not better than weight alone.** The size score explains 69.0% of
-#   the spread in mpg, weight alone 69.3% and all four columns 70.8%. With shuffled
-#   5-fold cross-validation the RMSE is 4.36, 4.34 and 4.28 mpg. So each model misses a
-#   new car's fuel economy by about 4 mpg. The standard deviation of mpg is 7.81, the
-#   typical miss from guessing the average. The gaps are small, and weight alone is the
-#   simplest. Build a combined score only when you need one number for another reason.
-# * Two details matter when you write PCA by hand. Use the same `ddof` for z-scores and
-#   `np.cov`, or every eigenvalue is off by the same small factor. Use `np.linalg.eigh`
-#   for a covariance matrix. It returns real numbers, but in ascending order, so
-#   reverse them.
+# * **Penguins need two numbers, not one.** PC1 holds 68.8% of the spread and PC2
+#   another 19.3% (88.2% together). So a single score would leave out much of the
+#   spread.
+# * **PC1 is overall size, and PC2 is mostly the bill.** On PC1, bill length, flipper
+#   length, and body mass load 0.46 to 0.58, and bill depth loads -0.40. On PC2, bill
+#   depth loads 0.80 and bill length 0.60.
+# * **The four car columns are close to one number.** PC1 holds 92.35% of their spread,
+#   and cylinders, displacement, horsepower, and weight all load 0.49 to 0.51. So the
+#   size score weighs the four columns about equally.
+# * **The fitted line is the same by hand and in scikit-learn.** It is mpg = 23.45 -
+#   3.37 x size score. Each one-unit rise in the size score goes with 3.37 fewer miles
+#   per gallon.
+# * **The size score is not better than weight alone.** It explains 69.0% of the spread
+#   in mpg (R-squared), against 69.3% for weight alone and 70.8% for all four columns.
+#   With shuffled 5-fold cross-validation the RMSE is 4.36, 4.34, and 4.28 mpg, against
+#   7.81 (the standard deviation of mpg) for always guessing the average. So each model
+#   misses a new car's fuel economy by about 4 mpg, and weight alone is the simplest.
+# * **A combined score earns its place only for another reason.** The gaps between the
+#   three models are small. Build a combined score only when you need one number for
+#   something else, such as a plot.
+# * **Two details matter when you write PCA by hand.** Use the same `ddof` for z-scores
+#   and `np.cov`, or every eigenvalue is off by the same small factor. Use
+#   `np.linalg.eigh` for a covariance matrix: it returns real numbers, but in ascending
+#   order, so reverse them.
 #
 # ## Reuse
 #

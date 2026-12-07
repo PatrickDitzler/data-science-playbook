@@ -10,8 +10,8 @@
 # # Who earns over 50K, and where should the line be drawn?
 #
 # A classifier gives you a probability. You still need a rule that turns it into a
-# yes or no. That cut-off is the threshold, and most code quietly uses 0.5. But 0.5 is
-# rarely the line that fits your decision, so it pays to pick it on purpose.
+# yes or no. That cut-off is the [threshold](../../../docs/glossary.md#scores-for-predicting-categories), and most code quietly uses 0.5.
+# But 0.5 is rarely the line that fits your decision, so it pays to pick it on purpose.
 #
 # This notebook predicts whether a person earns over 50K a year from census data. It
 # treats the threshold as a choice you make on purpose. It rebuilds the usual scores
@@ -22,8 +22,6 @@
 # Kohavi, via OpenML; licensed CC BY 4.0. It holds 48,842 adults, about a quarter of
 # them above 50K. Every share and score below describes this unweighted 1994 sample.
 # 50K is in 1994 dollars. None of it describes today's workers.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -105,8 +103,9 @@ print(f"train: {len(X_train):,} people, test: {len(X_test):,} people")
 # %% [markdown]
 # ## Explore the training set
 #
-# The two classes are uneven, and that matters later. This is called class imbalance.
-# A model that always says "50K or less" is already right about three times in four.
+# The two classes are uneven, and that matters later. This is called
+# [class imbalance](../../../docs/glossary.md#data-and-set-up). A model that always says "50K or less" is
+# already right about three times in four.
 
 # %%
 y_train.value_counts(normalize=True).rename("share").to_frame()
@@ -177,7 +176,7 @@ pd.DataFrame(
 # * Imputation fills in missing values: the column mean for numbers, the most common
 #   value for text.
 # * Standard scaling puts every number column on the same scale (mean 0, spread 1).
-# * One-hot encoding turns each text category into its own 0/1 column.
+# * [One-hot encoding](../../../docs/glossary.md#fitting) turns each text category into its own 0/1 column.
 
 
 # %%
@@ -207,16 +206,19 @@ print("prepared training matrix:", preprocessing.fit_transform(X_train).shape)
 # ## Compare models
 #
 # You test four classifiers and a baseline that always guesses the most common class.
-# A baseline is the simplest guess, the score any real model has to beat. The SGD
+# A [baseline](../../../docs/glossary.md#splitting-and-validation) is the simplest guess, the score any real
+# model has to beat. The SGD
 # classifier is a linear model trained by stochastic gradient descent, a fast
 # step-by-step fitting method.
 #
-# Each model is scored with cross-validation. That means the training set is split into
+# Each model is scored with [cross-validation](../../../docs/glossary.md#splitting-and-validation). That
+# means the training set is split into
 # folds, and each fold takes a turn as the check set. The preprocessing is refitted
 # inside every fold, so no fold sees the others.
 #
-# Accuracy, the share of right answers, is shown because people look at it first. ROC
-# AUC is shown because it scores how well the model ranks people by probability. It is
+# [Accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share of right answers, is shown because people look at it
+# first. [ROC AUC](../../../docs/glossary.md#scores-for-predicting-categories) is shown because it scores how well the model ranks people by
+# probability. It is
 # the chance that a random high earner gets a higher score than a random other person
 # (0.5 is guessing, 1 is perfect). Choosing a threshold depends on that ranking.
 
@@ -226,7 +228,7 @@ models = {
     "Majority class": DummyClassifier(),
     "Logistic regression": LogisticRegression(random_state=42, max_iter=1000),
     "SGD classifier": SGDClassifier(random_state=42),
-    # Leaves of at least 20 people stop the forest memorising the training rows
+    # Leaves of at least 20 people stop the forest memorizing the training rows
     "Random forest": RandomForestClassifier(
         n_estimators=settings.pick(50, 100), min_samples_leaf=20, random_state=42, n_jobs=4
     ),
@@ -249,12 +251,12 @@ pd.DataFrame(
 ).sort_values("CV ROC AUC", ascending=False)
 
 # %% [markdown]
-# From here on you use the logistic regression, because its coefficients are easy to
-# read. Gradient boosting stays alongside as the strongest rival.
+# From here on you use the logistic regression, because each coefficient shows how one
+# input moves the prediction. Gradient boosting stays alongside as the strongest rival.
 #
 # `cross_val_predict` gives every training row a prediction from a model that never saw
-# that row. These "out-of-fold" predictions act as a validation set for choosing the
-# threshold.
+# that row. These [out-of-fold](../../../docs/glossary.md#splitting-and-validation) predictions act as a
+# validation set for choosing the threshold.
 
 # %%
 log_pipeline = make_pipeline(preprocessing, LogisticRegression(random_state=42, max_iter=1000))
@@ -288,15 +290,15 @@ gb_train_proba = cross_val_predict(
 # * true negative: not a high earner, not flagged;
 # * false negative: a high earner, missed.
 #
-# The four counts together form the confusion matrix, a table of right and wrong
+# The four counts together form the [confusion matrix](../../../docs/glossary.md#scores-for-predicting-categories), a table of right and wrong
 # answers by class. Then take ratios:
 #
-# * Precision is the share of flagged people who really earn over 50K.
-# * Recall (also called TPR, true positive rate) is the share of high earners the model
-#   finds.
+# * [Precision](../../../docs/glossary.md#scores-for-predicting-categories) is the share of flagged people who really earn over 50K.
+# * [Recall](../../../docs/glossary.md#scores-for-predicting-categories) (also called sensitivity, or TPR, true positive rate) is the share of
+#   high earners the model finds. The test table below labels it "sensitivity".
 # * FPR, the false positive rate, is the share of others wrongly flagged.
-# * F1 blends precision and recall into one score (their harmonic mean). It is high only
-#   when both are high. F2 leans towards recall, F0.5 towards precision.
+# * [F1](../../../docs/glossary.md#scores-for-predicting-categories) blends precision and recall into one score (their harmonic mean). It is
+#   high only when both are high. F2 leans toward recall, F0.5 toward precision.
 #
 # If a ratio would divide by zero, it returns 0 instead of an error. This happens, for
 # example, with precision when nothing is flagged. The table checks every function
@@ -364,7 +366,8 @@ print(f"AUC, scikit-learn:           {roc_auc_score(y_oof, log_train_proba):.4f}
 #
 # When one class is rare, the precision-recall curve tells you more. It plots precision
 # against recall as the threshold moves. Its floor is the share of positives (about
-# 0.24), not 0.5. Average precision sums up that curve in one number: higher is better.
+# 0.24), not 0.5. [Average precision](../../../docs/glossary.md#scores-for-predicting-categories) (PR-AUC) sums up that curve in one number:
+# higher is better.
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
@@ -476,11 +479,11 @@ plt.show()
 # move its probability of ">50K", overall and for single people. Every row explained here
 # comes from the test set.
 #
-# * **SHAP** (SHapley Additive exPlanations) splits one prediction into a contribution
+# * **[SHAP](../../../docs/glossary.md#fitting)** splits one prediction into a contribution
 #   from each input. The contributions add up to the prediction, starting from a base
 #   value. The base value is the average prediction over 100 training people drawn at
 #   random, so it moves with that draw.
-# * **LIME** (Local Interpretable Model-agnostic Explanations) fits a small
+# * **[LIME](../../../docs/glossary.md#fitting)** fits a small
 #   straight-line model around one prediction and reports its weights. It is random,
 #   so you run it with several seeds and check that it agrees.
 #
@@ -506,7 +509,7 @@ from dskit.explain import (
 
 
 def push_plot(table, value, label, title, ax):
-    """Horizontal bars pushing right (towards >50K) or left (away) from zero."""
+    """Horizontal bars pushing right (toward >50K) or left (away) from zero."""
     table = table.iloc[::-1]
     colors = np.where(table[value] > 0, "tab:red", "tab:blue")
     ax.barh(table[label].astype(str), table[value], color=colors)
@@ -603,7 +606,7 @@ with pd.option_context("display.float_format", "{:.4f}".format, "display.width",
 # ### Three people, SHAP and LIME side by side
 #
 # The highest score, the lowest, and the person nearest the best-F1 threshold. Red bars
-# push towards ">50K", blue bars push away. LIME runs with five seeds. Its stability is
+# push toward ">50K", blue bars push away. LIME runs with five seeds. Its stability is
 # the share of top-3 inputs that each pair of runs shares. Below about 0.7, do not trust it.
 # Sign agreement is the share of SHAP's top five inputs where LIME pushes the same way.
 # The per-person SHAP values come from the seed-0 run.
@@ -660,65 +663,80 @@ pd.DataFrame(summary).set_index("person").round(3)
 #
 # These numbers come from the full-data run (the executed notebook in this folder).
 #
-# * **Gradient boosting leads, then the random forest.** In 3-fold cross-validation,
-#   gradient boosting reaches ROC AUC 0.926 (accuracy 0.871). The random forest gets
-#   0.909, logistic regression 0.898 and the SGD classifier 0.893. An AUC near 0.9 means
-#   a random high earner scores above a random other person about 9 times in 10. Scores
-#   vary between folds by 0.002 to 0.004 (standard deviation). So the first two gaps are
-#   larger than the fold-to-fold spread. Only logistic regression and SGD are close,
-#   within about two standard deviations. Always predicting "50K or less" scores 0.760
-#   accuracy.
-# * **The from-scratch metrics agree with scikit-learn.** All seven scores match. The
-#   ROC points are identical at scikit-learn's thresholds. A 101-threshold grid gives an
-#   AUC of 0.8975, against the exact 0.8976.
+# * **Gradient boosting ranks people best in cross-validation.** In 3-fold
+#   cross-validation it reaches ROC AUC 0.926 (accuracy 0.871), against 0.500 (accuracy
+#   0.760) for always predicting "50K or less". An AUC near 0.9 means a random high
+#   earner scores above a random other person about 9 times in 10.
+# * **The random forest is second, and the two linear models are close.** The random
+#   forest gets 0.909, logistic regression 0.898, and the SGD classifier 0.893. Scores
+#   vary between folds by 0.002 to 0.004 (standard deviation), so the first two gaps are
+#   larger than that spread. Logistic regression and SGD are within about two standard
+#   deviations, too close to call.
+# * **The from-scratch metrics agree with scikit-learn.** All seven scores match, and
+#   the ROC points are identical at scikit-learn's thresholds. A 101-threshold grid
+#   gives an AUC of 0.8975, against the exact 0.8976.
 # * **The default threshold misses four high earners in ten.** At 0.5, the logistic
-#   model reaches a test recall of 0.599: it finds about six high earners in ten. Its
-#   precision is 0.730, so most people it flags really are high earners. The out-of-fold
-#   F1 curve is flat near its peak. Every threshold from 0.25 to 0.40 is within 0.005 of
-#   the best F1. So pick inside that range by what each kind of error costs you. The
-#   peak itself, 0.35, lifts test recall to 0.750 and F1 from 0.658 to 0.687. The price
-#   is lower precision (0.634) and accuracy (0.854 to 0.840). 0.5 is roughly where
-#   accuracy peaks. That is why it looks right when accuracy is your only yardstick.
+#   model reaches a test recall of 0.599, where always predicting "50K or less" finds
+#   none. It finds about six high earners in ten, and its precision of 0.730 means most
+#   people it flags really are high earners. 0.5 is roughly where accuracy peaks, which
+#   is why it looks right when accuracy is your only yardstick.
+# * **Any threshold from 0.25 to 0.40 is about as good for F1.** Each is within 0.005 of
+#   the best out-of-fold F1. The curve is flat near its peak, so pick inside that range
+#   by what each kind of error costs you.
+# * **The best-F1 threshold, 0.35, finds three high earners in four.** It lifts test
+#   recall from 0.599 to 0.750 and F1 from 0.658 to 0.687. The price is lower precision
+#   (0.730 to 0.634) and accuracy (0.854 to 0.840).
 # * **Thresholds chosen out-of-fold hold up on the test set.** The "recall of at least
-#   0.80" rule picks 0.25 for logistic regression and 0.30 for gradient boosting. On
-#   the test set they deliver recall of 0.850 and 0.833. So a campaign using them
-#   would reach more than 8 in 10 high earners, as planned.
-# * **Gradient boosting ranks people better.** Its test AUC is 0.931 and its average
-#   precision (the precision-recall curve in one number) 0.832, against 0.904 and 0.755.
-#   So on average across recall levels it flags fewer people by mistake. The two curves
-#   can still cross at some recall levels. At its own best-F1 threshold (0.35), its test
-#   F1 is 0.727.
-# * **Marital status clearly leads the logistic model's explanations.** On 200 test
-#   people, SHAP's additivity check passes (largest gap 2.3e-15). Averaged over five SHAP
-#   seeds, marital status holds 0.3245 of all SHAP credit. Its lowest seed (0.1291) beats
-#   the next input's highest (0.0611). Years of education is second in every seed.
+#   0.80" rule picks 0.25 for logistic regression and 0.30 for gradient boosting, and on
+#   the test set they deliver recall of 0.850 and 0.833. A campaign using them would
+#   reach more than 8 in 10 high earners, as planned.
+# * **Gradient boosting ranks people better on the test set.** Its test AUC is 0.931 and
+#   its average precision 0.832, against 0.904 and 0.755 for logistic regression, and
+#   0.5 and about 0.234 (the share of high earners) for random ranking. On average
+#   across recall levels it flags fewer people by mistake. The two precision-recall
+#   curves can still cross at some recall levels.
+# * **Gradient boosting also has the highest test F1.** At its own best-F1 threshold
+#   (0.35) it reaches 0.727, against 0.687 for logistic regression at its best-F1
+#   threshold.
+# * **Marital status clearly leads the logistic model's explanations.** Averaged over
+#   five SHAP seeds, it holds 0.3245 of all SHAP credit, and its lowest seed (0.1291)
+#   beats the next input's highest (0.0611). Years of education is second in every seed.
+#   SHAP's additivity check passes on 200 test people (largest gap 2.3e-15).
 # * **Below that, the SHAP ranking moves with the seed.** Each seed draws a different
-#   100-person background. The base value moves from 0.206 to 0.262. Capital gains ranks
-#   anywhere from 3rd to 8th (0.0233 to 0.0480). Occupation, capital gains and
-#   relationship are close. SHAP and permutation share 0.67 to 1.00 of their top three.
+#   100-person background, and the base value moves from 0.206 to 0.262. Capital gains
+#   ranks anywhere from 3rd to 8th (0.0233 to 0.0480), so occupation, capital gains, and
+#   relationship are too close to order. SHAP and permutation importance share 0.67 to
+#   1.00 of their top three inputs.
 # * **Below the top four, rank differences are noise.** In permutation importance,
-#   relationship and hours per week tie at 0.0113 (std 0.0009). The real gap is size.
-#   Relationship, sex and age get over twice the share of SHAP credit as of AUC drop.
-#   Sex, for example, gets 0.0677 against 0.0260. Capital loss has a negative AUC drop
-#   (-0.0021) but SHAP credit 0.0045. The model only sees capital_net, so shuffling
-#   capital loss alone barely matters.
-# * **SHAP and LIME agree on direction, not on size.** For each of the three people,
-#   they share two of their top three inputs (0.667). On SHAP's top five inputs, LIME
-#   pushes the same way every time (sign agreement 1.0). LIME is stable across five
-#   seeds (0.800 to 0.867, above the 0.7 bar). The clearest gap is capital gains.
-#   For the person near the best-F1 threshold, SHAP credits his zero gains with -0.036,
-#   LIME with -0.517. SHAP compares him with background people, and 0.90 of them also
-#   have no gains. That probably keeps his SHAP value small. LIME weighs what having
-#   gains would change.
+#   relationship and hours per week tie at an AUC drop of 0.0113 (std 0.0009). Treat
+#   their order, and the order of the inputs below them, as a tie.
+# * **SHAP gives relationship, sex, and age more weight than permutation does.** Each
+#   gets over twice the share of SHAP credit as of AUC drop. Sex, for example, gets
+#   0.0677 against 0.0260.
+# * **Shuffling capital loss alone barely matters.** It has a negative AUC drop
+#   (-0.0021) but SHAP credit 0.0045. The model only sees capital_net, so capital loss
+#   on its own carries little.
+# * **SHAP and LIME agree on direction, not on size.** They share two of their top three
+#   inputs (0.667) for two of the three people, and one (0.333) for the lowest score. On
+#   SHAP's top five inputs, LIME pushes the same way every time (sign agreement 1.0).
+#   LIME is stable across five seeds (0.800 to 0.867, above the 0.7 bar).
+# * **The clearest gap between SHAP and LIME is capital gains.** For the person near the
+#   best-F1 threshold, SHAP credits his zero gains with -0.036, LIME with -0.517. SHAP
+#   compares him with background people, and 0.90 of them also have no gains. That
+#   probably keeps his SHAP value small, while LIME weighs what having gains would
+#   change.
 # * **This explains the model, not the world.** A large contribution is not a cause of
 #   high income. Inputs that move together share credit in ways that can mislead.
-#   Marital status, relationship and sex move together: 15,868 husbands are men and 1 is
-#   a woman. SHAP swaps each input on its own, so it builds pairs like a female husband.
-#   Their contributions depend on that choice. Education and years of education carry
-#   the same information: each education level has one value of education_num. SHAP
-#   splits their credit 0.0564 and 0.0087, so together education gets 0.0651.
-# * **Scope.** The census sampling weight (`fnlwgt`) is not used as a feature. Every
-#   rate is an unweighted share of this 1994 sample, with 50K in 1994 dollars.
+# * **Marital status, relationship, and sex move together, so their credit is hard to
+#   split.** In the training set, 15,868 husbands are men and 1 is a woman. SHAP swaps
+#   each input on its own, so it builds pairs like a female husband, and their
+#   contributions depend on that choice.
+# * **Education and years of education carry the same information.** Each education
+#   level has one value of education_num. SHAP splits their credit 0.0564 and 0.0087, so
+#   together education gets 0.0651.
+# * **Every rate describes an unweighted 1994 sample.** The census sampling weight
+#   (`fnlwgt`) is not used as a feature. 50K is in 1994 dollars, so none of it describes
+#   today's workers.
 #
 # ## Reuse
 #

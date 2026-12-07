@@ -22,7 +22,7 @@
 # * predictors that move together, and the variance inflation factor
 # * residual plots (a residual is actual minus predicted)
 # * unusual customers
-# * standardised coefficients, to compare the size of each association
+# * standardized coefficients, to compare the size of each association
 # * a validation half, to test on unseen data
 # * prediction intervals (a likely range) for new customers
 #
@@ -33,8 +33,6 @@
 #
 # **Data:** the `Credit` table from the ISLR R package (simulated customers, GPL-2),
 # loaded through statsmodels. Only active cardholders (balance above zero) are kept.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -155,8 +153,8 @@ vif_full
 # them almost at random. Here Rating even gets a negative slope that is not significant.
 # No one would believe that on its own. One of them has to go.
 #
-# Which one should go? Do not pick by a story about what each column means. Try both
-# and compare how well each model predicts balances it did not see.
+# To choose which one goes, do not pick by a story about what each column means. Try
+# both and compare how well each model predicts balances it did not see.
 #
 # Use 5-fold cross-validation on the training half. It splits the training rows into
 # five parts. Each part takes a turn as unseen data while the other four fit the model.
@@ -242,7 +240,7 @@ pd.DataFrame(
 #
 # * **Residuals against predicted values.** Look for a random cloud. A curve means the
 #   model misses a bend in the data. A funnel means errors grow with the balance.
-# * **Normal probability plot** (QQ plot) of standardised residuals: residuals divided
+# * **Normal probability plot** (QQ plot) of standardized residuals: residuals divided
 #   by their standard deviation. The points should follow the line. If they do, the
 #   errors are bell-shaped, which the p-values and intervals rely on.
 
@@ -255,7 +253,7 @@ plt.show()
 # ### Unusual cardholders
 #
 # Flag cardholders whose balance the model misses by an unusual amount. Use 1.5 x IQR
-# fences on the standardised residuals. The IQR (interquartile range) is the spread of
+# fences on the standardized residuals. The IQR (interquartile range) is the spread of
 # the middle half of the values. Anything more than 1.5 IQRs beyond it is flagged.
 
 # %%
@@ -292,7 +290,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# ### Standardised coefficients
+# ### Standardized coefficients
 #
 # Raw slopes are in different units: dollars per rating point, per thousand dollars of
 # income, per year of age. So you cannot compare their sizes. Rescale them to
@@ -372,38 +370,42 @@ new_customers[significant].join(predictions)
 # folder).
 #
 # * **Limit and Rating carry almost the same information.** Their correlation is 0.995,
-#   where 1 would mean the same number. Their VIFs are about 160: each coefficient is
-#   far less certain than it would be alone. With both in the model, Rating's slope is
-#   -0.12 and not significant. So the two coefficients cannot be read on their own.
-# * **Which one you drop matters.** In 5-fold cross-validation on the training half,
-#   dropping Rating gives an RMSE of 11.3 dollars: a typical miss of about 11 dollars.
-#   That equals keeping both (11.3). Dropping Limit gives 56.1 dollars, five times
-#   worse. So keep Limit. Its VIF falls to 3.2, a comfortable level. Predicting every
-#   balance as the training mean gives a CV RMSE of 413.6 dollars. So both reduced
-#   models are far better than the baseline.
-# * **Five predictors are enough.** Income, Limit, Cards, Age and Student status are the
-#   significant ones. You chose them by p-value on the same data, so their p-values and
-#   intervals are too optimistic. The validation check below is the honest test.
-#   Students owe about 499 dollars more, with the others held fixed. Each extra card
-#   goes with about 24 dollars more. Each extra thousand dollars of income goes with
-#   about 10 dollars *less*, at the same limit.
-# * **Limit has the largest standardised association.** Its coefficient is 1.54. With
-#   the others held fixed, one standard deviation more limit goes with 1.54 standard
-#   deviations more balance. Income gets -0.86 and student status 0.42. Cards (0.08) and
-#   age (-0.04) go with little difference. A value above 1 hints that Limit and Income
-#   (correlation r = 0.82) still overlap. Read those two together. These are
-#   associations, not the result of changing someone's limit or income.
+#   where 1 would mean the same number, and their VIFs are about 160, against a usual
+#   cut-off of 5 or 10. With both in the model, Rating's slope is -0.12 and not
+#   significant. So the two coefficients cannot be read on their own.
+# * **Dropping Rating costs nothing, but dropping Limit costs a lot.** In 5-fold
+#   cross-validation on the training half, dropping Rating gives an RMSE of 11.3 dollars,
+#   the same as keeping both (11.3), and dropping Limit gives 56.1 dollars. Predicting
+#   every balance as the training mean gives 413.6 dollars, so both reduced models beat
+#   that baseline by far. So keep Limit: its VIF falls to 3.2, a comfortable level.
+# * **Five predictors are enough.** Income, Limit, Cards, Age, and Student status are the
+#   significant ones (p-value below 0.05). You chose them by p-value on the same data, so
+#   their p-values and intervals are too optimistic. The validation check below is the
+#   honest test.
+# * **Students and extra cards go with higher balances, and higher income with lower.**
+#   Students owe about 499 dollars more, with the others held fixed. Each extra card goes
+#   with about 24 dollars more, and each extra thousand dollars of income with about
+#   10 dollars *less*, at the same limit.
+# * **Limit has the largest standardized association.** Its coefficient is 1.54: with the
+#   others held fixed, one standard deviation more limit goes with 1.54 standard
+#   deviations more balance. Income gets -0.86 and student status 0.42, while cards
+#   (0.08) and age (-0.04) go with little difference.
+# * **Limit and Income still overlap, so read their coefficients together.** Limit's
+#   standardized coefficient is above 1, and the two have a correlation of r = 0.82.
+#   These are associations, not the result of changing someone's limit or income.
 # * **The assumptions look reasonable.** Residuals scatter evenly around zero with no
-#   curve or funnel. This holds for the eight-predictor model and for the final model.
-#   The normal probability plot follows its line, with slightly short tails. One
-#   cardholder falls outside the IQR fences (standardised residual -3.0).
-# * **The model works on new customers.** Validation RMSE is 10.4 dollars, the same as
-#   in training (10.7). So the model has not overfitted: new customers are predicted as
-#   well as the ones it studied. The training-mean baseline gives 414.7 dollars. Take an
-#   applicant who is not a student, aged 45, with income 60 thousand, a 6,500 limit and
-#   3 cards. Given they carry a balance, the model predicts
-#   850 dollars (95% prediction interval 828 to 871). The data is simulated (ISLR
-#   teaching data), so the fit is near-perfect. Real balances vary far more.
+#   curve or funnel, for the eight-predictor model and for the final model. The normal
+#   probability plot follows its line, with slightly short tails. One cardholder of 160
+#   falls outside the IQR fences (standardized residual -3.0).
+# * **The model works on new customers.** Validation RMSE is 10.4 dollars, the same as in
+#   training (10.7), against 414.7 dollars for the training-mean baseline. So the model
+#   has not overfitted: it predicts new customers as well as the ones it studied. The
+#   data is simulated (ISLR teaching data), so the fit is near-perfect, and real
+#   balances vary far more.
+# * **The model gives a narrow range for one new applicant.** Take an applicant who is
+#   not a student, aged 45, with income 60 thousand, a 6,500 limit and 3 cards. Given
+#   they carry a balance, the model predicts 850 dollars (95% prediction interval 828
+#   to 871). On real data, expect a much wider range.
 #
 # ## Reuse
 #

@@ -1,31 +1,34 @@
-# Splitting employees into segments for HR programmes
+# Splitting employees into segments for HR programs
 
-Can a workforce be split into a few groups that each need a different HR programme? If the
-groups are real, HR can aim each programme at the right people. If they are not, money
-goes to a pattern that is not there.
+HR wants to know whether a workforce splits into a few groups that each need a different program.
+This example groups employees by age, pay, last salary increase, and years at the company, and checks whether the groups are clearer than ones cut from data with no groups.
+The [notebook](notebook.ipynb) has the detail.
 
-This notebook groups employees by age, pay, last salary increase and years at the
-company. It uses two methods, k-means and Ward hierarchical clustering. It compares the
-result with clustering on noise and on shuffled columns (each column mixed up on its own,
-so no real links remain).
+## What you'll learn
+- How to put columns on the same scale before [clustering](../../../docs/glossary.md#patterns-time-and-text), grouping similar rows without a target.
+- How to choose the number of groups, k, with an [elbow plot](../../../docs/glossary.md#patterns-time-and-text) and the [silhouette score](../../../docs/glossary.md#patterns-time-and-text), which measures how well separated the groups are.
+- How to compare k-means with a second method, Ward hierarchical clustering.
+- How to test the groups against noise and against shuffled columns (each column mixed up on its own, so no real links remain).
+- How [cluster stability](../../../docs/glossary.md#patterns-time-and-text) checks whether reruns on slightly different rows give the same groups.
 
-The four segments are a convenient split, not natural groups: shuffled columns are just as
-repeatable. Membership changes a lot if you first take the log of the skewed columns (pay
-and years), which shrinks their long tail of large values. One segment mostly restates
-the performance rating. The copy used has its leaving column removed, so it cannot rank
-segments by retention risk.
+## Result
+The four k-means segments are a convenient split, not natural groups.
+Their mean silhouette is 0.31, against 0.28 for shuffled columns, and reruns agree almost as well on shuffled columns (0.98) as on the real data (0.99).
+Taking the log of the skewed columns first changes many memberships: the two runs agree only at an [adjusted Rand index](../../../docs/glossary.md#patterns-time-and-text) of 0.462, where 1 is identical and 0 is chance.
+One segment mostly restates the performance rating, and the data has no column for who left, so it cannot rank segments by retention risk.
 
-* **Notebook:** [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-* **Data:** IBM HR Analytics Employee Attrition sample data (fictional employees; also on
-  Kaggle as "IBM HR Analytics Employee Attrition & Performance"). Not shared here. Put a
-  copy in `data/raw/` with `uv run poe import-data`. Otherwise the notebook uses a
-  made-up stand-in with the same columns.
-* **Techniques:** scaling, choosing k, k-means, a second method, and checks against noise.
-* **Template:** [`templates/05-clustering/segmentation.py`](../../../templates/05-clustering/segmentation.py)
+## Terms
+[clustering](../../../docs/glossary.md#patterns-time-and-text), [elbow plot](../../../docs/glossary.md#patterns-time-and-text), [silhouette score](../../../docs/glossary.md#patterns-time-and-text), [cluster stability](../../../docs/glossary.md#patterns-time-and-text), [adjusted Rand index](../../../docs/glossary.md#patterns-time-and-text), [stand-in data](../../../docs/glossary.md#data-and-set-up)
 
-This quick run only checks that the notebook works, on a made-up stand-in.
-Its numbers are not results:
+## Files and data
+- Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
+- Data: IBM HR Analytics Employee Attrition sample data (fictional employees, also on Kaggle as "IBM HR Analytics Employee Attrition & Performance").
+  It is not shared here.
+  Put a copy in `data/raw/` with `uv run poe import-data`.
+  Otherwise the notebook uses [stand-in data](../../../docs/glossary.md#data-and-set-up) with the same columns.
+- Template: [`templates/05-clustering/segmentation.py`](../../../templates/05-clustering/segmentation.py)
 
+## Run it
 ```powershell
 uv run poe test-notebooks -k workforce-segments
 ```
