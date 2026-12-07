@@ -536,7 +536,8 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 #
 # ## Reuse
 #
-# * Template: `templates/02-statistics/compare_groups.py`
+# * Templates: `templates/02-statistics/compare_groups.py`, and
+#   `templates/02-statistics/ab_test.py` for planning and reading an A/B test.
 # * Functions: `dskit.stats.tests.compare_groups`, `one_sample_t`, `two_sample_t`,
 #   `paired_t`, `mann_whitney`, `wilcoxon_signed_rank`, `chi_square_gof`,
 #   `chi_square_independence`, `one_way_anova`, `tukey_hsd`, `kruskal_wallis`,

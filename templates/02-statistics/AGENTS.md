@@ -15,6 +15,7 @@ Example: "Do patients on the new diet have lower blood pressure than the others?
    |---|---|
    | Compare an outcome across groups | `compare_groups` |
    | Coded survey data | `survey_recode` |
+   | Plan an A/B test on a rate, or read its result | `ab_test` (`dskit.stats.ab`) |
 2. Run `uv run dskit new 02-statistics/<template> projects/<name>` and fill in `CONFIG`: the group column, the outcome column, and alpha. [Alpha](../../docs/glossary.md#statistics) is the cut-off for calling a result significant: keep 0.05 unless your team agreed on another value.
 3. Plot the groups first: `dskit.eda.plots.box_by_group`.
 4. Run `dskit.stats.tests.compare_groups`. It picks a test for bell-shaped data ([Welch's t-test, ANOVA](../../docs/glossary.md#statistics)) or a rank test for skewed data (Mann-Whitney, Kruskal-Wallis).

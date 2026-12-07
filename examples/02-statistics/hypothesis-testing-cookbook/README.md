@@ -26,7 +26,7 @@ The result is fragile: dropping the 5 most generous tips moves p to 0.0497, only
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
 - Data: Palmer penguins (CC0) and restaurant tips (public example data, Bryant and Smith, 1995).
   `uv run poe fetch` loads both through seaborn.
-- Template: [`templates/02-statistics/compare_groups.py`](../../../templates/02-statistics/compare_groups.py)
+- Templates: [`templates/02-statistics/compare_groups.py`](../../../templates/02-statistics/compare_groups.py), and [`templates/02-statistics/ab_test.py`](../../../templates/02-statistics/ab_test.py) for planning and reading an A/B test
 - Read more: [Trustworthy Online Controlled Experiments](https://www.cambridge.org/core/books/trustworthy-online-controlled-experiments/D97B26382EB0EB2DC2019A7A7B518F59) by Kohavi, Tang, and Xu (2020), with notes at [experimentguide.com](https://experimentguide.com/).
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
 
