@@ -33,7 +33,7 @@ PURPOSE = {
     "boosting": "boosted tree models, many small decision trees added together, from XGBoost and LightGBM",
     "nlp": "the text examples (NLTK)",
     "deep": "neural networks with Keras and TensorFlow",
-    "transformers": "ready-made language models with PyTorch",
+    "transformers": "PyTorch, for ready-made language models and the physics-informed network",
     "finetune": "training your own copy of an open language model with PyTorch",
 }
 
@@ -41,6 +41,7 @@ PURPOSE = {
 DSKIT_MODULES = {
     "dskit.deep.keras_tabular": "deep",
     "dskit.deep.training": "deep",
+    "dskit.deep.pinn": "transformers",
     "dskit.nlp.transformer": "transformers",
     "dskit.finetune": "finetune",
 }

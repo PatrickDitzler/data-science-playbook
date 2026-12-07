@@ -1,0 +1,143 @@
+# ---
+# jupyter:
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Physics-informed network template
+#
+# You have a few measurements of one quantity over time, and you know the equation it
+# follows. Can a model predict past your last measurement? A physics-informed neural
+# network (PINN) learns from the data and pays a penalty for breaking your equation. That
+# keeps it sensible where you have no data. It can also learn an unknown number in the
+# equation, such as a friction value.
+#
+# Edit only the `CONFIG` cell and the `equation` function below it. Then run every cell
+# from the top. The demo uses ten simulated measurements of a swing slowed by friction.
+#
+# The steps:
+# 1. Train a plain network and a PINN on your measurements.
+# 2. Hold back your last few measurements, train again, and score both on them. This is
+#    the honest check of a prediction past the data.
+# 3. Plot both curves up to `T_MAX` and print any unknown the PINN learned.
+#
+# Worked example: `examples/09-deep-learning/physics-informed-network/`.
+
+# %%
+# Stop here with the install command if the libraries this notebook needs are missing.
+# PyTorch comes with the "transformers" extra.
+from dskit.extras import require
+
+require("transformers")
+
+# %%
+CONFIG = {
+    # Your data: a path to a CSV, Parquet or Excel file. None uses the simulated demo.
+    "DATA": None,
+    # The column with the time of each measurement, and the column with the value.
+    "TIME": "time",
+    "VALUE": "position",
+    # Predict up to this time. The equation is checked from the first measurement to here.
+    "T_MAX": 1.0,
+    # Numbers in the equation to learn from the data, each with a starting guess.
+    # Use {} if you know every number.
+    "UNKNOWNS": {"friction": 1.0},
+    # How much obeying the equation counts against fitting the data. Try 1, 10 and 100.
+    # Too low ignores the equation. Too high ignores the data.
+    "PHYSICS_WEIGHT": 10.0,
+    # How many of the last measurements to keep back for the check in step 2.
+    "HOLD_BACK": 3,
+    # "auto" uses a GPU if PyTorch can, else the CPU. "cpu" or "gpu" forces one.
+    # The DSKIT_DEVICE environment variable overrides it.
+    "DEVICE": "auto",
+}
+
+
+def equation(t, u, du, d2u, friction=4.0):
+    """How far the equation is from balancing; 0 means it is obeyed exactly.
+
+    u is the value, du its rate of change, d2u the rate of change of that. This one is a
+    damped swing: acceleration + friction * speed + stiffness * position = 0. To change it,
+    write your own equation as "left side minus right side", divided by a typical size so
+    the result is about as big as a value error. Unknown numbers become arguments here,
+    with the same names as in UNKNOWNS.
+    """
+    stiffness = 20.0**2
+    return (d2u + friction * du + stiffness * u) / stiffness
+
+
+# %%
+from functools import partial
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from dskit import device, settings
+from dskit.data import load_table
+from dskit.deep import pinn
+
+DEVICE = device.pick(CONFIG["DEVICE"], "torch")
+STEPS = settings.pick(300, 10_000)  # training steps (FAST mode, the quick test, uses few)
+
+df = pinn.measurements() if CONFIG["DATA"] is None else load_table(CONFIG["DATA"])
+df = df.dropna(subset=[CONFIG["TIME"], CONFIG["VALUE"]]).sort_values(CONFIG["TIME"])
+t, u = df[CONFIG["TIME"]].to_numpy(), df[CONFIG["VALUE"]].to_numpy()
+print(f"{len(df)} measurements from {t.min():g} to {t.max():g}")
+
+# Both models share these settings. Only the PINN gets the equation and the unknowns.
+plain_fit = partial(pinn.fit, t_max=CONFIG["T_MAX"], steps=STEPS, device=DEVICE)
+pinn_fit = partial(
+    plain_fit,
+    equation=equation,
+    physics_weight=CONFIG["PHYSICS_WEIGHT"],
+    unknowns=CONFIG["UNKNOWNS"],
+)
+
+
+# %% [markdown]
+# ## Check: predict measurements the models never saw
+#
+# Both models train on all but the last `HOLD_BACK` measurements and predict those. The
+# error is the root mean squared error (RMSE): the typical size of a miss. Trust a PINN
+# here only if it beats the plain network clearly.
+
+# %%
+keep = len(t) - CONFIG["HOLD_BACK"]
+check = {}
+for name, fit in [("plain network", plain_fit), ("PINN", pinn_fit)]:
+    model = fit(t[:keep], u[:keep])
+    miss = model.predict(t[keep:]) - u[keep:]
+    check[name] = {"error on held-back measurements": np.sqrt(np.mean(miss**2))}
+pd.DataFrame(check).T.round(3)
+
+# %% [markdown]
+# ## Train on all measurements and predict to T_MAX
+
+# %%
+plain, physics = plain_fit(t, u), pinn_fit(t, u)
+grid = np.linspace(t.min(), CONFIG["T_MAX"], 400)
+fig, ax = plt.subplots(figsize=(10, 4.5))
+ax.plot(grid, plain.predict(grid), "--", color="tab:orange", label="plain network")
+ax.plot(grid, physics.predict(grid), color="tab:blue", linewidth=2, label="PINN")
+ax.scatter(t, u, color="black", zorder=5, label="measurements")
+ax.axvspan(t.min(), t.max(), color="grey", alpha=0.15)
+ax.set(xlabel=CONFIG["TIME"], ylabel=CONFIG["VALUE"])
+ax.set_title("Shaded: the measured range. To its right the models predict")
+ax.legend()
+plt.show()
+for name, value in physics.unknowns.items():
+    print(f"learned {name}: {value:.3f} (rough: rerun with other seeds to see its spread)")
+
+# %% [markdown]
+# ## Next steps
+#
+# * Rerun with two or three values of `PHYSICS_WEIGHT`. A result that moves a lot with
+#   the weight is not settled.
+# * If you know the exact formula of the solution, fit it with `scipy.optimize.curve_fit`
+#   instead, and compare. A simple fit that matches the PINN is the better choice.
+# * A learned unknown varies between seeds. Pass `seed=` to `pinn.fit` with two or three
+#   values and report the range.
