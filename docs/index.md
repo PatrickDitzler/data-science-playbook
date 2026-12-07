@@ -25,7 +25,7 @@ Each section lists the templates to copy with `uv run dskit new <category>/<temp
 It also lists worked examples that use the same methods on real data, and the `dskit` functions that do the work (for code readers).
 Examples marked optional deep dive build a method by hand to show how it works inside.
 You do not need them to use the templates, so skip them on a first pass.
-Category 12 holds experimental examples: ideas to explore, not recommended practice.
+Category 13 holds experimental examples: ideas to explore, not recommended practice.
 Every template folder has an `AGENTS.md` with the steps, what a good result looks like, and what to watch out for.
 Every template runs the same way on a laptop, a rented cloud machine, or a cluster.
 See [local or cloud](local-vs-cloud.md).
@@ -128,10 +128,10 @@ Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_t
 Examples: `examples/10-model-finetuning/sentiment-finetune`, `examples/10-model-finetuning/lora-instruction-tuning`.
 Key functions: `dskit.finetune.device`, `dskit.finetune.data`, `dskit.finetune.classifier`, `dskit.finetune.lora`, `dskit.finetune.evaluate`.
 
-## 12 Experimental: "ideas to explore, not recommended practice"
+## 13 Experimental: "ideas to explore, not recommended practice"
 The examples here try ideas that are not yet methods to reuse.
 Read them to explore and question an idea, not as a recipe for real work.
 Each one says in its first sentence what it does and what it does not do.
 
-Examples: `examples/12-experimental/self-improving-loop`: a loop that proposes a change to a model's settings, keeps it if the validation score improves, and reports the gain on untouched test data.
+Examples: `examples/13-experimental/self-improving-loop`: a loop that proposes a change to a model's settings, keeps it if the validation score improves, and reports the gain on untouched test data.
 It is an automated search over settings, not a system that makes itself smarter.

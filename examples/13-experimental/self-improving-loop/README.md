@@ -3,7 +3,7 @@
 This example runs an automated search over a model's settings; it is not a system that makes itself smarter.
 It is an experiment, an idea to explore and not a recommended practice.
 A proposer suggests one change to the model's settings, the loop trains the model within a fixed budget, and it keeps the change only if the validation score improves.
-It is an automated search over settings, not a system that makes itself smarter, as the [notebook](notebook.ipynb) shows in detail.
+Every step and its score go in a log, as the [notebook](notebook.ipynb) shows in detail.
 
 ## What you'll learn
 - How a propose, train, score, keep-or-discard loop works, and why it needs a log of every step.
