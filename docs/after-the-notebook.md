@@ -7,7 +7,7 @@ This page covers handing a model over, watching it once it runs, and noticing wh
 
 Before anyone else relies on the model, check that:
 
-- the model still supports the decision it was built for;
+- the model still supports the decision it was built for, as written in its [decision brief](../templates/decision_brief.md);
 - a [model card](../templates/model_card.md) says what it is for, how well it does, and where not to use it;
 - the code that prepares data for training is the same code that prepares it in use;
 - the environment is pinned (`uv.lock`) and the run is repeatable from a clean folder;

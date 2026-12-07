@@ -67,6 +67,7 @@ If the script installed uv, open a new terminal in the folder before the next st
    `uv run dskit list` shows them.
    Then `uv run dskit new 04-classification/binary_classification my-project` copies one into the projects folder.
    Its README says what to change.
+   Git ignores that folder, so [where your own work lives](docs/templates.md#where-your-own-work-lives) says how to keep it safe.
 4. If something is wrong, run `uv run poe doctor`.
    It says what is missing and how to fix it.
 

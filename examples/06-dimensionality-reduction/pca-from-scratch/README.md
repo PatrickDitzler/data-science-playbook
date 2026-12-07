@@ -3,6 +3,7 @@
 When several columns say nearly the same thing, one combined score could replace them, but only if it does better than one plain column.
 This example builds principal component analysis (PCA) step by step, checks it against scikit-learn on penguin measurements, and then tests a "size" score for predicting a car's fuel economy.
 The [notebook](notebook.ipynb) has the detail.
+This is an optional deep dive: it shows how a method works inside, and you do not need it to use the templates.
 
 ## What you'll learn
 - How PCA finds the directions in which the data varies most, built from the math with NumPy.

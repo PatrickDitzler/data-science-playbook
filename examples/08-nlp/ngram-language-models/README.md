@@ -3,6 +3,7 @@
 The oldest kind of language model guesses the next word by counting what usually comes next in a body of text.
 This example trains such counting models on Shakespeare, then uses them to fill deleted words back into plays they never saw and to predict the next character of a line.
 Seeing where counting breaks shows why newer models exist, as the [notebook](notebook.ipynb) shows in detail.
+This is an optional deep dive: it shows how a method works inside, and you do not need it to use the templates.
 
 ## What you'll learn
 - How to build n-gram models: an n-gram is a run of n tokens, here words or characters, and the model counts which one follows which.

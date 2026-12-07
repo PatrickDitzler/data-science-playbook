@@ -3,6 +3,7 @@
 This example shows what a computer does when it fits a straight line, by predicting a penguin's body mass from its flipper length.
 It searches a grid of candidate lines first, then solves for the exact line, and checks every result against scikit-learn.
 The [notebook](notebook.ipynb) has every step and the full findings.
+This is an optional deep dive: it shows how a method works inside, and you do not need it to use the templates.
 
 ## What you'll learn
 - How least squares scores a line: by the sum of squared errors (SSE), each miss squared and added up.
