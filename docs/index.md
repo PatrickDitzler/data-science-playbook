@@ -10,8 +10,8 @@ The table says what each stage is for, and where this playbook helps with it.
 | 1. Frame | Agree on the decision, its owner, the metric, and the bar, before any data. | [Decision brief](../templates/decision_brief.md) |
 | 2. Get data | Find and load the data, check what it covers, and keep personal data safe. | [Bring your own data](templates.md#bring-your-own-data), [data sources](data-sources.md), [responsible data](responsible-data.md) |
 | 3. Explore | Clean, join, summarize, and plot, check whether a difference is real, and find odd rows. | Sections 01, 02, and 12 below |
-| 4. Model | Fit a model and beat a simple baseline. | Sections 03 to 10 below |
-| 5. Evaluate | Score once on held-out data, with an interval, and read the misses. | [Pitfalls](pitfalls.md), [explaining models](explaining-models.md), [LLM eval first](../examples/08-nlp/llm-eval-first/README.md), [A/B test planning](../examples/02-statistics/hypothesis-testing-cookbook/README.md) |
+| 4. Model | Fit a model and beat a simple baseline, one change at a time. | Sections 03 to 11 below |
+| 5. Evaluate | Score once on held-out data, with an interval, and read the misses. | Section 11 below, [pitfalls](pitfalls.md), [explaining models](explaining-models.md), [LLM eval first](../examples/08-nlp/llm-eval-first/README.md), [A/B test planning](../examples/02-statistics/hypothesis-testing-cookbook/README.md) |
 | 6. Ship | Hand the model over with a model card and an owner. | [After the notebook](after-the-notebook.md#hand-it-over), [model card](../templates/model_card.md) |
 | 7. Monitor | Watch inputs, outputs, and results, and notice drift. | [After the notebook](after-the-notebook.md#watch-it) |
 
@@ -129,6 +129,15 @@ For a network that flags unusual rows, see section 12.
 
 Examples: `examples/10-model-finetuning/sentiment-finetune`, `examples/10-model-finetuning/lora-instruction-tuning`.
 Key functions: `dskit.finetune.device`, `dskit.finetune.data`, `dskit.finetune.classifier`, `dskit.finetune.lora`, `dskit.finetune.evaluate`.
+
+## 11 Experiments: "try many things without fooling yourself"
+| Template | Use it for |
+|---|---|
+| `11-experiments/experiment_log` | several tries on one problem: log each, choose on validation, test once |
+| `11-experiments/tune_a_model` | tune one model with a fixed budget of tries, against its default settings |
+
+Examples: `examples/11-experiments/experiment-log`.
+Key functions: `dskit.experiments`.
 
 ## 12 Anomaly detection: "which few rows look unlike the rest?"
 Anomaly detection scores how unusual each row looks, with no labels.

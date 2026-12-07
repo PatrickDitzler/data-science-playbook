@@ -189,6 +189,17 @@ SECTIONS = [
         "after": "Train a small open model on your examples, then check honestly if it beats simpler options.",
         "url": example_url("10-model-finetuning/sentiment-finetune"),
     },
+    {
+        "key": "11-experiments",
+        "family": "Prepare and test",
+        "color": "orange",
+        "icon": ":material/science:",
+        "title": "Experiments",
+        "question": "I tried ten versions of a model. Which one wins, and how good is it really?",
+        "situation": "A team tried many settings and wants to ship the one with the best score.",
+        "after": "Log every try, choose on validation data, and see how much the best score flatters it.",
+        "url": example_url("11-experiments/experiment-log"),
+    },
 ]
 
 # Everyday goals for the chooser on the home page: goal -> (section key, why, link).
@@ -275,6 +286,11 @@ GOALS = {
             "label": "Open the Physics-informed network",
             "page": "pages/8_Physics_informed_network.py",
         },
+    ),
+    "Choose between many versions of a model": (
+        "11-experiments",
+        "The best of many scores is partly luck. Log every try and test the winner once.",
+        None,
     ),
     "Teach an open AI model my own labels": (
         "10-model-finetuning",
