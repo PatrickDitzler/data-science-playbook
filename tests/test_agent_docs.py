@@ -26,7 +26,7 @@ LOCAL_HEADINGS = [
     "Watch out for",
 ]
 #: pitfalls and the glossary grew when every entry got the plain-words layout (plan section 22)
-LINE_LIMITS = {"AGENTS.md": 80, "docs/pitfalls.md": 300, "docs/glossary.md": 160}
+LINE_LIMITS = {"AGENTS.md": 80, "docs/pitfalls.md": 300, "docs/glossary.md": 200}
 PATH_PREFIXES = ("ai/", "app/", "data/", "docs/", "examples/", "src/", "templates/", "tests/")
 #: git-ignored folders the scripts and notebooks create; a fresh clone does not have them
 LOCAL_ONLY = ("data/raw/", "data/processed/", "data/outputs/")
