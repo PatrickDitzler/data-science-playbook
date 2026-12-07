@@ -17,7 +17,7 @@ Example: "Recognize which of ten objects is in each small photo."
    |---|---|
    | A neural network on a table | `04-classification/keras_tabular_classifier` |
    | Sort images into classes | `09-deep-learning/image_classifier` |
-   | Flag unusual rows with no labels | `13-anomaly-detection/autoencoder_anomalies` (its own category) |
+   | Flag unusual rows with no labels | `12-anomaly-detection/autoencoder_anomalies` (its own category) |
    | Few measurements plus a known equation | `09-deep-learning/physics_informed_network` |
 2. Fit the simple baseline first (`04-classification/binary_classification`, or a curve fit for a PINN), then run `uv run dskit new <category>/<template> projects/<name>` and fill in `CONFIG`.
 3. Fix the [seed](../../docs/glossary.md#data-and-set-up) with `dskit.deep.training.set_seed`, and keep a [validation](../../docs/glossary.md#splitting-and-validation) split, rows held back from training.

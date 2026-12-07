@@ -22,7 +22,7 @@ The forest and the autoencoder catch mostly different plots, so checking both se
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
 - Data: Covertype from the [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/31/covertype) (Blackard, 1998; CC BY 4.0), downloaded on first use by `uv run poe fetch --only covertype`.
-- Templates: `13-anomaly-detection/autoencoder_anomalies` (all three methods) and `13-anomaly-detection/anomaly_detection` (the isolation forest, and checking flags by hand).
+- Templates: `12-anomaly-detection/autoencoder_anomalies` (all three methods) and `12-anomaly-detection/anomaly_detection` (the isolation forest, and checking flags by hand).
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
 
 ## Terms

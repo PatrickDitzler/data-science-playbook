@@ -35,7 +35,7 @@
 # 5. If you know some real anomalies, count how many the flags caught.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
-# results): `examples/13-anomaly-detection/autoencoder-anomalies/`. It compares this method
+# results): `examples/12-anomaly-detection/autoencoder-anomalies/`. It compares this method
 # with PCA and an autoencoder on the same data.
 
 # %%

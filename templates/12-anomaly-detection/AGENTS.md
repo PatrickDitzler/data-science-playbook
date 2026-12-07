@@ -1,4 +1,4 @@
-# 13 Anomaly detection
+# 12 Anomaly detection
 
 ## Use this when
 You want the few rows that look unlike the rest, with no labels, so a person can check them.
@@ -14,9 +14,9 @@ Unusual is not the same as wrong: a flag says where to look, not what is there.
 1. Pick a template.
    | Your situation | Template |
    |---|---|
-   | Start here: flag rows and check them by hand | `13-anomaly-detection/anomaly_detection` (isolation forest) |
-   | Many columns, and you want to try a network | `13-anomaly-detection/autoencoder_anomalies` (against PCA and an isolation forest) |
-2. Run `uv run dskit new 13-anomaly-detection/<template> projects/<name>` and fill in `CONFIG`.
+   | Start here: flag rows and check them by hand | `12-anomaly-detection/anomaly_detection` (isolation forest) |
+   | Many columns, and you want to try a network | `12-anomaly-detection/autoencoder_anomalies` (against PCA and an isolation forest) |
+2. Run `uv run dskit new 12-anomaly-detection/<template> projects/<name>` and fill in `CONFIG`.
 3. Put the columns on one scale, so no column decides the scores alone.
 4. Score every row: `dskit.anomaly.forest_scores`, or PCA rebuild error with `fit_pca` and `rebuild_error`.
 5. Choose how many rows to flag from how many you can check by hand: `dskit.anomaly.flag_top` and `flag_table`.
