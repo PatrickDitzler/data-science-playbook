@@ -53,10 +53,10 @@ def ink() -> str:
 def chart_style():
     """Draw the charts inside this block in the app's style."""
     c = colors()
-    colours = palette()
+    palette_colors = palette()
     with mpl.rc_context(
         {
-            "axes.prop_cycle": cycler(color=colours) + cycler(linestyle=LINE_STYLES),
+            "axes.prop_cycle": cycler(color=palette_colors) + cycler(linestyle=LINE_STYLES),
             "figure.facecolor": c["backgroundColor"],
             "axes.facecolor": c["backgroundColor"],
             "savefig.facecolor": c["backgroundColor"],
@@ -96,11 +96,11 @@ def cluster_scatter(scaled, labels, ax) -> None:
     pca = PCA(n_components=2, random_state=42)
     coords = pca.fit_transform(scaled)
     names = np.asarray(labels).astype(str)
-    colours = palette()
+    palette_colors = palette()
     for i, name in enumerate(sorted(set(names), key=lambda v: (len(v), v))):
         rows = coords[names == name]
-        colour, marker = colours[i % len(colours)], MARKERS[i % len(MARKERS)]
-        ax.scatter(*rows.T, s=16, alpha=0.55, color=colour, marker=marker, label=name)
+        color, marker = palette_colors[i % len(palette_colors)], MARKERS[i % len(MARKERS)]
+        ax.scatter(*rows.T, s=16, alpha=0.55, color=color, marker=marker, label=name)
         ax.annotate(
             name,
             rows.mean(axis=0),
@@ -108,7 +108,7 @@ def cluster_scatter(scaled, labels, ax) -> None:
             va="center",
             fontweight="bold",
             color=colors()["backgroundColor"],
-            bbox={"boxstyle": "circle", "facecolor": colour, "edgecolor": ink()},
+            bbox={"boxstyle": "circle", "facecolor": color, "edgecolor": ink()},
         )
     ratio = pca.explained_variance_ratio_
     ax.set_xlabel(f"strongest pattern ({ratio[0]:.0%} of the spread)")

@@ -161,9 +161,9 @@ def accuracy_interval(correct, level: float = 0.95) -> dict:
     n, k = len(correct), int(correct.sum())
     z = stats.norm.ppf(0.5 + level / 2)
     p = k / n
-    centre = (p + z**2 / (2 * n)) / (1 + z**2 / n)
+    center = (p + z**2 / (2 * n)) / (1 + z**2 / n)
     half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
-    return {"n": n, "accuracy": p, "low": float(centre - half), "high": float(centre + half)}
+    return {"n": n, "accuracy": p, "low": float(center - half), "high": float(center + half)}
 
 
 def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:

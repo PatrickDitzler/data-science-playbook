@@ -26,6 +26,32 @@ The first time you open an app page, it tries to download its data and tells you
 `test-notebooks` skips a notebook that needs an extra you have not installed, and says why.
 `check` also skips notebooks whose pretrained model is not downloaded yet.
 
+## Run an example
+
+Each worked example in `examples/` has a finished notebook, `notebook.ipynb`, with its results already in it.
+To read it, open it on GitHub, or in VS Code with the Jupyter extension.
+You do not need to run anything.
+
+To run it yourself on the full data, use its folder name:
+
+```powershell
+uv run poe build --only income-threshold
+```
+
+It downloads the data if needed, runs every cell, and replaces `notebook.ipynb` with your run.
+It prints `building ...`, then `wrote ...` and the time it took, or `PROBLEM` and what went wrong.
+A few datasets cannot be downloaded; [data sources](data-sources.md) says how to bring your own.
+
+To check only that the code works, run it in FAST mode:
+
+```powershell
+uv run poe test-notebooks -k income-threshold
+```
+
+It runs the notebook on a small sample or stand-in data.
+The last line says `1 passed`, or `1 skipped` with the reason, such as a missing extra.
+It changes no files.
+
 ## FAST mode
 
 With `DSKIT_FAST=1`, every notebook uses a small sample, or [stand-in data](glossary.md#data-and-set-up) with the same columns, instead of the full dataset.

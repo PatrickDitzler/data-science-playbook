@@ -44,8 +44,8 @@ def marked_text(text: str, weights: dict[str, float]) -> str:
     parts = []
     for piece in re.split(r"(\W+)", text):
         if piece in weights:
-            colour = "blue" if weights[piece] > 0 else "orange"
-            parts.append(f":{colour}-background[**{escape(piece)}**]")
+            color = "blue" if weights[piece] > 0 else "orange"
+            parts.append(f":{color}-background[**{escape(piece)}**]")
         else:
             parts.append(escape(piece))
     return "".join(parts).replace("\n", "  \n")

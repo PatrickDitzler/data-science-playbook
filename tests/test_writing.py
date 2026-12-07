@@ -31,7 +31,7 @@ CALLOUT = re.compile(
     r"^\W*(?:see|check) the glossary\W*$|^\W*terms: \[glossary\]|^\W*(?:tip|note|reminder|pro tip)\W*:",
     re.IGNORECASE | re.MULTILINE,
 )
-README_HEADINGS = ["What you'll learn", "Result", "Terms", "Files and data", "Run it"]
+README_HEADINGS = ["What you'll learn", "Result", "Files and data", "Terms"]
 
 
 def markdown_files():
@@ -100,3 +100,16 @@ def text_files():
 def test_no_stock_callout_lines(path):
     text = (ROOT / path).read_text(encoding="utf-8")
     assert not CALLOUT.findall(text), f"{path}: stock call-out {CALLOUT.findall(text)}"
+
+
+GLOSSARY_LINK = re.compile(r"\[([^\]]+)\]\((?:\.\./)*(?:docs/)?glossary\.md(?:#[\w-]+)?\)")
+
+
+@pytest.mark.parametrize("path", text_files())
+def test_each_term_is_linked_once_per_file(path):
+    words = [
+        re.sub(r"(?<!s)s$", "", m.group(1).lower().strip("`"))
+        for m in GLOSSARY_LINK.finditer((ROOT / path).read_text(encoding="utf-8"))
+    ]
+    repeats = sorted({w for w in words if words.count(w) > 1})
+    assert not repeats, f"{path}: glossary links repeated for {repeats}"

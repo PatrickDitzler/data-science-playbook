@@ -23,6 +23,7 @@ It is for anyone who can open a spreadsheet and wants to answer questions with d
 You do not need to know Python to read the examples.
 To run them, you type a few commands in a [terminal](docs/glossary.md#tools-and-set-up), the window where you type commands.
 The steps below show how.
+
 Data science uses many acronyms and special terms.
 The [glossary](docs/glossary.md) explains each one in plain words.
 

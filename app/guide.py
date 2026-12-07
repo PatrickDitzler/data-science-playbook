@@ -45,8 +45,8 @@ def apply_style() -> None:
     containing "tint" gets a light wash behind it.
     """
     edges = "\n".join(
-        f'[class*="st-key-edge-{name}"] {{ border-left: 0.3rem solid {colour} !important; }}'
-        for name, colour in EDGES.items()
+        f'[class*="st-key-edge-{name}"] {{ border-left: 0.3rem solid {color} !important; }}'
+        for name, color in EDGES.items()
     )
     st.html(
         f"""<style>

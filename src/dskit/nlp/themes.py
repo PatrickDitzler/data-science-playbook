@@ -160,8 +160,8 @@ def find_themes(
         profile = np.vstack(
             [np.asarray(features[labels == k].mean(axis=0)).ravel() for k in range(1, n_themes + 1)]
         )
-        centres = normalize(model.cluster_centers_)
-        strength = (reduced * centres[labels - 1]).sum(axis=1)
+        centers = normalize(model.cluster_centers_)
+        strength = (reduced * centers[labels - 1]).sum(axis=1)
 
     labels = np.where(empty, 0, labels)
     strength = np.where(empty, 0.0, strength)

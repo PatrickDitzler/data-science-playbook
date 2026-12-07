@@ -79,7 +79,7 @@ def test_every_category_has_a_colour_and_an_icon():
     for section in content.SECTIONS:
         assert section["color"] in guide.EDGES
         assert section["icon"].startswith(":material/") and section["icon"].endswith(":")
-    for family in {section["family"] for section in content.SECTIONS}:  # one colour a family
+    for family in {section["family"] for section in content.SECTIONS}:  # one color a family
         assert len({s["color"] for s in content.SECTIONS if s["family"] == family}) == 1
     for page in content.PAGES.values():  # every page header takes its section's look
         assert page["section"] in guide.BY_KEY

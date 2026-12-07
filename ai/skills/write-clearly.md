@@ -10,7 +10,7 @@ Write for them; an expert will not mind.
 - One idea per paragraph. One instruction per step.
 - Short sentences, under 20 words on average. Break any sentence over 30 words.
 - Everyday words: "use", not "utilize"; "about", not "approximately".
-- Define a term on first use in each file, in the same sentence, in plain words. Then link it to `docs/glossary.md`. A new term gets a glossary entry in the same change.
+- Define a term on first use in each file, in the same sentence, in plain words. Link it to `docs/glossary.md` once per file, at first use. A new term gets a glossary entry in the same change.
 - Give a number or an example for every claim. "Recall 0.82" becomes "it catches about 8 in 10 real cases".
 - Put the baseline beside every score: "always guessing no is right 76% of the time".
 - Say how far to trust a number, and what it does not show.
@@ -26,7 +26,7 @@ Write for them; an expert will not mind.
 
 ## Shapes
 - A finding is the finding, its number, what it means in practice, and at most one caveat: four sentences. Put extra findings in their own bullets.
-- An example README uses these headings, in order: What you'll learn, Result, Terms, Files and data, and Run it. Run it holds only the command.
+- An example README uses these headings, in order: What you'll learn, Result, Files and data, and Terms. Explain terms in plain words inline; only the Terms line links them to the glossary. Files and data ends with a link to how to run the example.
 - A pitfall entry has these fields: What it is, Example, Why it hurts, How to spot it, How to fix it, In this repo.
 - Table cells hold one short phrase each. Conditions go in text under the table.
 - A comment says why, not what. An error message says what happened, why, and what to do next.
