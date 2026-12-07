@@ -22,10 +22,10 @@ Missing data is downloaded into the git-ignored `data/raw/`; offline, a notebook
 - `docs` index of problem types, data sources, [pitfalls](docs/pitfalls.md), [glossary](docs/glossary.md).
 
 ## Starting new work
-1. Find the problem type in `docs/index.md` (or follow `ai/skills/start-project.md`).
-2. `uv run dskit list`, then `uv run dskit new <category>/<template> projects/<name>`. Keep every project in `projects/`: git ignores it and the style checks skip it.
-3. Edit only the `CONFIG` cell at the top of the copied notebook.
-4. Read the `AGENTS.md` in that template's folder before changing anything else.
+1. Fill in the decision brief (`templates/decision_brief.md`) with the decision's owner, before any data.
+2. Find the problem type in `docs/index.md` (or follow `ai/skills/start-project.md`).
+3. `uv run dskit list`, then `uv run dskit new <category>/<template> projects/<name>`. Keep every project in `projects/`: git ignores it and the style checks skip it.
+4. Edit only the `CONFIG` cell, and read the template folder's `AGENTS.md` before changing anything else.
 5. Run it from the playbook folder: `uv run dskit run projects/<name>/<file>.py`.
 
 ## Non-negotiables

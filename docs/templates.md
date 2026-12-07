@@ -13,7 +13,8 @@ uv run dskit list
 uv run dskit new 03-regression/tabular_regression my-project
 ```
 
-`dskit new` copies the `.py` file and a short README into `projects/my-project/`.
+`dskit new` copies the `.py` file, a short README, and a [decision brief](../templates/decision_brief.md) into `projects/my-project/`.
+Fill in the brief first, with the person who owns the decision.
 Git ignores `projects/`.
 Open the `.py` file in VS Code with the Python and Jupyter extensions, pick the project's `.venv` as the Python to use, and run each cell.
 Or run it from the terminal.
