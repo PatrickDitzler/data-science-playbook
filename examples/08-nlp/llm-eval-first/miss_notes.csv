@@ -1,0 +1,37 @@
+id,model,category
+5636,chat model,answered in a sentence
+8353,chat model,answered in a sentence
+9400,chat model,"sarcasm, jokes, or broken English"
+10318,chat model,answered in a sentence
+14814,chat model,"clear opinion, wrong label"
+15117,chat model,"clear opinion, wrong label"
+15239,chat model,"mixed or hedged, wrong side"
+15397,chat model,dark subject in a positive review
+15517,chat model,"mixed or hedged, wrong side"
+16412,chat model,"mixed or hedged, wrong side"
+17011,chat model,"clear opinion, wrong label"
+17728,chat model,"mixed or hedged, wrong side"
+18047,chat model,answered in a sentence
+18083,chat model,"clear opinion, wrong label"
+18096,chat model,"mixed or hedged, wrong side"
+18517,chat model,"clear opinion, wrong label"
+18560,chat model,"clear opinion, wrong label"
+19762,chat model,"clear opinion, wrong label"
+20245,chat model,"clear opinion, wrong label"
+20331,chat model,"mixed or hedged, wrong side"
+20501,chat model,answered in a sentence
+20873,chat model,"mixed or hedged, wrong side"
+21561,chat model,answered in a sentence
+21742,chat model,answered in a sentence
+22264,chat model,dark subject in a positive review
+22426,chat model,"mixed or hedged, wrong side"
+23464,chat model,"sarcasm, jokes, or broken English"
+24576,chat model,dark subject in a positive review
+24604,chat model,"sarcasm, jokes, or broken English"
+8513,TF-IDF,"mixed or hedged, wrong side"
+9400,TF-IDF,"sarcasm, jokes, or broken English"
+10318,TF-IDF,"clear opinion, wrong label"
+15517,TF-IDF,"mixed or hedged, wrong side"
+16412,TF-IDF,"mixed or hedged, wrong side"
+18096,TF-IDF,"mixed or hedged, wrong side"
+20873,TF-IDF,"mixed or hedged, wrong side"
