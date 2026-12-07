@@ -14,6 +14,7 @@ Example: "Which customers are likely to file an insurance claim next year?"
    | Your situation | Template |
    |---|---|
    | Standard yes/no prediction | `binary_classification` |
+   | Three or more classes | `multiclass_classification` (per-class recall, [macro and weighted averages](../../docs/glossary.md#scores-for-predicting-categories)) |
    | "Yes" is a quarter of rows or fewer | `imbalanced_classification` (favors a lower threshold) |
    | You want a neural network on a table | `keras_tabular_classifier` (fit a tree model first as the baseline) |
    | You are explaining groups from clustering, or routing messages to teams | `explain_groups` (XGBoost) |
@@ -28,8 +29,7 @@ Example: "Which customers are likely to file an insurance claim next year?"
 - A metric chosen for the cost of errors, beating the baseline.
 - [Recall](../../docs/glossary.md#scores-for-predicting-categories) is the share of real cases found and precision the share of flags that are right; [F1](../../docs/glossary.md#scores-for-predicting-categories) and [PR-AUC](../../docs/glossary.md#scores-for-predicting-categories) balance the two.
 - The chosen threshold in plain words: "catches 80% of claims, 1 in 4 flags is a real claim".
-- Plausible: [ROC-AUC](../../docs/glossary.md#scores-for-predicting-categories) from 0.7 to 0.9 on messy human data (0.5 is guessing, 1 is perfect).
-- Suspicious: accuracy equal to the share of the most common label, or ROC-AUC near 1.
+- Plausible: [ROC-AUC](../../docs/glossary.md#scores-for-predicting-categories) from 0.7 to 0.9 on messy human data (0.5 is guessing, 1 is perfect); suspicious: accuracy equal to the share of the most common label, or ROC-AUC near 1.
 
 ## Watch out for
 - [Wrong metric for imbalanced classes](../../docs/pitfalls.md#wrong-metric-for-imbalanced-classes)

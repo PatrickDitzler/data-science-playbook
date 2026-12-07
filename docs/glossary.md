@@ -33,7 +33,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Leakage:** the model sees information in training that it would not have in real use. Scores look great and then fail. See [pitfalls](pitfalls.md#target-leakage).
 - **Baseline:** the simplest possible guess, such as the average or "tomorrow equals today". A model is only worth using if it beats it.
 - **Experiment log / optimism:** a table of every try on one problem, with what changed and its validation score. Choosing the best of many tries also picks the luckiest, so its validation score is too high, and that excess is the optimism.
-- **Rolling origin:** repeat the holdout test from several starting points in time, so the score does not hang on one split.
+- **Rolling origin (rolling backtest):** repeat the holdout test from several starting points in time, so the score does not hang on one split.
 
 ## Fitting
 - **Model:** a rule learned from data that turns features into a prediction.
@@ -79,6 +79,8 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Specificity:** of the real negatives, the share the model correctly leaves alone.
 - **F1:** one number that balances precision and recall. It is high only when both are high.
 - **Macro F1:** F1 averaged over all classes, so a rare class counts as much as a common one.
+- **Macro and weighted average:** two ways to sum up a score over several classes. The macro average gives every class the same weight, so a weak rare class pulls it down. The weighted average counts each class by its share of the rows; its recall always equals accuracy.
+- **Per-class recall:** recall worked out for each class on its own: of the real cases of that class, the share the model labels correctly.
 - **Confusion matrix:** a table counting right and wrong predictions for each class. It shows which mistakes the model makes, not only how many.
 - **Probability / score:** how sure the model is that a row is positive, from 0 to 1.
 - **Threshold:** the score at or above which a row is called positive. The default 0.5 is often wrong, so pick it from the cost of each mistake.
@@ -134,6 +136,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Time series / trend / seasonality:** values in time order. The trend is the long-run rise or fall. Seasonality is a pattern that repeats each cycle.
 - **Smoothing / moving average:** in forecasting, averaging recent values to forecast the next one. Compare it with the naive forecast, "next equals last". In counting text, smoothing adds a small number to every count (add-k), so unseen words do not get a chance of 0.
 - **Naive / seasonal naive forecast:** repeat the last value, or the value from the same point in the last season. Every forecast should beat them.
+- **Lag feature:** the value of a series a fixed number of periods back, used as a column so any model can learn from the past. Calendar features, such as the month or the day of the week, go next to them.
 - **Token:** a word, a piece of a word or a single character. It is the unit a text model reads, and each model takes only so many at once.
 - **TF-IDF:** word counts, weighted down for words that appear in almost every document, so rare telling words stand out.
 - **Topic model (NMF):** treats each text as a mix of themes and each theme as a mix of words. It finds themes without labels.
