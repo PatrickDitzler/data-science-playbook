@@ -23,7 +23,7 @@ With only three unseen classes, a gap like that is common by chance, so the two 
 - Data: CIFAR-10 (Krizhevsky, 2009) via `keras.datasets.cifar10`, downloaded on first use by `uv run poe fetch`.
 - Template: `09-deep-learning/image_classifier`.
   The example trains its own base network, so it can control which classes that network saw.
-  The template does what you do in real work: it loads a network pretrained on over a million photos from `keras.applications` and reuses it the same way.
+  The template does what you do in real work: it loads a network pretrained on ImageNet, a large set of labeled photos, from `keras.applications` and reuses it the same way.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
 
 ## Terms

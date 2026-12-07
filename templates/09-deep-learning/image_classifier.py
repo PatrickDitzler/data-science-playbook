@@ -14,7 +14,7 @@
 # your own labeled images. It uses
 # [transfer learning](../../docs/glossary.md#patterns-time-and-text): a
 # [CNN](../../docs/glossary.md#patterns-time-and-text) (a network built for images)
-# already trained on over a million photos turns each image into a list of numbers that
+# already trained on a large set of photos turns each image into a list of numbers that
 # describe it, its features. Only a small new layer on top learns your classes. That
 # needs far fewer images and far less time than training a network from scratch.
 #
