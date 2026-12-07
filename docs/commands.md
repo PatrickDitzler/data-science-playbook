@@ -1,34 +1,46 @@
 # Commands and layout
 
-Type these in a terminal inside the project folder. The [README](../README.md) shows how
-to open one.
+Type these in a [terminal](glossary.md#tools-and-set-up) inside the project folder.
+The [README](../README.md) shows how to open one.
 
 ## Commands
 
-| Command | What it does | Needs the internet or downloaded data |
+| Command | What it does | Needs the internet |
 |---|---|---|
-| `uv run poe app` | starts the app in your browser | no. A page downloads its dataset the first time if it can, and says which data it shows |
-| `uv run poe doctor` (or `uv run dskit doctor`) | checks the setup and shows how to fix anything missing | no |
+| `uv run poe app` | starts the app in your browser | not to start |
+| `uv run poe doctor` (or `uv run dskit doctor`) | checks the setup | no |
 | `uv run dskit list` | lists the templates | no |
 | `uv run dskit new <category>/<template> <name>` | copies a template into a new project folder | no |
-| `uv run dskit run <file>` | runs a notebook `.py` file and saves the executed `.ipynb` next to it | depends on the notebook |
-| `uv run poe test` | runs the quick tests | no |
-| `uv run poe test-notebooks` | runs every template and example on small samples. Notebooks that need an extra you have not installed are skipped, with the reason | no |
-| `uv run poe check` | runs everything the tests run, plus style checks. It skips notebooks whose pretrained model is not downloaded yet | no |
+| `uv run dskit run <file>` | runs a notebook `.py` file and saves the `.ipynb` | depends on the notebook |
+| `uv run poe test` | runs the fast tests | no |
+| `uv run poe test-notebooks` | runs every template and worked example in FAST mode | no |
+| `uv run poe check` | runs every test plus the style checks | no |
 | `uv run poe fetch` | downloads the full datasets into `data/raw/` | yes |
-| `uv run poe import-data --from <folder>` | copies your own files for the datasets that cannot be downloaded into `data/raw/` | no |
+| `uv run poe import-data --from <folder>` | copies your own files for local-only datasets | no |
 | `uv run poe test-full` | runs every notebook on the full data | yes |
 | `uv run poe build` | runs every notebook on the full data and saves the results | yes |
 
-**Small samples (FAST mode).** With `DSKIT_FAST=1`, every notebook uses a small sample, or
-made-up data with the same columns, instead of the full dataset. It also trains smaller
-models. That way everything runs offline in a few minutes. The tests always work this way.
-The numbers it produces only show that the code runs. They are not results.
+The first time you open an app page, it tries to download its data and tells you what it is showing.
+`uv run poe doctor` shows how to fix anything missing.
+`uv run poe import-data` is for the datasets that cannot be downloaded (see [data sources](data-sources.md)).
+`test-notebooks` skips a notebook that needs an extra you have not installed, and says why.
+`check` also skips notebooks whose pretrained model is not downloaded yet.
 
-**Changing a setting without editing the file.** `uv run dskit run <file> --set KEY=VALUE`
-changes one CONFIG value for that run. The environment variable `DSKIT_SET_<KEY>` does the
-same. `DSKIT_DATA_DIR`, `DSKIT_OUTPUT_DIR` and `DSKIT_DEVICE` set the data folder, the
-output folder and the device. See [local or cloud](local-vs-cloud.md).
+## FAST mode
+
+With `DSKIT_FAST=1`, every notebook uses a small sample, or [stand-in data](glossary.md#data-and-set-up) with the same columns, instead of the full dataset.
+It also trains smaller models.
+That way everything runs offline in a few minutes.
+The tests always work this way.
+The numbers it produces only show that the code runs.
+They are not results.
+
+## Change a setting without editing the file
+
+`uv run dskit run <file> --set KEY=VALUE` changes one CONFIG value for that run.
+The environment variable `DSKIT_SET_<KEY>` does the same.
+`DSKIT_DATA_DIR`, `DSKIT_OUTPUT_DIR`, and `DSKIT_DEVICE` set the data folder, the output folder, and the device.
+See [local or cloud](local-vs-cloud.md).
 
 ## Start a new project from a template
 
@@ -36,39 +48,43 @@ output folder and the device. See [local or cloud](local-vs-cloud.md).
 uv run dskit new 04-classification/binary_classification my-project
 ```
 
-This copies the template into the projects folder (projects/my-project) with a short
-README to fill in. Git ignores the projects folder, so your data and results stay on your
-machine. The `.py` file is a notebook saved as plain text: each `# %%` line starts a cell.
-Open it in [VS Code](https://code.visualstudio.com/) with the Python and Jupyter
-extensions, and pick the project's `.venv` as the Python to use. Point `CONFIG["DATA"]`
-at your file, set the column lists and run each cell. `uv run dskit run <file>` runs it
-all from the terminal instead.
-
+This copies the template and a short README into `projects/my-project/`, which git ignores, so your data and results stay on your machine.
+[How the templates work](templates.md) explains the next steps.
 The [problem-type index](index.md) says which template fits your question.
 
 ## Layout
 
 | Folder | What is in it |
 |---|---|
-| app | the Streamlit app (scikit-learn models only) |
-| templates | one fill-in-the-CONFIG notebook per technique; runs on a demo dataset |
-| examples | worked projects: notebook.py (code), notebook.ipynb (with results), README.md |
-| src | the dskit package: data registry, EDA, wrangling, tabular ML, clustering, PCA, time series, statistics, NLP, Keras and fine-tuning helpers, and the commands above |
+| app | the [Streamlit](glossary.md#tools-and-set-up) app |
+| templates | one fill-in-the-CONFIG notebook per technique |
+| examples | worked examples: code, results, and a README |
+| src | the dskit package of shared helpers |
 | docs | these guides |
-| ai | skills and reviewers for AI assistants (see AGENTS.md) |
-| cloud | examples of running a template on bigger computers |
-| data | small committed samples in data/sample; downloads, processed files and run outputs stay local and are git-ignored |
-| tests | unit, notebook-execution, app, scrub, registry, agent-guidance and root-listing tests |
-| projects | your own projects from `uv run dskit new` (git-ignored, created when you need it) |
+| ai | skills and reviewers for AI assistants |
+| cloud | running a template on bigger computers |
+| data | small committed samples; everything else stays local |
+| tests | the checks that keep it all working |
+| projects | your own projects (git-ignored) |
 
-Notebooks are written as `.py` files. `uv run poe build` turns them into `.ipynb` files
-and runs them. Both the `.py` source and the finished `.ipynb` are in the repo.
+Each template runs on a demo dataset.
+Each worked example folder holds `notebook.py` (code), `notebook.ipynb` (with results), and `README.md`.
+The dskit package has helpers for the data registry, exploring data, wrangling, tabular models, clustering, PCA, time series, statistics, text, Keras, and fine-tuning.
+It also runs the commands above.
+In `data/`, only `data/sample` is committed.
+Downloads, processed files, and run outputs are git-ignored.
+The tests cover units, notebook runs, the app, the scrub check, the data registry, the agent guidance, and the root listing.
+`uv run dskit new` creates `projects/` when you first need it.
+
+Notebooks are written as `.py` files.
+`uv run poe build` turns them into `.ipynb` files and runs them.
+Both the `.py` source and the finished `.ipynb` are in the repo.
 
 ## Worked examples by problem type
 
 | Problem type | Worked examples |
 |---|---|
-| 01 Data wrangling | [LEGO catalogue](../examples/01-data-wrangling/lego-catalogue), [candy survey cleaning](../examples/01-data-wrangling/candy-survey-cleaning), [city payroll](../examples/01-data-wrangling/city-payroll), [reality-show winners](../examples/01-data-wrangling/reality-show-winners) |
+| 01 Data wrangling | [LEGO catalog](../examples/01-data-wrangling/lego-catalogue), [candy survey cleaning](../examples/01-data-wrangling/candy-survey-cleaning), [city payroll](../examples/01-data-wrangling/city-payroll), [reality-show winners](../examples/01-data-wrangling/reality-show-winners) |
 | 02 Statistics | [hypothesis-testing cookbook](../examples/02-statistics/hypothesis-testing-cookbook), [blood-pressure survey](../examples/02-statistics/blood-pressure-survey) |
 | 03 Regression | [early-warning grades](../examples/03-regression/early-warning-grades), [credit balance diagnostics](../examples/03-regression/credit-balance-diagnostics), [least squares from first principles](../examples/03-regression/linear-regression-first-principles) |
 | 04 Classification | [income threshold](../examples/04-classification/income-threshold), [insurance claims](../examples/04-classification/insurance-claims-imbalance), [mushroom safety](../examples/04-classification/mushroom-safety), [symptom screening](../examples/04-classification/symptom-screening), [explain groups and route feedback](../examples/04-classification/explain-groups-and-route-feedback) |
