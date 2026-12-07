@@ -18,6 +18,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Regular expression (regex):** a short code that describes a text pattern, used to find or pull out parts of text.
 - **Target encoding:** replaces each label in a column with the average target for that label. Learn it from training rows only, or it leaks the answer.
 - **FAST mode:** `DSKIT_FAST=1` runs every notebook on a small sample or on stand-in data. It checks that the code runs, and its numbers are not results.
+- **Decision brief:** a one-page note, written before you open the data, on the decision, its owner, success, the metric, and the action after each result.
 - **Template:** a notebook in `templates/` that you copy with `uv run dskit new` and point at your own data.
 - **Worked example:** a notebook in `examples/` that answers one real question with real data, from start to finish.
 - **CONFIG:** the settings dictionary at the top of each template. It should be the only cell you edit.
