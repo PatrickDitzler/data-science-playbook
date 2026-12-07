@@ -10,26 +10,31 @@
 # # Multi-sheet Excel template
 #
 # How do you get one usable table out of a workbook with many sheets? Real exports
-# often spread one story across sheets, with messy names and text codes. This template
-# loads every sheet, tidies the names, joins two sheets and turns codes into numbers.
+# often spread one story across sheets, with messy names and text codes. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It loads every sheet, tidies the names, joins two sheets, and turns
+# codes into numbers.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA` to your
-# workbook, then name the sheets and columns each step uses. The demo uses a
-# reality-show workbook. If the real one is not on your computer, it uses made-up data
-# of the same shape.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set `DATA` to your workbook, then name the
+# sheets and columns each step uses. The demo uses a reality-show workbook. If the real
+# one is not on your computer, it uses
+# [stand-in data](../../docs/glossary.md#data-and-set-up) instead. These are invented
+# rows of the same shape, and their numbers mean nothing.
 #
-# Worked example: `examples/01-data-wrangling/reality-show-winners/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/01-data-wrangling/reality-show-winners/`.
 
 # %%
 CONFIG = {
-    # Your workbook. Use a built-in dataset name or a path to an .xlsx file. Change this first.
+    # Your workbook: a built-in dataset name or a path to an .xlsx file. Change this
+    # first.
     "DATA": "survivor",
     # The summary to build from one sheet. Write sheet and column names in their tidied
     # form: lower case, with underscores for spaces.
     # "by" lists the columns to group on. Each "aggs" entry is
-    # new column name: (source column, calculation). Run the first cell to see the names.
+    # new column name: (source column, calculation). Run the first cell to see the
+    # names.
     "SUMMARY": {
         "sheet": "jury_votes",
         "by": ["season", "finalist_id"],
@@ -83,7 +88,7 @@ pd.DataFrame(
 ).T
 
 # %% [markdown]
-# ## Summarise one sheet and join it to another
+# ## Summarize one sheet and join it to another
 
 # %%
 spec = CONFIG["SUMMARY"]
@@ -103,7 +108,9 @@ joined.head(10)
 #
 # Models need numbers. Each way below suits a different need:
 # - One number per code: compact, but a model may read 3 as "more than" 2.
-# - One 0/1 column per code (one-hot encoding): no false order, but many columns.
+# - One 0/1 column per code
+#   ([one-hot encoding](../../docs/glossary.md#fitting)): no false order, but many
+#   columns.
 # - One 0/1 column per letter: keeps the meaning of each letter, in few columns.
 
 # %%

@@ -10,43 +10,49 @@
 # # Explain a model template
 #
 # Why did the model say that? When a model turns down a loan or flags a patient, people
-# want to know which inputs pushed the answer. This template trains a yes/no model on a
-# table, then explains it overall and one row at a time.
+# want to know which inputs pushed the answer. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It trains a yes/no model on a table, then explains it overall and one
+# row at a time.
 #
-# Edit only the `CONFIG` cell: your file, the column to predict, its "yes" value, the
-# input columns and the model. Then run every cell from the top. The demo explains which
-# Titanic passengers a model expects to survive.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your file, the column to predict, its "yes" value, the input columns,
+# and the model. Then run every cell from the top. The demo explains which Titanic
+# passengers a model expects to survive.
 #
 # Two tools answer the question:
-# * **SHAP** splits one prediction into a contribution from each input. The contributions
+# * **[SHAP](../../docs/glossary.md#fitting)** splits one prediction into a
+#   [contribution](../../docs/glossary.md#fitting) from each input. The contributions
 #   plus the average prediction add up to the prediction. Averaged over many rows, they
 #   rank the inputs.
-# * **LIME** fits a small straight-line model on made-up rows drawn from the training
-#   data, weighted towards rows like this one, and reports its weights. On tables its
-#   weights change little from row to row. It is random, so you run it several times and
-#   check that it agrees with itself.
+# * **[LIME](../../docs/glossary.md#fitting)** fits a small straight-line model on
+#   made-up rows drawn from the training data, weighted toward rows like this one. It
+#   reports that model's weights. On tables its weights change little from row to row.
+#   It is random, so you run it several times and check that it agrees with itself.
 #
 # The steps:
-# 1. Set aside a test set. Every explanation uses test rows the model never trained on.
-# 2. Train the model and check that it beats a baseline. A model no better than guessing
-#    is not worth explaining.
-# 3. Rank the inputs with SHAP, and check the ranking against permutation importance:
-#    how much worse the model does when one input is shuffled.
+# 1. Set aside a [test set](../../docs/glossary.md#splitting-and-validation). Every
+#    explanation uses test rows the model never trained on.
+# 2. Train the model and check that it beats a
+#    [baseline](../../docs/glossary.md#splitting-and-validation). A model no better than
+#    guessing is not worth explaining.
+# 3. Rank the inputs with SHAP. Check the ranking against permutation importance: how
+#    much worse the model does when one input is shuffled.
 # 4. Explain a few single rows with SHAP and with LIME, and compare the two.
-# 5. Check that LIME gives the same answer with different random seeds.
+# 5. Check that LIME gives the same answer with different random
+#    [seeds](../../docs/glossary.md#data-and-set-up), the numbers that fix each random
+#    draw.
 #
-# How to read the charts: `docs/explaining-models.md`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# `docs/explaining-models.md` shows how to read each chart.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "titanic",
     # The yes/no column to predict.
     "TARGET": "survived",
-    # The value in TARGET that means "yes". Explanations say what pushes towards it.
+    # The value in TARGET that means "yes". Explanations say what pushes toward it.
     "POSITIVE_LABEL": 1,
     # Number columns to use as inputs.
     "NUMERIC": ["age", "sibsp", "parch", "fare"],
@@ -57,9 +63,10 @@ CONFIG = {
     # (random_forest) makes SHAP slow too.
     "MODEL": "hist_gb",
     # Positions of the test rows to explain one by one (0 is the first test row).
-    # Each must be below SHAP_ROWS (and below 40 in FAST mode, the quick test run).
+    # Each must be below SHAP_ROWS, and below 40 in FAST mode.
     "ROWS_TO_EXPLAIN": [0, 1, 2],
-    # How many test rows SHAP explains for the overall ranking. More is steadier but slower.
+    # How many test rows SHAP explains for the overall ranking. More is steadier but
+    # slower.
     "SHAP_ROWS": 200,
     # How many random seeds to run LIME with, to check that it is stable. Raise it if
     # the stability verdicts are borderline.
@@ -108,7 +115,8 @@ print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}; "
 # %% [markdown]
 # ## Train the model and check it beats the baseline
 #
-# The "dummy" model always guesses the share of "yes" cases. ROC AUC measures how well a
+# The "dummy" model always guesses the share of "yes" cases.
+# [ROC AUC](../../docs/glossary.md#scores-for-predicting-categories) measures how well a
 # model ranks "yes" cases above "no" cases: 0.5 is guessing, 1 is perfect.
 
 # %%
@@ -123,12 +131,12 @@ print(f"test ROC AUC {test_scores['roc_auc']:.3f}")
 # %% [markdown]
 # ## Which inputs matter most overall (SHAP)
 #
-# SHAP explains the whole pipeline on the raw inputs, so a text column such as `sex` gets
-# one contribution, not one per category. Contributions are in probability points: +0.10
-# means the input raised this row's predicted chance of "yes" by 10 points.
+# SHAP explains the whole pipeline on the raw inputs. So a text column such as `sex`
+# gets one contribution, not one per category. Contributions are in probability points:
+# +0.10 means the input raised this row's predicted chance of "yes" by 10 points.
 #
-# First, a check that SHAP's numbers add up: the average prediction plus the contributions
-# should equal the model's own prediction for every row.
+# First, a check that SHAP's numbers add up. For every row, the average prediction plus
+# the contributions should equal the model's own prediction.
 
 # %%
 n_shap = min(settings.pick(40, CONFIG["SHAP_ROWS"]), len(X_test))
@@ -155,8 +163,8 @@ importance.round(3)
 # ## Check the ranking with permutation importance
 #
 # Permutation importance shuffles one input at a time on the test rows and measures how
-# much ROC AUC drops. It asks "how much does the model need this input?", while SHAP asks
-# "how much does this input move the prediction?". They usually agree on the top inputs.
+# much ROC AUC drops. It asks "how much does the model need this input?". SHAP asks "how
+# much does this input move the prediction?". They usually agree on the top inputs.
 # Where they differ, inputs that carry the same information are the usual reason.
 #
 # Each shuffle is random, so each drop has a spread across repeats. Do not rank inputs
@@ -219,7 +227,7 @@ links.head(5).round(2)
 # ## How the top input moves the prediction (dependence plot)
 #
 # Each dot is one test row: the input's value across, its SHAP contribution up. A rising
-# cloud means higher values push towards "yes". A wide vertical spread at one value means
+# cloud means higher values push toward "yes". A wide vertical spread at one value means
 # other inputs change how hard this one pushes.
 
 # %%
@@ -238,9 +246,9 @@ plt.show()
 # %% [markdown]
 # ## Explain single rows: SHAP and LIME side by side
 #
-# Bars to the right push towards "yes", bars to the left push towards "no". SHAP bars
+# Bars to the right push toward "yes", bars to the left push toward "no". SHAP bars
 # start from the average prediction. LIME bars are the weights of a small straight-line
-# model fitted on made-up rows weighted towards this one. Its labels show the value range
+# model fitted on made-up rows weighted toward this one. Its labels show the value range
 # LIME compared.
 
 # %%
@@ -278,7 +286,8 @@ for position in CONFIG["ROWS_TO_EXPLAIN"]:
 #
 # LIME draws random made-up rows each time, so a new seed can change the answer.
 # This runs it once per seed and counts how many of the top 3 inputs each pair of runs
-# shares. A mean near 1 is stable. Below about 0.7, do not trust the LIME view of that row.
+# shares. A mean near 1 is stable. Below about 0.7, do not trust the LIME view of that
+# row.
 
 # %%
 stability_rows = []
@@ -302,11 +311,11 @@ stability.round(2)
 # Write your findings from the numbers above. Cover each of these:
 #
 # * **Is the model worth explaining?** Compare its test ROC AUC with the dummy row.
-# * **Top inputs.** Name the top SHAP inputs and say whether permutation importance agrees.
-#   Name any input the two rank far apart. Do not rank inputs whose permutation drop is
-#   within its spread.
-# * **Single rows.** For each explained row, say what pushed it towards "yes" or "no", and
-#   whether SHAP and LIME agree.
+# * **Top inputs.** Name the top SHAP inputs and say whether permutation importance
+#   agrees. Name any input the two rank far apart. Do not rank inputs whose permutation
+#   drop is within its spread.
+# * **Single rows.** For each explained row, say what pushed it toward "yes" or "no".
+#   Say whether SHAP and LIME agree.
 # * **Stability.** If any LIME row is "unstable", say so and lean on SHAP for that row.
 # * **Limits.** This explains the model, not the world. A large contribution is not a
 #   cause. Inputs that move together share credit in ways that can mislead. Name the

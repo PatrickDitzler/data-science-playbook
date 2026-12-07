@@ -10,35 +10,41 @@
 # # Fine-tune an open text classifier on your own labels
 #
 # Can a model that already knows a lot of language learn your labels better than a
-# word-count model? Fine-tuning starts from such a pretrained model (DistilBERT by
-# default) and trains it a little more on your labelled texts. It can pick up meaning
-# that word counts miss, such as "not good".
+# word-count model? [Fine-tuning](../../docs/glossary.md#patterns-time-and-text) starts
+# from such a pretrained model (DistilBERT by default) and trains it a little more on
+# your labeled texts. It can pick up meaning that word counts miss, such as "not good".
+# This [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and
+# point at your own data.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA`,
-# `TEXT_COLUMN` and `LABEL_COLUMN` first. The demo tells positive movie reviews from
-# negative ones.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set `DATA`, `TEXT_COLUMN`, and
+# `LABEL_COLUMN` first. The demo tells positive movie reviews from negative ones.
 #
-# Your data needs one row per document, a text column and a label column. Labels can be
-# text or whole numbers, with two or more different labels.
+# Your data needs one row per document, with a text column and a label column. Labels
+# can be text or whole numbers, with two or more different labels.
 #
 # The steps:
 # 1. Split the rows into three sets, keeping the same share of each label in every set.
-#    The model learns from the training set. The validation set picks the best epoch.
-#    The test set gives the final score.
+#    The model learns from the
+#    [training set](../../docs/glossary.md#splitting-and-validation). The validation set
+#    picks the best epoch. The
+#    [test set](../../docs/glossary.md#splitting-and-validation) gives the final score.
 # 2. Time one training step and print how long the whole run should take.
-# 3. Train. The model is scored on the validation set after each epoch (one pass over
-#    the training rows), and the best epoch is kept.
-# 4. Score the model on the test set and show where it goes wrong (a confusion matrix).
+# 3. Train. After each [epoch](../../docs/glossary.md#patterns-time-and-text) (one pass
+#    over the training rows), the model is scored on the validation set. The best epoch
+#    is kept.
+# 4. Score the model on the test set and show where it goes wrong (a
+#    [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories)).
 # 5. Load the saved model and use it on new texts.
 #
 # The model is saved under `OUTPUT_DIR`, inside the output folder (`data/outputs/`),
-# which git ignores.
-# Nothing is uploaded.
+# which git ignores. Nothing is uploaded.
 #
-# Worked example: `examples/10-model-finetuning/sentiment-finetune/`.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/10-model-finetuning/sentiment-finetune/`.
 
 # %%
-# If the libraries this notebook needs are missing, stop here and show the install command.
+# Stop here with the install command if the libraries this notebook needs are missing.
 from dskit.extras import require
 
 require("finetune")
@@ -46,10 +52,10 @@ require("finetune")
 # %%
 CONFIG = {
     # The model to start from: an open model id from the Hugging Face Hub. Check its
-    # licence on its model card first. Larger models can score higher but train slower.
+    # license on its model card first. Larger models can score higher but train slower.
     "BASE_MODEL": "distilbert/distilbert-base-uncased",
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "imdb_reviews",
     # The column with the text.
     "TEXT_COLUMN": "text",
@@ -59,19 +65,23 @@ CONFIG = {
     # experiment. The split cell prints how long the run should take. Lower this or
     # MAX_LENGTH if that is too long for you.
     "TRAIN_ROWS": 2_000,
-    # The longest text the model reads, in tokens (word pieces, about 3/4 of a word each).
-    # Longer texts are cut. 256 or 512 reads more of each text but trains slower.
+    # The longest text the model reads, in tokens (word pieces, about 3/4 of a word
+    # each). Longer texts are cut. 256 or 512 reads more of each text but trains
+    # slower.
     "MAX_LENGTH": 128,
     # How many passes over the training rows (epochs). 2 or 3 is usually enough. More
-    # passes can overfit: the model memorises the training texts and does worse on new ones.
+    # passes can overfit: the model memorizes the training texts and does worse on new
+    # ones.
     "EPOCHS": 2,
-    # How many texts the model sees before each update. Lower it if you run out of memory.
+    # How many texts the model sees before each update. Lower it if you run out of
+    # memory.
     "BATCH_SIZE": 16,
     # "auto" uses a GPU if PyTorch can, else the CPU. "cpu" or "gpu" forces one.
     # The DSKIT_DEVICE environment variable overrides it.
     "DEVICE": "auto",
-    # The folder where the trained model is saved, inside the output folder (data/outputs/ unless
-    # DSKIT_OUTPUT_DIR says otherwise). Git ignores it, so it is never committed.
+    # The folder where the trained model is saved, inside the output folder
+    # (data/outputs/ unless DSKIT_OUTPUT_DIR says otherwise). Git ignores it, so it is
+    # never committed.
     "OUTPUT_DIR": "my-text-classifier",
 }
 
@@ -93,7 +103,7 @@ df = load_table(CONFIG["DATA"])
 df = df.dropna(subset=[CONFIG["TEXT_COLUMN"], CONFIG["LABEL_COLUMN"]])
 df[CONFIG["TEXT_COLUMN"]] = df[CONFIG["TEXT_COLUMN"]].map(data.clean_review)
 
-# The model needs labels as numbers 0, 1, 2 and so on. Keep the names to show later.
+# The model needs labels as numbers 0, 1, 2, and so on. Keep the names to show later.
 label_names = [str(v) for v in sorted(df[CONFIG["LABEL_COLUMN"]].unique())]
 df["label_id"] = df[CONFIG["LABEL_COLUMN"]].astype(str).map(label_names.index)
 print(f"{len(df):,} rows; labels: {label_names}")
@@ -102,9 +112,10 @@ df["label_id"].map(dict(enumerate(label_names))).value_counts().to_frame("rows")
 # %% [markdown]
 # ## Split, then estimate the run time
 #
-# The test set is set aside first. Then the notebook times one training step and
-# scales it up to the whole run, so you know how long to wait. FAST mode, a quick check
-# run, uses 64 training rows, 32 evaluation rows and 64 tokens.
+# The test set is set aside first. Then the notebook times one training step and scales
+# it up to the whole run. This tells you how long to wait.
+# [FAST mode](../../docs/commands.md#fast-mode) uses 64 training rows, 32 evaluation
+# rows, and 64 tokens.
 
 # %%
 n_test = settings.pick(32, min(1_000, len(df) // 5))
@@ -148,13 +159,19 @@ run.history
 # %% [markdown]
 # ## Evaluate on the test set
 #
-# Accuracy is the share of test texts labelled right. Precision is the share of
-# predicted positives that are right. Recall is the share of real positives the model
-# finds. F1 balances the two. With more than two labels, each score is averaged over
-# the labels. The confusion table shows which labels get mixed up.
+# [Accuracy](../../docs/glossary.md#scores-for-predicting-categories) is the share of
+# test texts labeled right.
+# [Precision](../../docs/glossary.md#scores-for-predicting-categories) is the share of
+# predicted positives that are right.
+# [Recall](../../docs/glossary.md#scores-for-predicting-categories) is the share of real
+# positives the model finds.
+# [F1](../../docs/glossary.md#scores-for-predicting-categories) balances the two. With
+# more than two labels, each score is averaged over the labels. The confusion table
+# shows which labels get mixed up.
 #
-# A few hundred test rows leave room for chance. The 95% interval is a range built so
-# that it covers the true accuracy 95 times in 100.
+# A few hundred test rows leave room for chance. The 95%
+# [interval](../../docs/glossary.md#statistics) (a confidence interval) is a range built
+# so that it covers the true accuracy 95 times in 100.
 
 # %%
 pred = classifier.predict_classifier(

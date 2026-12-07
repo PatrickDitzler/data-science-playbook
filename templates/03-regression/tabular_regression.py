@@ -10,41 +10,49 @@
 # # Tabular regression template
 #
 # How well can you predict a number, such as a price or a grade, from the other columns
-# in a table? A good guess lets you plan, price or spot cases that look unusual. This
-# template also tells you how far off its guesses tend to be, so you know how much to
-# trust them.
+# in a table? A good guess lets you plan, price, or spot cases that look unusual. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It also tells you how far off its guesses tend to be, so you know how
+# much to trust them.
 #
-# Edit only the `CONFIG` cell: your file, the column to predict and the input columns.
-# Then run every cell from the top. The demo predicts diamond prices.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top): your file, the column to predict, and the input columns. Then run every cell
+# from the top. The demo predicts diamond prices.
 #
 # The steps:
-# 1. Set aside a test set first, rows that stay unseen until the final score.
+# 1. Set aside a [test set](../../docs/glossary.md#splitting-and-validation) first, rows
+#    that stay unseen until the final score.
 # 2. Look at the training data.
 # 3. Prepare each column type for the models.
-# 4. Compare models with cross-validation, which fits and scores each model on several
-#    slices of the training data. The "dummy" model always guesses the average. It is
-#    the baseline every real model must beat.
-# 5. Tune one model by trying a grid of settings.
-# 6. Score the tuned model once on the test set and plot its errors (residuals).
-# 7. Optional: explain the tuned model with SHAP (`EXPLAIN` in `CONFIG`).
+# 4. Compare models with
+#    [cross-validation](../../docs/glossary.md#splitting-and-validation), which fits and
+#    scores each model on several slices of the training data. The "dummy" model always
+#    guesses the average. It is the
+#    [baseline](../../docs/glossary.md#splitting-and-validation) every real model must
+#    beat.
+# 5. [Tune](../../docs/glossary.md#fitting) one model by trying a grid of settings.
+# 6. Score the tuned model once on the test set and plot its errors
+#    ([residuals](../../docs/glossary.md#scores-for-predicting-numbers)).
+# 7. Optional: explain the tuned model with [SHAP](../../docs/glossary.md#fitting),
+#    which splits each prediction into one share per input (`EXPLAIN` in `CONFIG`).
 #
 # Scoring the test set only once matters. A model can learn quirks of the rows it saw
-# and do worse on new ones (overfitting). Only unseen rows show that.
+# and do worse on new ones ([overfitting](../../docs/glossary.md#fitting)). Only unseen
+# rows show that.
 #
-# Worked example: `examples/03-regression/early-warning-grades/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/03-regression/early-warning-grades/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "diamonds",
     # The number column to predict.
     "TARGET": "price",
     # Number columns to use as inputs.
     "NUMERIC": ["carat", "depth", "table", "x", "y", "z"],
-    # Text columns whose values have no order, such as colour or country.
+    # Text columns whose values have no order, such as color or country.
     "CATEGORICAL": ["color"],
     # Text columns whose values have an order, with the values listed from low to high.
     "ORDINAL": {
@@ -63,11 +71,11 @@ CONFIG = {
     # The share of rows kept aside for the final test (0.2 = 20%). Raise it to 0.3 if
     # you have only a few hundred rows, so the test score is steadier.
     "TEST_SIZE": 0.2,
-    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Big tables are cut to a random sample of this many rows, so the run stays short.
     # Set to None to use every row.
     "MAX_ROWS": 20_000,
     # True adds the optional "Explain the model" section at the end (SHAP).
-    # Set to False for a quicker run when you only need the scores.
+    # Set to False for a shorter run when you only need the scores.
     "EXPLAIN": True,
 }
 
@@ -98,7 +106,8 @@ print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}")
 # %% [markdown]
 # ## Explore the training set
 #
-# Look for impossible values first. In the demo, some diamonds have an x, y or z of 0 mm.
+# Look for impossible values first. In the demo, some diamonds have an x, y, or z of
+# 0 mm.
 
 # %%
 train = X_train.join(y_train)
@@ -119,11 +128,13 @@ if CONFIG["CATEGORICAL"] + ordinal_cols:
 # ## Compare models
 #
 # Each score is the error on slices of the training rows the model did not fit on.
-# RMSE (root mean squared error) is the typical size of a miss, in the target's units.
-# Lower is better, and a real model should sit well below the dummy. The `std` column
-# shows how much the score moves from slice to slice. A lopsided target such as price
-# handicaps straight-line models. Wrapping one in scikit-learn's
-# `TransformedTargetRegressor(func=np.log, inverse_func=np.exp)` often makes it competitive.
+# [RMSE](../../docs/glossary.md#scores-for-predicting-numbers) (root mean squared error)
+# is the typical size of a miss, in the target's units. Lower is better, and a real
+# model should sit well below the dummy. The `std` column shows how much the score moves
+# from slice to slice. A lopsided target such as price handicaps straight-line models.
+# Wrapping one in scikit-learn's
+# `TransformedTargetRegressor(func=np.log, inverse_func=np.exp)` often makes it
+# competitive.
 
 # %%
 preprocessor = build_preprocessor(
@@ -138,10 +149,12 @@ comparison
 # %% [markdown]
 # ## Tune one model and evaluate on the test set
 #
-# MAE (mean absolute error) is the average miss, in the target's units. RMSE weighs big
-# misses more. R² is the share of the target's ups and downs the model explains: 1 is
-# perfect, 0 is no better than the average. In the residual plot, a shapeless cloud
-# around zero is good. A curve or a funnel means the model misses a pattern.
+# [MAE](../../docs/glossary.md#scores-for-predicting-numbers) (mean absolute error) is
+# the average miss, in the target's units. RMSE weighs big misses more.
+# [R²](../../docs/glossary.md#scores-for-predicting-numbers) is the share of the
+# target's ups and downs the model explains. 1 is perfect, and 0 is no better than the
+# average. In the residual plot, a shapeless cloud around zero is good. A curve or a
+# funnel means the model misses a pattern.
 
 # %%
 name, grid = CONFIG["TUNE"]
@@ -160,9 +173,9 @@ plt.show()
 # ## Explain the model (optional)
 #
 # This section answers "why did the model predict that?". Set `EXPLAIN` to `False` in
-# `CONFIG` to skip it. It uses SHAP (SHapley Additive exPlanations). SHAP splits each
-# prediction into a contribution from each input. The average prediction (the base
-# value) plus the contributions add up to the prediction.
+# `CONFIG` to skip it. It uses SHAP, which splits each prediction into a
+# [contribution](../../docs/glossary.md#fitting) from each input. The average prediction
+# (the base value) plus the contributions add up to the prediction.
 #
 # SHAP explains the whole pipeline (column preparation plus model) on your original
 # columns. So it works for any model in `MODELS`, and text columns keep their own names.
@@ -176,7 +189,8 @@ if CONFIG["EXPLAIN"]:
 
     from dskit._progress import plain_progress_bars
 
-    plain_progress_bars()  # SHAP imports tqdm.auto, which warns in Jupyter without widgets
+    # SHAP imports tqdm.auto, which warns in Jupyter without widgets.
+    plain_progress_bars()
     from dskit.explain import (
         additivity_gap,
         dependence_table,
@@ -195,8 +209,8 @@ if CONFIG["EXPLAIN"]:
         ax.set_title(title, fontweight="bold")
 
     model = search.best_estimator_
-    # SHAP on 100 test rows keeps the run quick. The training rows (the background) set
-    # the average prediction that each explanation starts from.
+    # SHAP on 100 test rows (30 in FAST mode) keeps the run short. The training rows
+    # (the background) set the average prediction that each explanation starts from.
     explain_X = X_test.sample(n=min(len(X_test), settings.pick(30, 100)),
                               random_state=settings.SEED)  # fmt: skip
     shap_result = shap_values_for(model, explain_X, background=X_train)
@@ -214,8 +228,8 @@ if CONFIG["EXPLAIN"]:
 # need it?". So read the two side by side. Where they differ, trust neither alone.
 #
 # Each shuffle is random, so `rmse_rise_spread` shows how much the rise moves between
-# repeats. An input whose rise is under twice its spread is marked `within_noise`. Do not
-# rank those inputs against each other.
+# repeats. An input whose rise is under twice its spread is marked `within_noise`. Do
+# not rank those inputs against each other.
 
 # %%
 if CONFIG["EXPLAIN"]:
@@ -294,6 +308,6 @@ if CONFIG["EXPLAIN"]:
 # %% [markdown]
 # **Read this before you report it.** SHAP explains the model, not the world.
 # A large contribution is not a cause. Inputs that move together share credit in ways
-# that can mislead. In the diamond demo, `carat`, `x`, `y` and `z` all measure size, so
+# that can mislead. In the diamond demo, `carat`, `x`, `y`, and `z` all measure size, so
 # the credit for size is split among them. Report them as one group (size), not as a
 # ranking among themselves. Say where SHAP and permutation importance disagree.

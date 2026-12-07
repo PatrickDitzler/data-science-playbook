@@ -13,20 +13,19 @@
 # spelled three ways counts as three different things, so counts and groups come out
 # wrong. These short recipes tidy the text first, then extract what you need.
 #
-# They use pandas' `.str` methods, which work on a whole column at once. Some use regular
-# expressions (regex), a short code for describing text patterns.
+# They use pandas' `.str` methods, which work on a whole column at once. Some use
+# regular expressions (regex), a short code for describing text patterns.
 #
-# Edit only the `CONFIG` cell: your data, the text column and your spelling fixes. The
-# demo uses the car names in the `mpg` data, such as
-# "chevrolet chevelle malibu" and "vw rabbit custom". Each name starts with a maker, and
-# some have misspellings or a variant in brackets.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top): your data, the text column, and your spelling fixes. The demo uses the car
+# names in the `mpg` data, such as "chevrolet chevelle malibu" and "vw rabbit custom".
+# Each name starts with a maker, and some have misspellings or a variant in parentheses.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
+    # Change this first.
     "DATA": "mpg",
     # The free-text column to clean.
     "TEXT": "name",
@@ -44,7 +43,7 @@ CONFIG = {
         "mercedes-benz": "mercedes",
     },
     # A regex. Rows whose text matches it are flagged in recipe 4. Put the words you
-    # want to find between the brackets, separated by |, which means "or".
+    # want to find between the parentheses, separated by |, which means "or".
     "KEYWORD_PATTERN": r"\b(?:diesel|wagon|sw)\b",
 }
 
@@ -60,7 +59,7 @@ print(df.shape)
 df[text].head(10)
 
 # %% [markdown]
-# ## 1. Normalise: case, surrounding spaces, repeated spaces
+# ## 1. Normalize: case, surrounding spaces, repeated spaces
 
 # %%
 df[text] = df[text].str.lower().str.strip().str.replace(r"\s+", " ", regex=True)
@@ -80,7 +79,7 @@ df[[text, "first_word", "rest"]].head()
 # %% [markdown]
 # ## 3. Fix misspellings with a mapping
 #
-# `replace` with a dictionary changes only exact matches. Everything else stays as it is.
+# `replace` with a dictionary changes only exact matches. Other values stay the same.
 
 # %%
 before = df["first_word"].nunique()
@@ -109,8 +108,8 @@ df.loc[df["has_keyword"], text].head()
 # %% [markdown]
 # ## 5. Extract with named groups
 #
-# A named group is a labelled part of a regex. Each one becomes a column. Here they
-# pull out the text in brackets, and the first number anywhere in the text.
+# A named group is a labeled part of a regex. Each one becomes a column. Here they
+# pull out the text in parentheses, and the first number anywhere in the text.
 
 # %%
 extracted = df[text].str.extract(r"\((?P<in_brackets>[^)]+)\)")
@@ -131,7 +130,7 @@ df[["n_chars", "n_words"]].describe().round(2)
 # ## 7. Parse numbers stored as formatted text
 #
 # Exports often store numbers as text, like `"$1,234.50"` or `"3,504 lbs"`. The fix
-# removes everything that is not a digit, a point or a minus sign. The demo turns a
+# removes everything that is not a digit, a point, or a minus sign. The demo turns a
 # number column into text first. Then it reads it back and checks nothing changed.
 
 # %%

@@ -11,33 +11,41 @@
 #
 # Which cases will turn out "yes": the customer who leaves, the claim that is fraud, the
 # patient who needs a follow-up? A model gives each case a score. You choose the
-# threshold, the score at or above which it says "yes". That choice sets how many cases it
-# misses and how many false alarms it raises.
+# [threshold](../../docs/glossary.md#scores-for-predicting-categories), the score at or
+# above which it says "yes". That choice sets how many cases it misses and how many
+# false alarms it raises. This [template](../../docs/glossary.md#data-and-set-up) is a
+# notebook you copy and point at your own data.
 #
-# Edit only the `CONFIG` cell: your file, the column to predict, its "yes" value and the
-# input columns. Then run every cell from the top. The demo predicts which Titanic
-# passengers survived.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your file, the column to predict, its "yes" value, and the input
+# columns. Then run every cell from the top. The demo predicts which Titanic passengers
+# survived.
 #
 # The steps:
-# 1. Set aside a test set, rows kept unseen until the final score. It keeps the same
-#    share of "yes" cases as the rest.
+# 1. Set aside a [test set](../../docs/glossary.md#splitting-and-validation), rows kept
+#    unseen until the final score. It keeps the same share of "yes" cases as the rest.
 # 2. Look at the training data and prepare each column type for the models.
-# 3. Compare models by ROC AUC, using cross-validation (fitting and scoring on several
-#    slices of the training data). The "dummy" model always guesses the most common
-#    answer. It is the baseline every real model must beat.
+# 3. Compare models by
+#    [ROC AUC](../../docs/glossary.md#scores-for-predicting-categories), using
+#    [cross-validation](../../docs/glossary.md#splitting-and-validation) (fitting and
+#    scoring on several slices of the training data). The "dummy" model always guesses
+#    the most common answer. It is the
+#    [baseline](../../docs/glossary.md#splitting-and-validation) every real model must
+#    beat.
 # 4. Try every threshold on predictions for rows each model did not train on
-#    (out-of-fold predictions), and pick one.
+#    ([out-of-fold predictions](../../docs/glossary.md#splitting-and-validation)), and
+#    pick one.
 # 5. Score the model on the test set, at the default threshold of 0.5 and at yours.
 #
-# To ask why the model decides, use the `explain_a_model` template next.
-# Worked example: `examples/04-classification/income-threshold/`.
+# To see why the model decides as it does, use the `explain_a_model` template next.
 #
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/04-classification/income-threshold/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "titanic",
     # The yes/no column to predict.
     "TARGET": "survived",
@@ -51,8 +59,9 @@ CONFIG = {
     "ORDINAL": {"class": ["Third", "Second", "First"]},
     # The models to compare. Choose any of: dummy, logistic, tree, svc, random_forest,
     # hist_gb, xgboost, lightgbm. "tree" is one decision tree. random_forest, hist_gb,
-    # xgboost and lightgbm combine many trees. svc is a support vector machine. Keep
-    # "dummy" as the baseline. Drop slow ones (svc, random_forest) if a run takes too long.
+    # xgboost, and lightgbm combine many trees. svc is a support vector machine. Keep
+    # "dummy" as the baseline. Drop slow ones (svc, random_forest) if a run takes too
+    # long.
     "MODELS": ["dummy", "logistic", "random_forest", "hist_gb"],
     # How to pick the threshold.
     # ("f1", None) picks the best F1. F1 balances recall (the share of real "yes" cases
@@ -63,7 +72,7 @@ CONFIG = {
     # The share of rows kept aside for the final test (0.2 = 20%). Raise it to 0.3 if
     # you have under about 100 "yes" cases, so the test score is steadier.
     "TEST_SIZE": 0.2,
-    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Big tables are cut to a random sample of this many rows, so the run stays short.
     # Set to None to use every row.
     "MAX_ROWS": 20_000,
 }
@@ -170,11 +179,15 @@ sweep.set_index("threshold")[["precision", "recall", "f1", "fpr", "accuracy"]].r
 # %% [markdown]
 # ## Evaluate on the test set
 #
-# Read each score as a count. Sensitivity (recall) 0.70 means the model finds 70 of
-# every 100 real "yes" cases. Specificity is the same for "no" cases. Average precision
-# sums up precision across all recall levels in one number (the middle chart below).
-# Guessing scores the share of "yes" cases (`positive_rate`), and perfect scores 1. The
-# confusion matrix counts right and wrong answers of each kind.
+# Read each score as a count.
+# [Recall](../../docs/glossary.md#scores-for-predicting-categories) (also called
+# sensitivity) 0.70 means the model finds 70 of every 100 real "yes" cases. Specificity
+# is the same for "no" cases. Average precision
+# ([PR-AUC](../../docs/glossary.md#scores-for-predicting-categories)) sums up precision
+# across all recall levels in one number (the middle chart below). Guessing scores the
+# share of "yes" cases (`positive_rate`), and perfect scores 1. The
+# [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories) counts
+# right and wrong answers of each kind.
 
 # %%
 pipeline.fit(X_train, y_train)

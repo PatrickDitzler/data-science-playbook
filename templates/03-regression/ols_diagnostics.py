@@ -10,49 +10,57 @@
 # # OLS diagnostics template
 #
 # Which inputs go with a higher or lower value of a number, and by how much? This
-# template checks whether such an association is stable enough to report.
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It checks whether such an association is stable enough to report.
 #
-# It fits a straight-line model (ordinary least squares, OLS). A coefficient is the
-# difference in the target between rows one unit apart on that input, with the other
-# inputs equal. It is not what would happen if you changed the input. Edit only the
-# `CONFIG` cell: your file, the target and the input columns. Then run every cell from
-# the top. The demo describes credit-card balances. Its loader keeps only customers
-# with a balance above 0, so the results speak only for them.
+# It fits a straight-line model
+# ([OLS](../../docs/glossary.md#scores-for-predicting-numbers), ordinary least squares).
+# A coefficient is the difference in the target between rows one unit apart on that
+# input. The other inputs are held equal. It is not what would happen if you changed
+# the input.
+#
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top): your file, the target, and the input columns. Then run every cell from the
+# top. The demo describes credit-card balances. Its loader keeps only customers with a
+# balance above 0, so the results speak only for them.
 #
 # The steps:
-# 1. Set aside a test set, rows the model never sees until the final score. Then look
-#    at how the columns move together (correlate).
-# 2. Fit the full model and compute each input's VIF (variance inflation factor). VIF
-#    measures how much an input overlaps with the others. High overlap makes
-#    coefficients unreliable.
+# 1. Set aside a [test set](../../docs/glossary.md#splitting-and-validation), rows the
+#    model never sees until the final score. Then look at how the columns move together
+#    (correlate).
+# 2. Fit the full model and compute each input's
+#    [VIF](../../docs/glossary.md#scores-for-predicting-numbers). VIF measures how much
+#    an input overlaps with the others. High overlap makes coefficients unreliable.
 # 3. Drop overlapping inputs, one at a time, until every VIF is under the limit. Of the
-#    two highest, drop the one whose loss raises the error least. Cross-validation
-#    measures that error: fit on part of the training rows, score on the rest, and
-#    repeat on several slices.
-# 4. Check the residuals, the gaps between predictions and real values. Good residuals
-#    look like random noise. The QQ plot compares them with a bell curve, and the count
-#    shows how many are extreme.
-# 5. Compare inputs on one scale with standardised coefficients: the difference in the
-#    target that goes with a typical-sized difference in each input.
+#    two highest, drop the one whose loss raises the error least.
+#    [Cross-validation](../../docs/glossary.md#splitting-and-validation) measures that
+#    error: fit on part of the training rows, score on the rest, and repeat on several
+#    slices.
+# 4. Check the [residuals](../../docs/glossary.md#scores-for-predicting-numbers), the
+#    gaps between predictions and real values. Good residuals look like random noise.
+#    The QQ plot compares them with a bell curve, and the count shows how many are
+#    extreme.
+# 5. Compare inputs on one scale with standardized coefficients. Each is the difference
+#    in the target that goes with a typical-sized difference in that input.
 # 6. Score the model on the test set and show prediction intervals, the likely range
 #    for each prediction.
 #
-# In the coefficient tables, `P>|t|` is the p-value. It says how often a coefficient
-# this far from zero would turn up by chance if the input had no link at all.
+# In the coefficient tables, `P>|t|` is the
+# [p-value](../../docs/glossary.md#statistics). If the input had no link, it says how
+# often chance would put a coefficient this far from zero.
 #
-# Worked example: `examples/03-regression/credit-balance-diagnostics/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/03-regression/credit-balance-diagnostics/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "credit",
     # The number column you want to explain (the target).
     "TARGET": "Balance",
     # Number columns that might explain the target. Names must work as Python names
-    # (letters, digits and underscores, no spaces), because they go into a formula.
+    # (letters, digits, and underscores, no spaces), because they go into a formula.
     "NUMERIC": ["Income", "Limit", "Rating", "Cards", "Age", "Education"],
     # Category columns that might explain the target. Same naming rule.
     "CATEGORICAL": ["Student", "Gender", "Married"],
@@ -149,9 +157,10 @@ vif_table(model)
 # VIF says two inputs overlap, but not which of them predicts better. So each round
 # compares the two highest-VIF inputs. It drops the one whose removal raises the
 # cross-validated error least. CV RMSE is that error: the typical size of a miss, in the
-# target's units. Adjusted R-squared is the share of the target's variation the model
-# explains, with a small penalty for each extra input. The `credit-balance-diagnostics`
-# example shows how much this choice can matter.
+# target's units. Adjusted
+# [R-squared](../../docs/glossary.md#scores-for-predicting-numbers) is the share of the
+# target's variation the model explains, with a small penalty for each extra input. The
+# `credit-balance-diagnostics` example shows how much this choice can matter.
 
 # %% [markdown]
 # ## Residuals, outliers and effect sizes
@@ -175,9 +184,11 @@ standardized_coefficients(model).sort_values(key=abs, ascending=False).to_frame(
 # %% [markdown]
 # ## Test set and prediction intervals
 #
-# RMSE and MAE are both typical miss sizes in the target's units. RMSE weighs big misses
-# more. R² is the share of variation explained: 1 is perfect, 0 is no better than the
-# average. The baseline always guesses the training average, so the model must beat it.
+# [RMSE and MAE](../../docs/glossary.md#scores-for-predicting-numbers) are both typical
+# miss sizes in the target's units. RMSE weighs big misses more. R² is the share of
+# variation explained: 1 is perfect, 0 is no better than the average. The
+# [baseline](../../docs/glossary.md#splitting-and-validation) always guesses the
+# training average, so the model must beat it.
 
 # %%
 baseline = np.full(len(test), train[CONFIG["TARGET"]].mean())

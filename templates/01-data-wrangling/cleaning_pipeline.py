@@ -9,33 +9,35 @@
 # %% [markdown]
 # # Survey cleaning pipeline template
 #
-# Is your survey export clean enough to analyse? Typos, repeated replies and ages like
-# 999 quietly bend every result built on them. This template fixes them in a set order
-# and shows what changed at each step.
+# Is your survey export clean enough to analyze? Typos, repeated replies, and ages like
+# 999 quietly bend every result built on them. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It fixes these problems in a set order and shows what changed at each
+# step.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Start with `DATA` and
-# `KEYS`, then add rules for the columns you use. The demo cleans the 2017 Candy
-# Hierarchy survey.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Start with `DATA` and `KEYS`, then add
+# rules for the columns you use. The demo cleans the 2017 Candy Hierarchy survey.
 #
 # The steps, in order:
 # 1. Fix column names.
-# 2. Tidy typed-in answers: merge spellings, and turn numbers stored as text into bands
-#    (unusable values go to a last `unknown` band).
+# 2. Tidy typed-in answers: merge spellings, and turn numbers stored as text into bands.
+#    Unusable values go to a last `unknown` band.
 # 3. Keep one row per person and only the columns you need.
 # 4. Drop rows that miss a required answer, then fill the remaining gaps.
 # 5. Compare data quality before and after, and preview the table in model-ready form.
 #
-# Worked example: `examples/01-data-wrangling/candy-survey-cleaning/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/01-data-wrangling/candy-survey-cleaning/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet (a compact
+    # table file), or Excel file. List the built-in names with
+    # `uv run python -m dskit.doctor --datasets`. Change this first.
     "DATA": "candy_2017",
     # Broken characters in column names, as wrong -> right. These come from text saved
-    # in the wrong encoding. Use {} if your column names look fine.
+    # in the wrong character encoding. Use {} if your column names look fine.
     "COLUMN_FIXES": {"Õ": "'"},
     # Columns that identify one person. Repeat rows with the same values are dropped.
     # Set to None if your data has no ID column.
@@ -43,7 +45,8 @@ CONFIG = {
     # Columns to remove because you will not use them. Free-text and ID columns are
     # common choices: they rarely help a summary or a model.
     "DROP": ["Internal ID", "Q5: STATE, PROVINCE, COUNTY, ETC", "Unnamed: 113"],
-    # Rows missing any of these columns are dropped. List only answers you cannot do without.
+    # Rows missing any of these columns are dropped. List only answers you cannot do
+    # without.
     "REQUIRED": ["Q2: GENDER"],
     # Keep only rows whose value is in this list, per column. Use {} to keep all.
     # Use it to leave out answers too rare to study, like a group of five people.
@@ -175,9 +178,12 @@ for column in list(CONFIG["CONSOLIDATE"]) + list(CONFIG["NUMERIC"]):
 # ## Model-ready preview
 #
 # Models need numbers, so each text column becomes a set of 0/1 columns, one per answer.
-# This is called one-hot encoding. For a real model, do this inside a scikit-learn
-# pipeline: a chain of steps that learns only from the training rows (see the worked
-# example). That keeps the test rows unseen, so the test score stays honest.
+# This is called [one-hot encoding](../../docs/glossary.md#fitting). For a real model,
+# do this inside a scikit-learn
+# [pipeline](../../docs/glossary.md#splitting-and-validation), as the worked example
+# does. A pipeline is a chain of steps that learns only from the training rows. That
+# keeps the [test rows](../../docs/glossary.md#splitting-and-validation) unseen, so the
+# test score stays honest.
 
 # %%
 encoded = pd.get_dummies(df, drop_first=True, dtype=int)

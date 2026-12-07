@@ -18,25 +18,25 @@
 # by two columns gives a two-level row index (a multi-index). The later recipes show
 # how to work with it.
 #
-# Edit only the `CONFIG` cell: your data, the two grouping columns and the numbers to
-# summarise. The demo uses every 2013 departure from the three New York airports.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your data, the two grouping columns, and the numbers to summarize. The
+# demo uses every 2013 departure from the three New York airports.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
+    # Change this first.
     "DATA": "nycflights13",
     # The main column to group by.
     "GROUP": "origin",
     # A second column to group by. The two-level index recipes use it.
     "SUBGROUP": "month",
-    # The number column to summarise.
+    # The number column to summarize.
     "VALUE": "dep_delay",
     # A second number column, used in some recipes.
     "OTHER_VALUE": "distance",
-    # Which rows to keep in recipes 1 and 3, written as a pandas query: a condition
+    # Which rows to keep in recipes 1 and 3, as a pandas query. A query is a condition
     # in plain column names, like "distance > 1000". Match it to your own columns.
     "ROW_FILTER": "carrier in ['UA', 'B6', 'EV']",
     # How many top rows to show within each group.
@@ -94,7 +94,8 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
 # %% [markdown]
 # ## 4. Several named summaries, then a column computed from them
 #
-# Write each summary as `new_name=(column, function)`. This gives plain, readable column names.
+# Write each summary as `new_name=(column, function)`. This gives plain, readable
+# column names.
 
 # %%
 (
@@ -107,9 +108,10 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
 )
 
 # %% [markdown]
-# ## 5. Spread relative to the centre: coefficient of variation per group
+# ## 5. Spread relative to the center: coefficient of variation per group
 #
-# The standard deviation (std) measures how far values typically sit from the average.
+# The [standard deviation](../../docs/glossary.md#statistics) (std) measures how far
+# values typically sit from the average.
 # The coefficient of variation (cv) is the std divided by the average. It lets you
 # compare spread across groups whose averages differ a lot.
 
@@ -219,7 +221,7 @@ plt.show()
 by_two.swaplevel().sort_index().head(6)
 
 # %%
-# Summarise over one level of the index. Here, this is the average of the subgroup averages.
+# Summarize over one level of the index. Here, this averages the subgroup averages.
 by_two.groupby(level=group).mean().round(2)
 
 # %%

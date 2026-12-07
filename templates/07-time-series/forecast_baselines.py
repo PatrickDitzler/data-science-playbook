@@ -10,31 +10,38 @@
 # # Forecast baselines template
 #
 # What will the next few periods of a number look like, and which simple method predicts
-# it best? Simple methods are often hard to beat. A fancier model is only worth using if
-# it beats them. The demo forecasts monthly airline passengers.
+# it best? A number recorded in time order is a
+# [time series](../../docs/glossary.md#patterns-time-and-text). Simple methods are often
+# hard to beat. A fancier model is only worth using if it beats them. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. The demo forecasts monthly airline passengers.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA`, `TIME`,
-# `VALUE` and `PERIOD` first.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set `DATA`, `TIME`, `VALUE`, and `PERIOD`
+# first.
 #
 # The steps:
 # 1. Plot the series.
-# 2. Hold out the last periods (the holdout) and forecast them with each method: the
-#    naive forecast (repeat the last value), the seasonal naive (repeat the last season),
-#    a moving average, exponential smoothing and trend lines.
-# 3. Score each forecast against what really happened. MAE (mean absolute error) is the
-#    typical size of a miss, in the series' own units. RMSE (root mean squared error) is
-#    similar but punishes big misses more. MSE is RMSE squared. MAPE (mean absolute
+# 2. Hold out the last periods (the
+#    [holdout](../../docs/glossary.md#splitting-and-validation)). Forecast them with
+#    each method: naive (repeat the last value), seasonal naive (repeat the last
+#    season), a [moving average](../../docs/glossary.md#patterns-time-and-text),
+#    exponential smoothing, and trend lines.
+# 3. Score each forecast against what really happened.
+#    [MAE](../../docs/glossary.md#scores-for-predicting-numbers) (mean absolute error)
+#    is the typical size of a miss, in the series' own units. RMSE (root mean squared
+#    error) is similar but punishes big misses more. MSE is RMSE squared.
+#    [MAPE](../../docs/glossary.md#scores-for-predicting-numbers) (mean absolute
 #    percentage error) is the typical miss as a percentage.
 # 4. Refit the best method on the whole series and forecast ahead.
 #
-# Worked example: `examples/07-time-series/forecasting-baselines/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/07-time-series/forecasting-baselines/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "air_passengers",
     # The time column: dates, or period numbers such as years.
     "TIME": "month",

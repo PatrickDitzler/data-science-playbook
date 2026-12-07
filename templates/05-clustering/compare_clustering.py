@@ -9,35 +9,43 @@
 # %% [markdown]
 # # Compare clustering methods template
 #
-# Which way of finding groups gives groups you can trust on your data? Each method has
-# its own idea of what a group is, and every method returns groups, even from noise.
-# Running several side by side shows which groups hold up.
+# Which way of finding groups gives groups you can trust on your data? Finding groups of
+# similar rows without a target is called
+# [clustering](../../docs/glossary.md#patterns-time-and-text). Each method has its own
+# idea of what a group is, and every method returns groups, even from noise. Running
+# several side by side shows which groups hold up. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data.
 #
-# Edit only the `CONFIG` cell, then run top to bottom. Set `DATA` and `FEATURES` first.
-# The demo groups penguins by their body measurements.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run top to bottom. Set `DATA` and `FEATURES` first. The demo groups
+# penguins by their body measurements.
 #
-# Steps:
-#
-# 1. Put every column on the same scale, so no column wins just by having big numbers.
-# 2. Run each method and score it: groups found, rows left without a group, the
-#    silhouette score (how well separated the groups are, from -1 to 1) and stability
-#    (how much the groups change when you rerun on 90% of the rows).
+# The steps:
+# 1. Put every column on the same scale, so no column wins only because its numbers are
+#    big.
+# 2. Run each method and score it. The scores are the groups found, the rows left
+#    without a group, the
+#    [silhouette score](../../docs/glossary.md#patterns-time-and-text), and
+#    [stability](../../docs/glossary.md#patterns-time-and-text). Silhouette says how
+#    well separated the groups are, from -1 to 1. Stability says how much the groups
+#    change when you rerun on 90% of the rows.
 # 3. Draw the groups side by side.
 # 4. Describe the groups of the method you pick in the original units.
 #
-# Worked example: `examples/05-clustering/choosing-a-method/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/05-clustering/choosing-a-method/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "penguins",
-    # The number columns that describe each row. Rows are grouped by how alike these are.
+    # The number columns that describe each row. Rows are grouped by how alike these
+    # are.
     "FEATURES": ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"],
     # Which methods to try. Drop one to save time.
-    # - "k-means": puts each row with the nearest of k centre points.
+    # - "k-means": puts each row with the nearest of k center points.
     # - "hierarchical": merges the closest rows step by step.
     # - "gaussian mixture": fits k overlapping bell-shaped clouds.
     # - "density": groups crowded areas and leaves lone rows without a group. It finds

@@ -11,39 +11,48 @@
 #
 # Which label does each text belong to, such as spam or not, or positive or negative?
 # Sorting thousands of texts by hand is slow, and simple word-based models often do it
-# well. Their score is also the one any fancier model has to beat.
+# well. Their score is also the one any fancier model has to beat. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA`, `TEXT` and
-# `LABEL` first. The demo labels movie reviews as positive or negative.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set `DATA`, `TEXT`, and `LABEL` first.
+# The demo labels movie reviews as positive or negative.
 #
 # The models here are bag-of-words models: they look at which words appear, not at
 # their order.
 #
 # The steps:
-# 1. Split the texts into a training set to learn from and a test set to score on.
-#    Or use a split column you already have.
+# 1. Split the texts into a
+#    [training set](../../docs/glossary.md#splitting-and-validation) to learn from and a
+#    [test set](../../docs/glossary.md#splitting-and-validation) to score on. Or use a
+#    split column you already have.
 # 2. Look at how common each label is and how long the texts are.
-# 3. Compare the models on macro F1 with cross-validation on the training texts: fit on
-#    part of them, score on the rest, and repeat on several slices. F1 balances two
-#    things for one label: how many of its texts the model finds, and how many of its
-#    guesses are right. Macro F1 averages F1 over the labels, so a rare label counts as
-#    much as a common one. The models lower-case and split the text themselves, using
-#    the training texts only.
-# 4. Score only the best model on the test set, with accuracy (the share of texts
-#    labelled right) and macro F1. Show where it goes wrong with a confusion matrix: a
+# 3. Compare the models on macro
+#    [F1](../../docs/glossary.md#scores-for-predicting-categories) with
+#    [cross-validation](../../docs/glossary.md#splitting-and-validation) on the training
+#    texts. Cross-validation fits on part of them, scores on the rest, and repeats on
+#    several slices. F1 balances two things for one label: how many of its texts the
+#    model finds, and how many of its guesses are right. Macro F1 averages F1 over the
+#    labels, so a rare label counts as much as a common one. The models lower-case and
+#    split the text themselves, using the training texts only.
+# 4. Score only the best model on the test set, with
+#    [accuracy](../../docs/glossary.md#scores-for-predicting-categories) (the share of
+#    texts labeled right) and macro F1. Show where it goes wrong with a
+#    [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories): a
 #    table of true labels against predicted ones.
 # 5. Show the words with the largest weights in the best linear model, for each label.
-# 6. Optional: explain single predictions with LIME (local interpretable model-agnostic
-#    explanations). Set `EXPLAIN` to False to skip it.
+# 6. Optional: explain single predictions with [LIME](../../docs/glossary.md#fitting),
+#    which tests how the prediction moves when words are removed. Set `EXPLAIN` to False
+#    to skip it.
 #
-# Worked example: `examples/08-nlp/movie-review-sentiment/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/08-nlp/movie-review-sentiment/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "imdb_reviews",
     # The column with the text.
     "TEXT": "text",
@@ -60,13 +69,14 @@ CONFIG = {
     # - count_nb: Naive Bayes on word counts. It adds up how typical each word is of
     #   each label.
     # - tfidf_logreg and tfidf_svm: logistic regression or a linear SVM (support vector
-    #   machine) on TF-IDF. TF-IDF (term frequency, inverse document frequency) scores
-    #   words by how special they are to a text. Both models learn one weight per word.
+    #   machine) on TF-IDF. TF-IDF scores words by how special they are to a text.
+    #   Both models learn one weight per word.
     "MODELS": ["majority", "count_nb", "tfidf_logreg", "tfidf_svm"],
-    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Big tables are cut to a random sample of this many rows, so the run stays short.
     # Set to None to use every row, or lower it if the run is slow.
     "MAX_ROWS": 20_000,
-    # Add the optional "Explain the model" section at the end (LIME on a few test texts).
+    # Add the optional "Explain the model" section at the end (LIME on a few test
+    # texts).
     "EXPLAIN": True,
 }
 
@@ -173,16 +183,17 @@ top_words
 #
 # **LIME** deletes words at random from one text and watches the model's probability
 # move. A straight line fitted to those made-up texts gives each word a weight. A
-# positive weight pushes towards the predicted label. LIME needs probabilities, so it
+# positive weight pushes toward the predicted label. LIME needs probabilities, so it
 # explains the best model in the comparison that gives them (not the SVM). It explains
-# three test texts the model never trained on: the most confident right call, the least
-# confident call, and the most confident wrong one.
+# three test texts the model never trained on. They are the most confident right call,
+# the least confident call, and the most confident wrong one.
 #
 # LIME's cost and noise grow with text length. So it picks texts of at most
-# `LIME_MAX_WORDS` words when there are any, and falls back to all texts if not.
+# `LIME_MAX_WORDS` words. If there are none, it uses all texts.
 #
-# LIME is random, so each text runs with five seeds (five different random starts).
-# Words are ranked by their mean weight over the seeds. The summary has two checks:
+# LIME is random, so each text runs with five
+# [seeds](../../docs/glossary.md#data-and-set-up) (five different random starts). Words
+# are ranked by their mean weight over the seeds. The summary has two checks:
 #
 # * stability: how many of the top-5 words two seeds share, from 0 to 1. The table
 #   gives the mean over all pairs of seeds and the worst pair. Below about 0.7, do not
@@ -227,7 +238,7 @@ if CONFIG["EXPLAIN"]:
         lime_samples = settings.pick(300, 1000)
 
         def lime_for(i, seed):
-            # LIME explains the predicted label. Lowercase so words match the vectoriser.
+            # LIME explains the predicted label. Lowercase to match the vectorizer.
             return lime_text(model.predict_proba, texts[i].lower(), num_features=8,
                              class_index=int(proba[i].argmax()), num_samples=lime_samples,
                              seed=seed)  # fmt: skip

@@ -9,43 +9,51 @@
 # %% [markdown]
 # # Compare-groups template
 #
-# Does a number really differ between groups, or is the gap just chance? Two samples
-# almost never have the same average, even when the groups are alike. A statistical
-# test tells you whether the gap you see is bigger than chance would usually give.
+# Does a number really differ between groups, or is the gap only chance? Two samples
+# almost never have the same average, even when the groups are alike. A
+# [hypothesis test](../../docs/glossary.md#statistics) tells you whether the gap you see
+# is bigger than chance would usually give. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data.
 #
-# Edit only the `CONFIG` cell: your data, the group column and the number column. Then
-# run every cell from the top. The demo compares flipper length across penguin species.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top): your data, the group column, and the number column. Then run every cell
+# from the top. The demo compares flipper length across penguin species.
 #
 # The steps:
-# 1. Summarise each group and draw a box plot.
-# 2. Check the test's assumptions. Is each group roughly bell-shaped (normal)? Do the
-#    groups have a similar spread (variance)? A group of 30 or more rows with mild skew
-#    counts as normal enough, even if the Shapiro-Wilk check flags it.
+# 1. Summarize each group and draw a box plot.
+# 2. Check the test's [assumptions](../../docs/glossary.md#statistics), the conditions
+#    it relies on. Is each group roughly bell-shaped (normal)? Do the groups have a
+#    similar spread (variance)? A group of 30 or more rows with mild
+#    [skew](../../docs/glossary.md#statistics), a longer tail on one side, counts as
+#    normal enough. This holds even if the Shapiro-Wilk check flags it.
 # 3. Run the test that fits. The notebook picks it for you. For bell-shaped groups it
-#    compares averages: Welch's t-test for two groups, ANOVA for more groups with a
-#    similar spread. Otherwise it uses a rank test, Mann-Whitney or Kruskal-Wallis. A
-#    rank test asks whether one group tends to have larger values.
-#    You also get the effect size, which says how big the difference is.
+#    compares averages: [Welch's t-test](../../docs/glossary.md#statistics) for two
+#    groups, ANOVA for more groups with a similar spread. Otherwise it uses a rank test,
+#    Mann-Whitney or Kruskal-Wallis. A rank test asks whether one group tends to have
+#    larger values.
+#    You also get the [effect size](../../docs/glossary.md#statistics), which says how
+#    big the difference is.
 # 4. Run the other test too, so you can see if the answer depends on the choice.
 # 5. For three or more groups, compare every pair with Tukey's test. It keeps the chance
 #    of a false alarm low, even across many pairs.
 #
-# Worked example: `examples/02-statistics/hypothesis-testing-cookbook/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/02-statistics/hypothesis-testing-cookbook/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
+    # Change this first.
     "DATA": "penguins",
     # The column that says which group each row is in.
     "GROUP": "species",
     # The number column to compare across groups.
     "VALUE": "flipper_length_mm",
     # The cut-off for calling a difference significant. The p-value is how often a gap
-    # at least this big would appear by chance if the groups were really alike. A p-value below
-    # ALPHA counts as significant. Keep 0.05 unless your field or team uses another value.
+    # this big or bigger would appear by chance alone. A p-value below ALPHA counts as
+    # significant. Keep 0.05 unless your field or team uses another value.
     "ALPHA": 0.05,
 }
 

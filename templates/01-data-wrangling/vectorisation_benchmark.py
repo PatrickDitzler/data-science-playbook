@@ -7,7 +7,7 @@
 # ---
 
 # %% [markdown]
-# # Recipes: loops versus vectorised code, timed
+# # Recipes: loops versus vectorized code, timed
 #
 # Does it matter how you write code that goes through a table? On a few hundred rows it
 # hardly does. On millions of rows, the slow way can take minutes where the fast way
@@ -15,23 +15,25 @@
 #
 # Here one task is done six ways: give every row a label from a number column, using
 # fixed cut-points. The notebook checks all six give the same labels, then times them.
-# "Vectorised" code works on a whole column at once instead of one row at a time.
+# "Vectorized" code works on a whole column at once instead of one row at a time.
 #
-# Edit only the `CONFIG` cell: your data, the number column and its bands. The demo
-# labels diamond prices.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top): your data, the number column, and its bands. The demo labels diamond
+# prices.
 #
-# Timings depend on your computer and change from run to run. Look at the ranking, not the exact times.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# Timings depend on your computer and change from run to run. Look at the ranking, not
+# the exact times.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
+    # Change this first.
     "DATA": "diamonds",
     # The number column to label.
     "COLUMN": "price",
-    # The cut-points. Each band includes its upper edge, so 0 to 1000 (with 1000) is "budget".
+    # The cut-points. Each band includes its upper edge, so 0 to 1000 (with 1000) is
+    # "budget".
     # Set them to the bands that make sense for your column.
     "BINS": [0, 1000, 5000, 10000, float("inf")],
     # A name for each band. You need one fewer label than cut-points.

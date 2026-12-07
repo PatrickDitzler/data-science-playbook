@@ -10,22 +10,24 @@
 # # Multi-table join template
 #
 # How do you combine several related tables into one without losing or copying rows by
-# mistake? A bad join changes every total after it, and nothing warns you. This template
-# joins the tables one at a time and checks every key on the way.
+# mistake? A bad join changes every total after it, and nothing warns you. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It joins the tables one at a time and checks every key on the way. A
+# key is the column that links one table to another, such as an ID.
 #
-# A key is the column that links one table to another, such as an ID. Edit only the
-# `CONFIG` cell: your tables, the joins in order and the summary you want. Then run every
-# cell from the top. The demo follows the LEGO catalogue from inventory lines to sets,
-# themes and colours, then counts pieces by colour.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your tables, the joins in order, and the summary you want. Then run
+# every cell from the top. The demo follows the LEGO catalog from inventory lines to
+# sets, themes, and colors, then counts pieces by color.
 #
 # The steps:
 # 1. Load the tables and filter each one *before* joining.
-# 2. Join the tables one by one. The log shows the row count and key match after each join.
-# 3. Summarise the result.
+# 2. Join the tables one by one. The log shows the row count and key match after each
+#    join.
+# 3. Summarize the result.
 #
-# Worked example: `examples/01-data-wrangling/lego-catalogue/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/01-data-wrangling/lego-catalogue/`.
 
 # %%
 CONFIG = {
@@ -44,7 +46,8 @@ CONFIG = {
     # - "how": "inner" (the default) keeps only rows that match. "left" keeps every row.
     # - "columns": the columns to bring in from the new table, key included.
     # - "suffix": added to a column name that already exists, such as "name".
-    # - "validate" (optional): "many_to_one" stops with an error if the new table's key repeats.
+    # - "validate" (optional): "many_to_one" stops with an error if the new table's key
+    #   repeats.
     "JOINS": [
         {
             "table": "inventories",
@@ -71,9 +74,9 @@ CONFIG = {
     ],
     # The final summary: group by these columns of the joined table.
     "GROUP_BY": ["name_colour"],
-    # The number column to summarise.
+    # The number column to summarize.
     "VALUE": "quantity",
-    # The calculation, such as "sum", "mean" or "count".
+    # The calculation, such as "sum", "mean", or "count".
     "AGG": "sum",
     # How many of the largest groups to show.
     "TOP": 15,
@@ -117,7 +120,7 @@ log
 joined.head()
 
 # %% [markdown]
-# ## Summarise
+# ## Summarize
 
 # %%
 summary = (

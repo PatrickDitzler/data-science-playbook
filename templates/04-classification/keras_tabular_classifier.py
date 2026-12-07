@@ -9,49 +9,63 @@
 # %% [markdown]
 # # Keras classifier for tabular data template
 #
-# Can a small neural network predict a yes/no outcome from a table? On tables, tree
-# models such as gradient boosting often do as well or better. So fit one of those
-# first (`binary_classification`), and use this template when you want to compare, or
-# when the network is part of a larger system.
+# Can a small [neural network](../../docs/glossary.md#patterns-time-and-text) predict a
+# yes/no outcome from a table? A neural network is layers of simple units that each
+# weigh their inputs. Training nudges the weights, a small batch of rows at a time, to
+# cut the errors.
 #
-# A neural network is layers of simple units that each weigh their inputs. Training
-# nudges the weights, a small batch of rows at a time, to cut the errors. Edit only the
-# `CONFIG` cell: your file, the column to predict, its "yes" value and the input
+# On tables, tree models such as [gradient boosting](../../docs/glossary.md#fitting)
+# often do as well or better. So fit one of those first (`binary_classification`). This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. Use it when you want to compare, or when the network is part of a
+# larger system.
+#
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your file, the column to predict, its "yes" value, and the input
 # columns. Then run every cell from the top. The demo predicts which Titanic passengers
 # survived, the same data as `binary_classification`. So you can compare the two
-# templates' test ROC AUC directly. That comparison is your baseline.
+# templates' test [ROC AUC](../../docs/glossary.md#scores-for-predicting-categories)
+# directly. That comparison is your
+# [baseline](../../docs/glossary.md#splitting-and-validation).
 #
 # The steps:
-# 1. Split the rows into training, validation and test sets. Validation rows watch
+# 1. Split the rows into
+#    [training, validation](../../docs/glossary.md#splitting-and-validation), and
+#    [test sets](../../docs/glossary.md#splitting-and-validation). Validation rows watch
 #    training. Test rows stay unseen until the final score.
 # 2. Prepare the columns, learning the preparation from the training rows only. Numbers
-#    are put on one scale. Text columns become 0/1 columns. PCA (principal component
-#    analysis) can shrink many inputs into fewer combined ones.
-# 3. Train the network. Early stopping ends training once the validation score stops
-#    improving, before the network starts to memorise the training rows (overfitting).
-#    Class weights can make rare cases count for more.
-# 4. Choose a threshold on the validation rows, the probability at or above which the
-#    model says "yes".
+#    are put on one scale. Text columns become 0/1 columns.
+#    [PCA](../../docs/glossary.md#patterns-time-and-text) (principal component analysis)
+#    can shrink many inputs into fewer combined ones.
+# 3. Train the network. [Early stopping](../../docs/glossary.md#fitting) ends training
+#    once the validation score stops improving, before the network starts to memorize
+#    the training rows ([overfitting](../../docs/glossary.md#fitting)).
+#    [Class weights](../../docs/glossary.md#scores-for-predicting-categories) can make
+#    rare cases count for more.
+# 4. Choose a [threshold](../../docs/glossary.md#scores-for-predicting-categories) on
+#    the validation rows, the probability at or above which the model says "yes".
 # 5. Score the model on the test set.
-# 6. Save the model, load it again and check it gives the same answers.
+# 6. Save the model, load it again, and check that it gives the same answers.
 #
-# Worked examples: `examples/04-classification/mushroom-safety/` and
+# [Worked examples](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/04-classification/mushroom-safety/` and
 # `examples/04-classification/symptom-screening/`.
 
 # %%
-# If the libraries this notebook needs are missing, stop here and show the install command.
+# Stop here with the install command if the libraries this notebook needs are missing.
 from dskit.extras import require
 
 require("deep")
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "titanic",
     # The yes/no column to predict.
     "TARGET": "survived",
-    # The value in TARGET that means "yes" (class 1). Here 1 means the passenger survived.
+    # The value in TARGET that means "yes" (class 1). Here 1 means the passenger
+    # survived.
     "POSITIVE_LABEL": 1,
     # Number columns to use as inputs. Use [] if you have none.
     "NUMERIC": ["age", "sibsp", "parch", "fare"],
@@ -61,13 +75,14 @@ CONFIG = {
     # of 64. Add layers, such as [64, 32], only if a simpler network falls short.
     "HIDDEN": [64],
     # Dropout switches off this share of units at random while training, which helps
-    # stop the network memorising the training rows. Try 0.2 if the validation loss
+    # stop the network memorizing the training rows. Try 0.2 if the validation loss
     # rises while the training loss keeps falling. 0 means none.
     "DROPOUT": 0.0,
     # Set to a share such as 0.95 to shrink the inputs with PCA first, keeping 95% of
     # the variation. Try it when you have hundreds of input columns. None skips it.
     "PCA_VARIANCE": None,
-    # Set to "balanced" to make the rarer answer count for more. Use it when "yes" is rare.
+    # Set to "balanced" to make the rarer answer count for more. Use it when "yes" is
+    # rare.
     "CLASS_WEIGHTS": None,
     # The model says "yes" when its probability is at least this. Lower it to catch more
     # "yes" cases, at the cost of more false alarms. Set it from the validation table.
@@ -81,7 +96,7 @@ CONFIG = {
     # The share of the remaining rows used for validation, to watch training and set
     # the threshold.
     "VAL_SIZE": 0.2,
-    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Big tables are cut to a random sample of this many rows, so the run stays short.
     # Set to None to use every row.
     "MAX_ROWS": 50_000,
     # "auto" uses a GPU if TensorFlow can (not on native Windows), else the CPU.
@@ -161,9 +176,10 @@ print(f"{X.shape[1]} columns -> {X_train_t.shape[1]} model inputs")
 # %% [markdown]
 # ## Train
 #
-# Loss is the network's error score while it learns: lower is better. In the charts,
-# training and validation lines that stay close are a good sign. A validation line that
-# turns upward means the network is memorising the training rows.
+# [Loss](../../docs/glossary.md#fitting) is the network's error score while it learns:
+# lower is better. In the charts, training and validation lines that stay close are a
+# good sign. A validation line that turns upward means the network is memorizing the
+# training rows.
 
 # %%
 model = build_dense_classifier(X_train_t.shape[1], CONFIG["HIDDEN"], dropout=CONFIG["DROPOUT"])
@@ -204,8 +220,8 @@ table[["threshold", "fn", "fp", "precision", "recall"]].rename(
 #
 # Score the test rows once, with the threshold you chose above. ROC AUC says how well
 # the scores rank "yes" above "no": 0.5 is guessing, 1 is perfect. In the report, recall
-# is the share of real cases found and precision is the share of flags that are right.
-# F1 balances the two.
+# is the share of real cases found. Precision is the share of flags that are right. F1
+# balances the two.
 
 # %%
 p_test = predict_proba(model, X_test_t)

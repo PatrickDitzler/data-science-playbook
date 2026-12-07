@@ -10,37 +10,40 @@
 # # Coded survey recoding template
 #
 # What does a coded survey really say about the population? Many surveys store answers
-# as number codes. For example, 1 = "Excellent", 7777 = "don't know", and 9000 + kg for a
-# weight given in kilograms. Read a code as a number and "don't know" becomes a weight of
-# 7,777 pounds.
+# as number codes. For example, 1 = "Excellent", 7777 = "don't know", and 9000 + kg
+# for a weight given in kilograms. Read a code as a number and "don't know" becomes a
+# weight of 7,777 pounds. This [template](../../docs/glossary.md#data-and-set-up) is a
+# notebook you copy and point at your own data.
 #
-# Edit only the `CONFIG` cell. Describe each column's codes once in `CODEBOOK`, copied
-# from the survey's own codebook (the document that explains every code). The
-# notebook then:
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Describe each column's codes once in `CODEBOOK`, copied from the survey's
+# own [codebook](../../docs/glossary.md#data-and-set-up) (the document that explains
+# every code). The notebook then:
 # 1. reports how many answers are usable,
 # 2. turns the codes into real values,
 # 3. removes extreme values (outliers) per measurement,
-# 4. summarises the result, with and without survey weights.
+# 4. summarizes the result, with and without survey weights.
 #
 # The demo uses the 2021 BRFSS (Behavioral Risk Factor Surveillance System), a large
 # yearly US health survey.
 #
 # Each codebook entry can use these keys. All are optional.
 # - `map`: code -> value.
-# - `ranges`: a list of `(low, high, convert)`. `convert` turns the codes in that range into values.
+# - `ranges`: a list of `(low, high, convert)`. `convert` turns the codes in that range
+#   into values.
 # - `missing`: codes that mean no real answer, such as "don't know" or "refused".
 # - `categories` and `ordered`: the answer labels, in order, for a ranked answer.
 #
 # Codes that no rule covers become missing.
 #
-# Worked example: `examples/02-statistics/blood-pressure-survey/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/02-statistics/blood-pressure-survey/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
+    # Change this first.
     "DATA": "brfss_2021",
     # How to read each coded column. Copy the codes from the survey's codebook.
     "CODEBOOK": {
@@ -51,7 +54,8 @@ CONFIG = {
             "ordered": True,
             "missing": [7, 9],
         },
-        # Years since the last routine check-up. 1 is within a year, 4 is 5+ years, 8 is never.
+        # Years since the last routine check-up. 1 is within a year, 4 is 5+ years, 8 is
+        # never.
         "CHECKUP1": {
             "map": {1: "< 1 year", 2: "1-2 years", 3: "2-5 years", 4: "5+ years", 8: "Never"},
             "categories": ["< 1 year", "1-2 years", "2-5 years", "5+ years", "Never"],
@@ -79,17 +83,18 @@ CONFIG = {
         },
     },
     # How to remove extreme values (outliers) in each number column. Give a (low, high)
-    # range you trust, "auto" to let the notebook pick a cut-off (a fence), or None to
-    # keep every value. A range from the codebook or common sense beats "auto". The
+    # range you trust, or None to keep every value. "auto" lets the notebook pick a
+    # cut-off (a fence). A range from the codebook or common sense beats "auto". The
     # worked example shows that "auto" removes real heavy people from WEIGHT2.
     "OUTLIERS": {"FRUIT2": (0, 8), "WEIGHT2": None},
     # Used by "auto". Skew measures how lopsided the values are (0 is balanced). Above
     # this limit the notebook uses the IQR fence, built from the middle half of the
-    # values. Below it, it uses the 3-SD fence: three standard deviations (the typical
-    # distance from the average) either side of the mean. Keep 0.5 unless you have a reason.
+    # values. Below it, it uses the 3-SD fence: three standard deviations either side of
+    # the mean. A standard deviation is the typical distance from the average. Keep 0.5
+    # unless you have a reason.
     "SKEW_LIMIT": 0.5,
-    # The survey weight column. Each weight says how many people in the population one
-    # answer stands for, so the sample can speak for the whole population.
+    # The survey weight column. Each weight says how many people one answer stands for.
+    # This lets the sample speak for the whole population.
     # Set to None if your survey has no weights.
     "WEIGHT": "_LLCPWT",
 }
@@ -117,7 +122,8 @@ codebook_report(raw, CONFIG["CODEBOOK"])
 # %% [markdown]
 # ## Recode
 #
-# Rows with a missing, refused or unexpected answer in any codebook column are dropped.
+# Rows with a missing, refused, or unexpected answer in any codebook column are
+# dropped.
 
 # %%
 df = recode_with_codebook(raw, CONFIG["CODEBOOK"])
@@ -168,9 +174,11 @@ for column in categorical:
 # %% [markdown]
 # ## Weighted versus unweighted
 #
-# Unweighted numbers describe the people who answered. Weighted numbers estimate the
-# whole population the survey stands for. A large gap means the people who answered
-# differ from the population on that measure. Report the weighted number for the population.
+# Unweighted numbers describe the people who answered.
+# [Weighted estimates](../../docs/glossary.md#statistics) count each answer by how many
+# people it stands for. So they describe the whole population the survey covers. A large
+# gap means the people who answered differ from the population on that measure. Report
+# the weighted number for the population.
 
 # %%
 if CONFIG["WEIGHT"]:

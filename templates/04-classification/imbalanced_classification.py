@@ -11,43 +11,57 @@
 #
 # How do you find a case that is rare, such as fraud or a serious illness? If only 5 in
 # 100 rows are "yes", a model that always says "no" is 95% accurate and finds nothing.
-# This template tries four fixes for each model you choose, and shows which one finds
-# the rare cases at a cost you can accept:
+# This is called [class imbalance](../../docs/glossary.md#data-and-set-up). This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It tries four fixes for each model you choose. Then it shows which one
+# finds the rare cases at a cost you can accept:
 # - Do nothing.
-# - Lower the threshold to the share of "yes" cases in the training data. The
-#   threshold is the score at or above which the model says "yes".
-# - Oversample: copy "yes" rows until both answers are equally common.
-# - Class weights: tell the model that each "yes" row counts for more.
+# - Lower the [threshold](../../docs/glossary.md#scores-for-predicting-categories) to
+#   the share of "yes" cases in the training data. The threshold is the score at or
+#   above which the model says "yes".
+# - [Oversample](../../docs/glossary.md#scores-for-predicting-categories): copy "yes"
+#   rows until both answers are equally common.
+# - [Class weights](../../docs/glossary.md#scores-for-predicting-categories): tell the
+#   model that each "yes" row counts for more.
 #
-# Oversampling and class weights push the scores up, so they no longer match real rates.
-# Lowering the threshold gives much the same trade-off and keeps the scores on the real
-# scale. So it is the default choice for the final check.
+# Oversampling and class weights push the scores up, so they no longer match real rates
+# (see [calibration](../../docs/glossary.md#scores-for-predicting-categories)). Lowering
+# the threshold gives much the same trade-off and keeps the scores on the real scale. So
+# it is the default choice for the final check.
 #
-# Edit only the `CONFIG` cell: your file, the column to predict, its rare "yes" value
-# and the input columns. Then run every cell from the top. The fixes are scored on a
-# validation set, rows kept aside for choosing. The demo finds census respondents
-# earning over 50K. At about 24% they are not very rare, but the fixes work the same
-# way.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your file, the column to predict, its rare "yes" value, and the input
+# columns. Then run every cell from the top. The fixes are scored on a
+# [validation set](../../docs/glossary.md#splitting-and-validation), rows kept aside for
+# choosing. The demo finds census respondents earning over 50K. At about 24% they are
+# not very rare, but the fixes work the same way.
 #
 # The steps:
 # 1. Split the rows 60% training, 20% validation, 20% test.
 # 2. Check how rare the "yes" cases are.
 # 3. Compare the fixes in one table and on ROC curves.
-#    Sensitivity (recall) is the share of real "yes" cases found. Specificity is the
-#    share of real "no" cases left alone. Precision is the share of flags that are right.
-#    AUC (area under the ROC curve) says how well the scores rank "yes" above "no":
-#    0.5 is guessing, 1 is perfect. Average precision (AP) sums up precision across all
-#    recall levels. Guessing scores the share of "yes" cases, so AP suits rare cases.
-# 4. Check your chosen model and fix once on the test set, rows kept unseen until now.
+#    [Recall](../../docs/glossary.md#scores-for-predicting-categories), also called
+#    sensitivity (the `sensitivity` column), is the share of real "yes" cases found.
+#    Specificity is the share of real "no" cases left alone.
+#    [Precision](../../docs/glossary.md#scores-for-predicting-categories) is the share
+#    of flags that are right. AUC
+#    ([ROC-AUC](../../docs/glossary.md#scores-for-predicting-categories), the area under
+#    the ROC curve) says how well the scores rank "yes" above "no". 0.5 is guessing,
+#    and 1 is perfect. Average precision (AP, also called
+#    [PR-AUC](../../docs/glossary.md#scores-for-predicting-categories)) sums up
+#    precision across all recall levels. Guessing scores the share of "yes" cases, so AP
+#    suits rare cases.
+# 4. Check your chosen model and fix once on the
+#    [test set](../../docs/glossary.md#splitting-and-validation), rows kept unseen until
+#    this last step.
 #
-# Worked example: `examples/04-classification/insurance-claims-imbalance/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/04-classification/insurance-claims-imbalance/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "adult_income",
     # The yes/no column to predict.
     "TARGET": "class",
@@ -65,9 +79,9 @@ CONFIG = {
     "MODELS": ["logistic", "hist_gb"],
     # The (model, fix) pair to check on the test set at the end. Run once, read the
     # validation table, then set this to the row that suits your costs and run again.
-    # The fix is one of: "none", "lower threshold", "oversample", "class weights".
+    # The fix is one of: "none", "lower threshold", "oversample", or "class weights".
     "FINAL": ("logistic", "lower threshold"),
-    # Big tables are cut to a random sample of this many rows, so the run stays quick.
+    # Big tables are cut to a random sample of this many rows, so the run stays short.
     # Set to None to use every row.
     "MAX_ROWS": 20_000,
 }
@@ -117,9 +131,11 @@ print(f"positive rate: {y_train.mean():.3f}")
 # %% [markdown]
 # ## Compare strategies on the validation set
 #
-# The "always negative" row is the baseline. Its accuracy looks good, but its
-# sensitivity is 0: it finds no "yes" cases at all. Pick the row whose mix of
-# sensitivity and precision fits the cost of a miss and of a false alarm.
+# The "always negative" row is the
+# [baseline](../../docs/glossary.md#splitting-and-validation). Its accuracy looks good,
+# but its recall (the `sensitivity` column) is 0: it finds no "yes" cases at all. Pick
+# the row whose mix of recall and precision fits the cost of a miss and of a false
+# alarm.
 
 # %%
 preprocessor = build_preprocessor(
@@ -173,8 +189,9 @@ plt.show()
 # %% [markdown]
 # ## Final check on the test set
 #
-# The confusion matrix counts each kind of answer: "yes" cases found and missed, and
-# "no" cases left alone and wrongly flagged.
+# The [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories) counts
+# each kind of answer: "yes" cases found and missed, and "no" cases left alone and
+# wrongly flagged.
 
 # %%
 pipe, threshold = fitted[CONFIG["FINAL"]]

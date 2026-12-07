@@ -11,37 +11,46 @@
 #
 # What sets each group apart, and which group does a new row belong to? You might want
 # to describe customer segments in plain words, or send each incoming message to the
-# right team. This template trains a model to tell the groups apart, then reads off what
-# it relies on. A model trained to mimic groups like this is called a surrogate model.
+# right team. This [template](../../docs/glossary.md#data-and-set-up) is a notebook you
+# copy and point at your own data. It trains a model to tell the groups apart, then
+# reads off what it relies on. A model trained to mimic groups like this is called a
+# surrogate model.
 #
-# The model is XGBoost, a method that builds many small decision trees, each one fixing
-# the mistakes of the ones before.
-# The group can be a column you already have, such as a team or product. Or k-means, a
-# method that splits rows into a set number of groups of similar rows, can find groups
-# for you. XGBoost needs a group column to learn from. It cannot find groups by itself.
+# The model is [XGBoost](../../docs/glossary.md#fitting). It builds many small decision
+# trees, each one fixing the mistakes of the ones before. XGBoost needs a group column
+# to learn from. It cannot find groups by itself. The group can be a column you already
+# have, such as a team or product. Or k-means can find groups for you
+# ([clustering](../../docs/glossary.md#patterns-time-and-text)). K-means splits rows
+# into a set number of groups of similar rows.
 #
-# Edit only the `CONFIG` cell: your file, the feature columns and the group column (or
-# how many groups to find). Then run top to bottom. The demo finds three groups of
-# penguins and explains them.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top). Set your file, the feature columns, and the group column (or how many
+# groups to find). Then run top to bottom. The demo finds three groups of penguins and
+# explains them.
 #
-# Steps:
-#
+# The steps:
 # 1. Get the groups: from `GROUP_COLUMN`, or from k-means on `FEATURES`.
 # 2. Hold back 20% of rows as new rows.
-# 3. Train XGBoost and compare it with a baseline that always guesses the biggest group.
-# 4. Show recall per group (the share of each group's rows it sorts correctly). With
-#    `TEXT_COLUMN`, also show the words that help most for each group.
-# 5. Optional: SHAP per group on the new rows (`EXPLAIN` in `CONFIG`). SHAP splits each
-#    prediction into a push from each feature. It works with number features only.
+# 3. Train XGBoost and compare it with a
+#    [baseline](../../docs/glossary.md#splitting-and-validation) that always guesses the
+#    biggest group.
+# 4. Show [recall](../../docs/glossary.md#scores-for-predicting-categories) per group
+#    (the share of each group's rows it sorts correctly). With `TEXT_COLUMN`, also show
+#    the words that help most for each group.
+# 5. Optional: [SHAP](../../docs/glossary.md#fitting) per group on the new rows
+#    (`EXPLAIN` in `CONFIG`). SHAP splits each prediction into a push from each feature.
+#    It works with number features only.
 #
-# Worked example: `examples/04-classification/explain-groups-and-route-feedback/`.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/04-classification/explain-groups-and-route-feedback/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "penguins",
-    # Number columns that describe each row. Set to None when you use TEXT_COLUMN instead.
+    # Number columns that describe each row. Set to None when you use TEXT_COLUMN
+    # instead.
     "FEATURES": ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"],
     # A text column to learn from instead of FEATURES, such as a message body. Each word
     # becomes a feature. Leave None for number features.
@@ -52,7 +61,7 @@ CONFIG = {
     # How many groups k-means should find. Used only when GROUP_COLUMN is None.
     "N_GROUPS": 3,
     # True adds the optional SHAP-per-group section at the end. It needs FEATURES, not
-    # TEXT_COLUMN. Set to False for a quicker run.
+    # TEXT_COLUMN. Set to False for a shorter run.
     "EXPLAIN": True,
     # "auto" trains XGBoost on an NVIDIA GPU if there is one, else the CPU.
     # The DSKIT_DEVICE environment variable overrides it.
@@ -102,14 +111,15 @@ print(f"{len(train):,} rows to learn from, {len(new):,} new rows, {len(groups)} 
 # %% [markdown]
 # ## How well can the groups be learned?
 #
-# Accuracy is the share of new rows put in the right group. With a `GROUP_COLUMN`, high
-# accuracy on the new rows means the groups have clear edges.
-# Accuracy close to the baseline means the column is hard to predict from these features.
+# [Accuracy](../../docs/glossary.md#scores-for-predicting-categories) is the share of
+# new rows put in the right group. With a `GROUP_COLUMN`, high accuracy on the new rows
+# means the groups have clear edges. Accuracy close to the baseline means the column is
+# hard to predict from these features.
 #
-# With k-means groups, a high score proves nothing about real groups. K-means draws sharp
-# borders even through pure noise, so XGBoost can always learn them. To test whether the
-# k-means groups are real, run the clustering checks in `docs/pitfalls.md` ("Clustering
-# always returns groups").
+# With k-means groups, a high score proves nothing about real groups. K-means draws
+# sharp borders even through pure noise, so XGBoost can always learn them. To test
+# whether the k-means groups are real, run the clustering checks in `docs/pitfalls.md`
+# ("Clustering always returns groups").
 
 # %%
 booster = XGBClassifier(
@@ -117,7 +127,7 @@ booster = XGBClassifier(
     random_state=settings.SEED, device=DEVICE,
 )  # fmt: skip
 booster.fit(x_train, y_train)
-booster.set_params(device="cpu")  # predicting is quick on the CPU, and a GPU would warn
+booster.set_params(device="cpu")  # predicting is fast on the CPU, and a GPU would warn
 predicted = booster.predict(x_new)
 baseline = DummyClassifier(strategy="most_frequent").fit(x_train, y_train)
 print(f"accuracy on new rows: XGBoost {accuracy_score(y_new, predicted):.1%}, "
@@ -156,9 +166,9 @@ gain_table
 # 2.7. For one row, a base value plus the pushes adds up to that score. The check below
 # confirms it for every group.
 #
-# For each group, the chart averages each feature's push towards that group, over the
-# new rows that belong to it. Red bars push towards the group, blue bars push away. A
-# long red bar marks the group out. All of it uses the new rows only, never the rows the
+# For each group, the chart averages each feature's push toward that group, over the new
+# rows that belong to it. Red bars push toward the group, blue bars push away. A long
+# red bar marks the group out. All of it uses the new rows only, never the rows the
 # model learned from. With k-means groups, the bars describe how k-means cut the data,
 # not groups that exist in the world.
 #
@@ -177,8 +187,9 @@ if explain_now:
     from dskit import explain
     from dskit._progress import plain_progress_bars
 
-    plain_progress_bars()  # SHAP imports tqdm.auto, which warns in Jupyter without widgets
-    # A few hundred new rows are enough and keep the run quick.
+    # SHAP imports tqdm.auto, which warns in Jupyter without widgets.
+    plain_progress_bars()
+    # A few hundred new rows are enough and keep the run short.
     explain_rows = x_new.reset_index(drop=True).head(settings.pick(100, 500))
     row_groups = np.asarray(y_new)[: len(explain_rows)]
     results = [explain.shap_values_for(booster, explain_rows, background=x_train, class_index=k)

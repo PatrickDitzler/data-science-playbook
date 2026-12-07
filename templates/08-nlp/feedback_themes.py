@@ -10,32 +10,36 @@
 # # Feedback themes template
 #
 # What are people writing to you about, and which topics are growing? Reading thousands
-# of messages by hand is slow. This template finds the main themes, such as in customer
-# feedback or support requests, and charts how they change over time.
+# of messages by hand is slow. This [template](../../docs/glossary.md#data-and-set-up)
+# is a notebook you copy and point at your own data. It finds the main themes in
+# messages such as customer feedback or support requests. Then it charts how they
+# change over time. It uses classic methods only, with no language model, so it runs in
+# seconds on a laptop.
 #
-# It uses classic methods only, with no language model, so it runs in seconds on a
-# laptop. Edit only the `CONFIG` cell, then run top to bottom. Set `DATA`, `TEXT_COLUMN`
-# and `DATE_COLUMN` first. The demo uses a year of VS Code bug reports and feature
-# requests (`uv run poe fetch --only customer_feedback`). Until you download them, it
-# uses made-up messages.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run top to bottom. Set `DATA`, `TEXT_COLUMN`, and `DATE_COLUMN` first.
+# The demo uses a year of VS Code bug reports and feature requests
+# (`uv run poe fetch --only customer_feedback`). Until you download them, it uses
+# [stand-in data](../../docs/glossary.md#data-and-set-up): made-up messages whose themes
+# mean nothing.
 #
-# Steps:
-#
+# The steps:
 # 1. Set aside messages no customer wrote, such as text a report button fills in, or
 #    your own team's test items. Left in, each kind becomes a theme of its own.
-# 2. Try a few numbers of themes and compare their scores and top words.
+# 2. Try a few numbers of themes and compare their scores and top words. The themes come
+#    from a [topic model](../../docs/glossary.md#patterns-time-and-text), which finds
+#    themes without labels.
 # 3. Find the themes and name each one from its top words.
 # 4. Read three real messages per theme to check the names.
 # 5. Chart each theme's share of messages over time, and list the biggest changes.
 #
-# Worked example: `examples/08-nlp/feedback-themes/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/08-nlp/feedback-themes/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "customer_feedback",
     # The column that holds the message text.
     "TEXT_COLUMN": "text",
@@ -58,8 +62,8 @@ CONFIG = {
     # then set this.
     "N_THEMES": 6,
     # How to find themes. Try both and keep the one whose themes read better.
-    # - "nmf" (non-negative matrix factorisation): each message is a mix of themes, and
-    #   each theme is a set of words that often appear together.
+    # - "nmf" (non-negative matrix factorization): each message is a mix of themes.
+    #   Each theme is a set of words that often appear together.
     # - "kmeans": each message goes into exactly one group of similar messages.
     "METHOD": "nmf",
 }
@@ -88,9 +92,10 @@ print(f"{len(df):,} messages are analysed")
 # %% [markdown]
 # ## Choose the number of themes
 #
-# The silhouette score (from -1 to 1) says how much closer messages sit to their own
-# theme than to others. Higher is better, but on text it is usually low. Pick a number
-# where the top words of each theme clearly belong together. This is a judgement call.
+# The [silhouette score](../../docs/glossary.md#patterns-time-and-text) (from -1 to 1)
+# says how much closer messages sit to their own theme than to others. Higher is better,
+# but on text it is usually low. Pick a number where the top words of each theme clearly
+# belong together. This is a judgment call.
 
 # %%
 themes.choose_n_themes(texts, candidates=(4, 6, 8, 10), method=CONFIG["METHOD"])
@@ -115,8 +120,8 @@ examples
 # ## Trends
 #
 # Each theme's share of messages per month, or per period. The table lists the change
-# from the start to the end (the first and last three months when you have dates), in
-# percentage points. A share going from 10% to 15% is a rise of 5 points.
+# from the start to the end, in percentage points. With dates, the start and end are the
+# first and last three months. A share going from 10% to 15% is a rise of 5 points.
 #
 # Read a change with care. Shares add up to 100%, so one growing theme pushes the others
 # down. A jump can come from a product launch or a changed form, not from what people

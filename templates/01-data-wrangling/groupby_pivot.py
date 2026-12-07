@@ -10,11 +10,13 @@
 # # Group-by and pivot template
 #
 # Which groups have the highest values, and how far apart are they? A summary by group
-# turns thousands of rows into a short table you can read at a glance.
+# turns thousands of rows into a short table you can read at a glance. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set your data, the
-# columns to group by and the number to summarise. The demo summarises diamond prices by
-# cut and colour.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set your data, the columns to group by,
+# and the number to summarize. The demo summarizes diamond prices by cut and color.
 #
 # The steps:
 # 1. Load the data and set each column's type, then tidy the text columns.
@@ -22,17 +24,18 @@
 # 3. Show each group's share of rows, and the top groups.
 # 4. Build a summary table, and a pivot table with totals. A pivot table puts one
 #    grouping column down the side and another across the top.
-# 5. Describe the top rows in each group. This shows their range, not the rows themselves.
+# 5. Describe the top rows in each group. This shows their range, not the rows
+#    themselves.
 # 6. Draw one chart.
 #
-# Worked example: `examples/01-data-wrangling/city-payroll/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/01-data-wrangling/city-payroll/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file. Change this first.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
+    # Change this first.
     "DATA": "diamonds",
     # The type (pandas calls it the dtype) of each column you use: "str" for text,
     # "float64" for numbers. Add a column here when pandas guesses its type wrong.
@@ -49,13 +52,14 @@ CONFIG = {
     "DERIVED": {"price_per_carat": "price / carat"},
     # The column to group by. Its values become the pivot table's rows.
     "GROUP_BY": "cut",
-    # The order of the groups in the chart, worst grade to best. Use [] for the table's order.
+    # The order of the groups in the chart, worst grade to best. Use [] for the table's
+    # order.
     "GROUP_ORDER": ["FAIR", "GOOD", "VERY GOOD", "PREMIUM", "IDEAL"],
     # A second column. Its values become the pivot table's columns.
     "COLUMNS": "color",
-    # The number column to summarise.
+    # The number column to summarize.
     "VALUE": "price",
-    # The calculation in each pivot cell, such as "median", "mean" or "sum".
+    # The calculation in each pivot cell, such as "median", "mean", or "sum".
     # The median (the middle value) ignores a few huge values; the mean does not.
     "PIVOT_AGG": "median",
     # The summary table, as output name: (column, calculation). "size" counts rows.
@@ -134,7 +138,7 @@ top_rows = top_n(large, value, n=CONFIG["TOP_N"], by=group)
 top_rows.groupby(group)[value].agg(["size", "min", "median", "max"])
 
 # %%
-# Bars, not lines: the groups are categories, so a line between them would suggest a trend.
+# Bars, not lines: the groups are categories, and a line would suggest a trend.
 fig, ax = plt.subplots(figsize=(9, 5))
 plot_data = pivot.drop(index="All", columns="All")
 if CONFIG["GROUP_ORDER"]:

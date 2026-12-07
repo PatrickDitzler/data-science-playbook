@@ -10,15 +10,22 @@
 # # Embed-and-plot template
 #
 # What does a table with many columns look like, and do known groups stand apart in it?
-# You cannot draw ten columns at once, so this template squeezes them into a 2D picture.
-# That helps you spot groups, odd rows and mistakes before you model.
+# You cannot draw ten columns at once. This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. It squeezes the columns into a 2D picture. This is called
+# [dimensionality reduction](../../docs/glossary.md#patterns-time-and-text). It helps
+# you spot groups, odd rows, and mistakes before you model.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA`, `NUMERIC`
-# and `LABEL` first. The demo maps 1970s and 1980s cars and colours them by region.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set `DATA`, `NUMERIC`, and `LABEL`
+# first.
+# The demo maps 1970s and 1980s cars and colors them by region.
 #
-# It uses two methods. PCA (principal component analysis) builds a few new columns,
-# called components, that keep most of the variation: how much the rows differ. t-SNE
-# (t-distributed stochastic neighbour embedding) places similar rows close together.
+# It uses two methods. [PCA](../../docs/glossary.md#patterns-time-and-text) (principal
+# component analysis) builds a few new columns, called components. They keep most of
+# the variation: how much the rows differ.
+# [t-SNE](../../docs/glossary.md#patterns-time-and-text) places similar rows close
+# together.
 #
 # The steps:
 # 1. Put number columns on one scale, and turn text columns into 0/1 columns.
@@ -26,30 +33,31 @@
 #    the cumulative plot shows the running total.
 # 3. Read the PCA loadings, the weight of each column in each component.
 # 4. Draw the PCA and t-SNE pictures side by side.
-# 5. Score how well the label's groups separate (the silhouette score, from -1 to 1,
+# 5. Score how well the label's groups separate (the
+#    [silhouette score](../../docs/glossary.md#patterns-time-and-text), from -1 to 1,
 #    higher is better). The score that counts is on the original scaled columns. t-SNE
-#    pulls neighbours together, so a high score in its picture can be the drawing alone.
+#    pulls neighbors together, so a high score in its picture can be the drawing alone.
 #
-# Worked examples: `examples/06-dimensionality-reduction/pca-tsne-visualisation/` and
+# [Worked examples](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/06-dimensionality-reduction/pca-tsne-visualisation/` and
 # `examples/06-dimensionality-reduction/pca-from-scratch/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "mpg",
     # The number columns to map. Leave out IDs and the label column.
     "NUMERIC": ["mpg", "displacement", "horsepower", "weight", "acceleration", "model_year"],
     # Text columns to map. Each becomes a set of 0/1 columns first. Use [] for none.
     "CATEGORICAL": [],
-    # A column used only to colour the points. It is never an input.
-    # Set to None for no colour.
+    # A column used only to color the points. It is never an input.
+    # Set to None for no color.
     "LABEL": "origin",
-    # Roughly how many neighbours t-SNE looks at for each point. 5 to 50 is typical.
-    # Low values show small local clumps, high values the broad shape. The picture
-    # changes with it, so try two or three values. It must be below the number of rows.
+    # Roughly how many neighbors t-SNE looks at for each point (its perplexity). 5 to 50
+    # is typical. Low values show small local clumps, high values the broad shape. The
+    # picture changes with it, so try two or three values. It must be below the number
+    # of rows.
     "PERPLEXITY": 30,
     # t-SNE is slow on big tables, so larger tables are cut to a random sample of this
     # many rows. Lower it if t-SNE takes too long.

@@ -9,20 +9,28 @@
 # %% [markdown]
 # # Segmentation template
 #
-# What kinds of rows does your data hold, when nobody has labelled them? Groups of
+# What kinds of rows does your data hold, when nobody has labeled them? Groups of
 # similar rows (segments) let you treat each kind differently, such as customers,
-# patients or staff. The demo groups penguins by their body measurements.
+# patients, or staff. Finding them is called
+# [clustering](../../docs/glossary.md#patterns-time-and-text). This
+# [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and point at
+# your own data. The demo groups penguins by their body measurements.
 #
-# Edit only the `CONFIG` cell, then run every cell from the top. Set `DATA` and
-# `FEATURES` first, then set `K` once you have read the charts.
+# Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
+# the top), then run every cell from the top. Set `DATA` and `FEATURES` first, then set
+# `K` once you have read the charts.
 #
 # The steps:
-# 1. Put every column on one scale (z-scores: how many standard deviations a value sits
-#    from its column's average). Otherwise the column with the biggest numbers wins.
-# 2. Choose k, the number of groups, with two charts. The elbow chart shows where adding
-#    groups stops helping much. The silhouette score compares each row's distance to its
-#    own group with its distance to the next group. It runs from -1 to 1, higher is better.
-# 3. Find the groups with k-means, which puts each row with the nearest of k centre
+# 1. Put every column on one scale (z-scores: how many
+#    [standard deviations](../../docs/glossary.md#statistics) a value sits from its
+#    column's average). Otherwise the column with the biggest numbers wins.
+# 2. Choose k, the number of groups, with two charts. The
+#    [elbow chart](../../docs/glossary.md#patterns-time-and-text) shows where adding
+#    groups stops helping much. The
+#    [silhouette score](../../docs/glossary.md#patterns-time-and-text) compares each
+#    row's distance to its own group with its distance to the next group. It runs from
+#    -1 to 1, higher is better.
+# 3. Find the groups with k-means, which puts each row with the nearest of k center
 #    points. Then describe each group.
 # 4. Check the split against shuffled columns. Each column is mixed up on its own, so
 #    no groups remain. Real groups beat it by about 0.1 in silhouette or more.
@@ -30,28 +38,29 @@
 #    rows step by step and draws the merges as a tree (a dendrogram). When the two
 #    methods agree, the split does not depend on one method. That alone does not make
 #    the groups real.
-# 6. Draw the groups on a 2D map. PCA (principal component analysis) squeezes the
-#    columns into two new ones that keep most of the differences between rows.
+# 6. Draw the groups on a 2D map. [PCA](../../docs/glossary.md#patterns-time-and-text)
+#    (principal component analysis) squeezes the columns into two new ones that keep
+#    most of the differences between rows.
 #
-# Worked example: `examples/05-clustering/workforce-segments/`.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
+# [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
+# results): `examples/05-clustering/workforce-segments/`.
 
 # %%
 CONFIG = {
-    # Your data. Use a built-in dataset name (list them with `uv run python -m dskit.doctor --datasets`)
-    # or a path to your own CSV, Parquet or Excel file.
+    # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
+    # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "penguins",
     # The number columns to group on. Each is put on one scale first (z-scored), so
     # columns with big numbers do not decide the groups alone. Pick a handful of columns
     # that matter for how you would treat each group.
     "FEATURES": ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"],
-    # The number of groups to make. Set it after you read the elbow and silhouette charts.
+    # The number of groups to make. Set it after you read the elbow and silhouette
+    # charts.
     "K": 3,
     # The group counts to try in those charts. range(2, 9) tries 2 to 8.
     # Widen it if the best silhouette sits at either end.
     "K_RANGE": range(2, 9),
-    # k-means starts from random centre points, so one run can land on poor groups.
+    # k-means starts from random center points, so one run can land on poor groups.
     # It runs this many times and keeps the best. Raise it if the groups change
     # between runs. Lower it if the run is slow.
     "N_INIT": 50,
@@ -71,7 +80,7 @@ from dskit.data import load_table
 
 df = load_table(CONFIG["DATA"]).dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
 scaled = seg.scale_frame(df, CONFIG["FEATURES"])
-n_init = settings.pick(3, CONFIG["N_INIT"])  # FAST mode, a quick check run, uses 3
+n_init = settings.pick(3, CONFIG["N_INIT"])  # FAST mode uses 3
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} features")
 
 # %% [markdown]
@@ -103,8 +112,8 @@ seg.profile_vs_overall(profile).round(2)
 # k-means finds groups even in data with none. So compare with shuffled columns: each
 # column keeps its values, but the links between columns are gone. If your data scores
 # about the same, treat the groups as a convenient split, not a discovery.
-# Stability: how alike the groups stay when k-means reruns on random 90% subsets
-# (1 = the same groups, 0 = no more alike than chance).
+# Stability: how alike the groups stay when k-means reruns on random 90% subsets.
+# 1 means the same groups, and 0 means no more alike than chance.
 rng = np.random.default_rng(settings.SEED)
 shuffled = scaled.apply(lambda column: rng.permutation(column.to_numpy()))
 check = {}
