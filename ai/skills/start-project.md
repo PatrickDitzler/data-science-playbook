@@ -2,22 +2,24 @@
 
 Use this when someone wants to start a new analysis and is not sure where to begin.
 
-Goal: the user leaves with a copied template, a filled-in `CONFIG` and the right local guide.
-Use everyday words. Define any technical term you must use (see `docs/glossary.md`).
+Goal: the user leaves with a copied template, a filled-in `CONFIG`, and the right local guide.
+Use everyday words.
+Define any technical term you must use (see `docs/glossary.md`).
 
 ## 1. Understand the question
-Ask, one or two questions at a time, and wait for answers:
-- What do you want to predict, compare, group or forecast? Ask for one concrete example.
+Ask one or two questions at a time, and wait for answers:
+- What do you want to predict, compare, group, or forecast? Ask for one concrete example.
 - What does one row of your data describe (a customer, a day, a review)?
 - Where is the file, and roughly how many rows and columns?
 - Is there a column holding the answer you want to predict? Which one?
 - Does the data have dates, and does order matter?
 
 ## 2. Map it to a problem type
-Use `docs/index.md`. Typical mapping:
+Use `docs/index.md`.
+Typical mapping:
 | The user says | Problem type | Template |
 |---|---|---|
-| "clean / combine / summarise" | 01 data wrangling | `01-data-wrangling/cleaning_pipeline` |
+| "clean / combine / summarize" | 01 data wrangling | `01-data-wrangling/cleaning_pipeline` |
 | "is there a difference between groups" | 02 statistics | `02-statistics/compare_groups` |
 | "predict a number" | 03 regression | `03-regression/tabular_regression` |
 | "predict yes or no / a category" | 04 classification | `04-classification/binary_classification` |
@@ -27,7 +29,8 @@ Use `docs/index.md`. Typical mapping:
 | "sort text into categories" | 08 NLP | `08-nlp/text_classification` |
 | "adapt an open model to my labels" | 10 fine-tuning | `10-model-finetuning/finetune_text_classifier` |
 
-Give the choice and the reason in one sentence. If two types fit, say so and ask.
+Give the choice and the reason in one sentence.
+If two types fit, say so and ask.
 If the yes class is a quarter of rows or fewer, use `04-classification/imbalanced_classification`.
 
 ## 3. Copy the template
@@ -38,11 +41,11 @@ uv run dskit new <category>/<template> projects/<name>
 Use `projects/<name>`: git ignores that folder, so the user's data and results stay out of commits.
 
 ## 4. Fill in CONFIG with the user
-Open the copied `.py` file. Go through each `CONFIG` key, explain it in one line and agree the
-value. Ask before you choose the target or the metric, or drop any column.
+Open the copied `.py` file.
+Go through each `CONFIG` key, explain it in one line, and agree on the value.
+Ask before you choose the target or the metric, or drop any column.
 
 ## 5. Hand over
 - Point to the template folder's `AGENTS.md` and sum up its "Watch out for" list.
-- Suggest running the `check-data` skill before any modelling.
-- Tell the user how to run it: open the notebook, or
-  `uv run dskit run projects/<name>/<file>.py` from the playbook folder (it saves the `.ipynb`).
+- Suggest running the `check-data` skill before any modeling.
+- Tell the user how to run it: open the notebook, or run `uv run dskit run projects/<name>/<file>.py` from the playbook folder (it saves the `.ipynb`).

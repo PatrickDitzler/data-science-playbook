@@ -1,31 +1,33 @@
 # Part-of-speech tagging with a hidden Markov model: why smoothing decides the score
 
-A program that reads text often needs to know which words are nouns, verbs and so on.
-Every new text holds words it never saw, and what it guesses for those moves the score a
-lot. This example measures how much.
+A program that reads text often needs to know which words are nouns, verbs, and so on.
+This example tags each word with a hidden Markov model trained on the Brown corpus, and measures how much the guess for unseen words moves the score.
+It compares four ways to turn word counts into probabilities, and builds its own decoder checked against NLTK, as the [notebook](notebook.ipynb) shows in detail.
 
-It labels each word with a part-of-speech tag using a hidden Markov model (HMM): a model
-that guesses hidden tags from the words it can see. It learns from the Brown corpus, a
-large set of hand-tagged text. It compares four ways to turn word counts into
-probabilities. It also builds its own Viterbi decoder, the step that picks the best
-tags, and checks it against NLTK, a standard Python language toolkit.
+## What you'll learn
+- How a hidden Markov model (HMM) tags words: it treats the tags as hidden and the words as what you can see.
+- How [smoothing](../../../docs/glossary.md#patterns-time-and-text) gives words never seen in training a small chance instead of zero.
+- How to choose the smoothing strength on a [validation set](../../../docs/glossary.md#splitting-and-validation), part of the training text set aside for choices, never on the test set.
+- How the Viterbi algorithm finds the most likely sequence of tags, adding logarithms so tiny probabilities do not vanish.
+- How to compare with a [baseline](../../../docs/glossary.md#splitting-and-validation), a simple method to beat: here, a lookup of each word's most frequent tag.
+- How to put a [confidence interval](../../../docs/glossary.md#statistics), a range that likely holds the true score, on accuracy by resampling blocks of sentences.
 
-The test set is held out by blocks of sentences. Lidstone smoothing adds a small count,
-gamma, to every word so unseen words do not get zero chance. Gamma is chosen on a
-separate validation part of the training text, never on the test set.
+## Result
+**A plain word lookup beats every HMM until the HMM tags unseen words NOUN.**
+The lookup (each word's most frequent training tag, unseen words NOUN) tags 92.5% of test words right, against 91.1% for the best HMM and 26.9% for tagging every word NOUN.
+With unseen words set to NOUN, the HMM scores 93.6%, about 1 more word right in 100 than the lookup.
+The test text is news, editorials, and reviews from the Brown corpus, so other kinds of text may give other scores.
 
-A plain word lookup (most frequent tag, unseen words NOUN) tags 92.5% of test words
-right. It beats the best HMM (Lidstone with gamma 0.1, 91.1%). Setting the HMM's unseen
-words to NOUN lifts it to 93.6%, above the lookup.
+## Terms
+[smoothing](../../../docs/glossary.md#patterns-time-and-text), [training and validation set](../../../docs/glossary.md#splitting-and-validation), [test set](../../../docs/glossary.md#splitting-and-validation), [baseline](../../../docs/glossary.md#splitting-and-validation), [confidence interval](../../../docs/glossary.md#statistics), [stand-in data](../../../docs/glossary.md#data-and-set-up), [FAST mode](../../../docs/glossary.md#data-and-set-up)
 
-* **Notebook:** [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-* **Data:** the Brown corpus with the universal tagset (distributed with NLTK for
-  research use), news, editorial and review sections. Get it with `uv run poe fetch`.
-* **Techniques:** a hidden Markov model tagger, smoothing for unseen words, a baseline, intervals.
-* **Template:** none. The part to reuse is `dskit.nlp.hmm`.
+## Files and data
+- Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
+- Data: the Brown corpus with the universal tagset, distributed with NLTK for research use; the notebook uses the news, editorial, and review sections.
+  `uv run poe fetch` downloads it.
+- Template: none, because the part to reuse is the `dskit.nlp.hmm` helper code.
 
-This quick run only checks that the notebook works, on a small made-up tagged corpus.
-Its numbers are not results:
+## Run it
 
 ```powershell
 uv run poe test-notebooks -k hmm-pos-tagging

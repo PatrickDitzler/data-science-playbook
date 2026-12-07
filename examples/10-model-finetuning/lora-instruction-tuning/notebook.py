@@ -9,11 +9,11 @@
 # %% [markdown]
 # # Can a tiny open language model learn one exact job?
 #
-# Can a small chat model learn to do one narrow job, in an exact format, cheaply? Small
-# chat models are cheap to run anywhere. But out of the box they answer in their own
-# words, which a program cannot rely on.
+# Small chat models are cheap to run anywhere. But out of the box they answer in their
+# own words, which a program cannot rely on.
 #
-# This notebook teaches one, `SmolLM2-135M-Instruct`, a single narrow task. It must read
+# This notebook tests whether one, `SmolLM2-135M-Instruct`, can learn a single narrow
+# task, in an exact format, cheaply. It must read
 # a movie review and reply with exactly one line: `sentiment: positive` or
 # `sentiment: negative`. A language model like this one writes text one token at a time,
 # each time picking a likely next piece.
@@ -28,8 +28,8 @@
 #
 # **Base model:** `HuggingFaceTB/SmolLM2-135M-Instruct` (Apache-2.0, free to download
 # without sign-up; built like Meta's Llama models). It has 135M parameters, the numbers
-# it learned in training. The trained adapter is saved under `data/outputs/`. It is never
-# committed and never uploaded.
+# it learned in training. The trained adapter is saved under `data/outputs/`. It is
+# never committed and never uploaded.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -67,18 +67,18 @@ LORA_RANK = 8
 EPOCHS = settings.pick(1, 2)
 BATCH_SIZE = 8
 MAX_NEW_TOKENS = 12
-# The run size is fixed, so every rerun repeats the same experiment.
-# FAST mode, a quick check run, shrinks it. An epoch is one pass over the training pairs.
+# The run size is fixed, so every rerun repeats the same experiment. FAST mode shrinks
+# it. An epoch is one pass over the training pairs.
 TRAIN_ROWS = settings.pick(64, 1_000)
 MAX_LENGTH = settings.pick(64, 256)
 
 # %% [markdown]
 # ## Build instruction/response pairs
 #
-# Each review becomes one pair. The prompt is a fixed instruction followed by the review.
-# The response is the single line the model should produce. Training pairs come from the
-# official training reviews. The 200 held-out pairs come from the test reviews, half
-# positive and half negative.
+# Each review becomes one pair. The prompt is a fixed instruction followed by the
+# review. The response is the single line the model should produce. Training pairs come
+# from the official training reviews. The 200 held-out pairs come from the test reviews,
+# half positive and half negative.
 
 # %%
 reviews = load_dataset("imdb_reviews")
@@ -98,8 +98,8 @@ print("->", held_out["response"].iloc[0])
 # Then the model trains on exactly the layout it will see when you use it.
 #
 # A token is a word or piece of a word. The loss is the error the model learns to
-# shrink. Here it counts the answer tokens only. The prompt tokens are hidden from it, because the
-# model only needs to learn to write the answer.
+# shrink. Here it counts the answer tokens only. The prompt tokens are hidden from it,
+# because the model only needs to learn to write the answer.
 
 # %%
 model, tokenizer = lora.load_causal_lm(BASE_MODEL)
@@ -118,12 +118,12 @@ pd.DataFrame(
 # %% [markdown]
 # ## The run size, and how long it should take
 #
-# The run uses a fixed size: 1,000 training pairs of at most 256 tokens, 2
-# epochs. A fixed size means anyone who reruns this gets the same experiment.
+# The run uses a fixed size: 1,000 training pairs of at most 256 tokens, 2 epochs.
 #
 # Before training, time one real training step and one batch of answers. A step is one
 # small batch of pairs followed by one update of the weights. Scale that up to the whole
-# run: training, plus answering the held-out set twice. That tells you how long to wait. FAST mode skips the timing and uses 64 pairs of 64 tokens.
+# run: training, plus answering the held-out set twice. That tells you how long to wait.
+# FAST mode skips the timing and uses 64 pairs of 64 tokens.
 
 # %%
 if settings.FAST:
@@ -151,8 +151,8 @@ print(f"training pairs: {len(train_pairs):,}  held-out pairs: {len(held_out)}  "
 # ## Before: the base model as published
 #
 # The model always picks its single most likely next token, with no randomness. This is
-# called greedy generation. Answers stop after a few new tokens. That is more than the five or so tokens a valid answer
-# needs. Two levels of format are scored:
+# called greedy generation. Answers stop after a few new tokens. That is more than the
+# five or so tokens a valid answer needs. Two levels of format are scored:
 #
 # * **valid format**: exactly the line `sentiment: positive` or `sentiment: negative`.
 #   Only spaces around it are ignored. A program reading the answers would need this.
@@ -173,14 +173,14 @@ pd.Series(before).value_counts().head(8).rename("count of the most common raw an
 # ## Attach LoRA adapters and train
 #
 # **Full fine-tuning vs LoRA.** Fine-tuning means training an already-trained model a
-# little more on your own task. Full fine-tuning changes every weight of the model, every
-# number it learned. You must then store a complete new copy of it.
+# little more on your own task. Full fine-tuning changes every weight of the model,
+# every number it learned. You must then store a complete new copy of it.
 #
 # LoRA (low-rank adaptation) freezes all the original weights, so they no longer change.
 # It adds pairs of small extra weight tables next to the attention layers. Attention
-# layers are the parts that decide which earlier words matter for the next one. The rank,
-# 8 here, sets the size of the extra tables. In this model those layers are `q_proj`,
-# `k_proj`, `v_proj` and `o_proj`.
+# layers are the parts that decide which earlier words matter for the next one. The
+# rank, 8 here, sets the size of the extra tables. In this model those layers are
+# `q_proj`, `k_proj`, `v_proj`, and `o_proj`.
 #
 # Only the small tables are trained. That needs far less memory. Together they form an
 # adapter: a small add-on file, not a second copy of the model.
@@ -258,9 +258,9 @@ intervals
 # %% [markdown]
 # ## A plain baseline on the same reviews
 #
-# Is a 135M chat model needed at all? A baseline, a simple model to beat, is the fair
-# check. Here it is a bag of words: a model that sees only which words appear, not their
-# order. TF-IDF turns each review into word counts that favour rare, telling words.
+# A baseline, a simple model to beat, checks whether a 135M chat model is needed at all.
+# Here it is a bag of words: a model that sees only which words appear, not their
+# order. TF-IDF turns each review into word counts that favor rare, telling words.
 # Logistic regression then weighs those words into a yes/no answer.
 #
 # It uses the settings of the companion notebook and learns from the same 1,000 training
@@ -368,45 +368,49 @@ print(json.dumps({"before": metrics["before"], "after": metrics["after"]}, inden
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 # It trains on 1,000 pairs of at most 256 tokens for 2 epochs (passes over the data).
-# The first code cell prints the device.
 # The adapter is trained once, with one seed. The intervals cover the chance in the
 # held-out reviews, not the spread between training runs.
 #
-# * **The model learned the format completely.** Before training, none of the 200
-#   held-out answers was in the required format. The base model writes
-#   `Sentiment: positive` with a capital S, and sometimes adds formatting or a whole
-#   sentence. After training, **100%** are exactly `sentiment: positive` or
-#   `sentiment: negative`.
-# * **Its judgement improved too, by a margin larger than the noise.** Reading answers
-#   forgivingly, the base model is right on **70.5%** of reviews (95% interval 63.8% to
-#   76.4%). It leans positive (128 of 200 answers). With the adapter, accuracy rises to
-#   **82.5%** (76.6% to 87.1%). On the same 200 reviews the gain is 12.0 percentage
-#   points (interval 5.4 to 18.6, McNemar p < 0.001). So the gain is very unlikely to be
-#   luck.
+# * **After training, every answer is in the required format.** Before training, 0 of
+#   the 200 held-out answers were in it, and after training **100%** are. The base model
+#   writes `Sentiment: positive` with a capital S, and sometimes adds formatting or a
+#   whole sentence, so a strict program could read none of its answers.
+# * **Training also made the answers more accurate, by more than chance would explain.**
+#   Reading answers forgivingly, accuracy rises from **70.5%** (95% interval 63.8% to
+#   76.4%) to **82.5%** (76.6% to 87.1%), against 50% for always guessing one label. On
+#   the same 200 reviews that is a gain of 12.0 percentage points (interval 5.4 to 18.6,
+#   McNemar p < 0.001), so it is very unlikely to be luck.
+# * **The base model leans positive.** It says positive in 128 of its 200 answers,
+#   while only half the reviews are positive.
 # * **The adapter is balanced.** It gets 82 of 100 negative reviews and 83 of 100
-#   positive ones right.
-# * **A bag of words trained on the same reviews ties it.** TF-IDF plus logistic
-#   regression, trained on the same 1,000 reviews, scores **81.0%** on the same 200
-#   (75.0% to 85.8%). The adapter is 1.5 points ahead, a gap of 3 reviews (interval
-#   -4.9 to +7.9 points, p = 0.76). The interval spans zero, so the gap could easily be
-#   chance. The trained chat model matches a bag of words here. It is not better.
-# * **A plain classifier scores higher.** The DistilBERT classifier in the companion
-#   notebook scores 91.2% on 1,000 test reviews that include these 200. It differs in
-#   model, training rows (it uses more), reading length (512 tokens) and test set. So this is
-#   not a like-for-like comparison. Here, fewer than half the prompts fit in 256 tokens.
-#   If a plain classifier can do the job, use one, not a chat model.
-# * **LoRA is cheap to keep.** Only 921,600 of 135,436,608 parameters (0.68%) are
-#   trained. The saved adapter is 3.7 MB, against about 542 MB for the base model in
-#   float32 (4 bytes per number). So you can keep many adapters for one base model.
-#   Reloading base plus adapter gives the same answers.
+#   positive ones right. So training also removed the lean toward positive.
+# * **A bag of words trained on the same reviews ties with the adapter.** TF-IDF plus
+#   logistic regression, trained on the same 1,000 reviews, scores **81.0%** on the same
+#   200 (75.0% to 85.8%), against the adapter's 82.5%. The adapter is 1.5 points ahead,
+#   a gap of 3 reviews (interval -4.9 to +7.9 points, p = 0.76). The interval spans
+#   zero, so the trained chat model is no better than a bag of words here.
+# * **A plain classifier from the companion notebook scores higher.** The fine-tuned
+#   DistilBERT classifier scores 91.2% on 1,000 test reviews that include these 200. If
+#   a plain classifier can do the job, use one, not a chat model. It differs in model,
+#   training rows (it uses more), reading length (512 tokens), and test set, so this is
+#   not a like-for-like comparison.
+# * **Fewer than half the reviews fit in this model's reading length.** At most 256
+#   tokens fit, and only 45.5% of prompts are that short (83.5% fit in 512). Longer
+#   reviews are cut to fit, so this model sees less of each review than the companion
+#   classifier does.
+# * **LoRA trains a small share of the model.** Only 921,600 of 135,436,608 parameters
+#   (0.68%) are trained. That is why it needs far less memory than full fine-tuning.
+# * **The adapter is small to store.** The saved adapter is 3.7 MB, against about 542
+#   MB for the base model in float32 (4 bytes per number). So you can keep many adapters
+#   for one base model. Reloading base plus adapter gives the same answers, checked on
+#   the first 4 held-out reviews only.
 #
-# This shows the workflow, not a strong sentiment model. Because the task has an exact
-# format, one table answers "did it learn the job?".
+# This example shows the workflow. It does not give a strong sentiment model.
 #
 # ## Reuse
 #
-# * Template: `templates/10-model-finetuning/lora_finetune.py`. Edit `CONFIG` to point it
-#   at your own prompt/response pairs.
+# * Template: `templates/10-model-finetuning/lora_finetune.py`. Edit `CONFIG` to point
+#   it at your own prompt/response pairs.
 # * Functions: `dskit.finetune.lora.train_lora`, `attach_lora`, `generate`,
 #   `load_adapter`, `trainable_summary`; `dskit.finetune.data.make_sentiment_pairs`,
 #   `chat_prompt`, `chat_dataset`; `dskit.finetune.evaluate.score_generations`,

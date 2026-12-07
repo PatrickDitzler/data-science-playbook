@@ -9,13 +9,13 @@
 # %% [markdown]
 # # Restoring missing words and predicting the next character with n-gram models
 #
-# How well can you guess the next word just by counting what usually comes next? That
-# simple idea is the oldest kind of language model: a model that gives each possible next
-# word or letter a probability. Knowing where counting breaks shows why newer models exist.
+# Counting what usually comes next is the oldest kind of language model: a model that
+# gives each possible next word or letter a probability. Knowing where counting breaks
+# shows why newer models exist.
 #
-# Before neural networks, the standard way to guess the next word was to count. In a
-# large body of text, how often did each word follow the previous one, two or four
-# words? A run of n words is called an n-gram: a bigram is two words, a fivegram five.
+# Before neural networks, this was the standard way to guess the next word. In a large
+# body of text, you count how often each word followed the previous one, two, or four
+# words. A run of n words is called an n-gram: a bigram is two words, a fivegram five.
 #
 # This notebook tests how far counting alone gets on two tasks, using Shakespeare:
 #
@@ -27,12 +27,11 @@
 # measures the effect with perplexity. Both terms are explained below.
 #
 # **Data:** *The Complete Works of William Shakespeare*, Project Gutenberg ebook 100
-# (public domain in the USA). The Gutenberg header and licence text are removed on load.
+# (public domain in the USA). The Gutenberg header and license text are removed on load.
 # The models learn from the training set. Settings are chosen on the validation set, and
 # the test set gives the final, honest score. The sets are split **by work**. So no line
 # of a test play was ever seen in training.
 #
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 from collections import Counter
@@ -88,13 +87,13 @@ for name in ["validation", "test"]:
 print(works.loc[works["split"] == "train", "text"].iloc[0][:500])
 
 # %% [markdown]
-# ## Words: clean, count and predict
+# ## Words: clean, count, and predict
 #
 # The text is split into tokens and lowercased. A token is one unit the model counts:
 # here a word. Punctuation and stop words (common words such as "the" and "of") are
-# removed. So the models predict meaningful words such as
-# "crown", "lord" and "love". Old forms such as "thou", "thee" and "hath" are not on the
-# modern stop-word list, so they stay.
+# removed. So the models predict meaningful words such as "crown", "lord", and "love".
+# Old forms such as "thou", "thee", and "hath" are not on the modern stop-word list, so
+# they stay.
 
 # %%
 ensure_nltk(download=not settings.FAST)  # never downloads in FAST mode
@@ -231,10 +230,12 @@ perplexity.to_frame()
 # %% [markdown]
 # ## Characters: predicting the next letter
 #
-# There are only a few distinct characters: letters, digits and punctuation. So short
+# There are only a few distinct characters: letters, digits, and punctuation. So short
 # histories repeat all the time, and counting works far better. First use plain counts
 # of every run of five characters in the training lines (no smoothing, no backoff). The
-# model predicts the character that most often followed the current four.
+# model predicts the character that most often followed the current four. To save time,
+# the character scores use the first 150,000 characters of the validation and test
+# lines.
 
 
 # %%
@@ -301,42 +302,49 @@ for prompt in ["To be, or not to b", "My lord, I will", "Wherefore art th"]:
 
 # %% [markdown]
 # Greedy generation means always taking the most frequent next character after the
-# longest history seen in training. From a
-# count model it soon falls into a loop. The model knows spelling and common phrases,
-# not meaning.
+# longest history seen in training. From a count model it soon falls into a loop. The
+# model knows spelling and common phrases, not meaning.
 #
 # ## Findings
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
 # * **Counting alone rarely restores a deleted word.** Of 5,319 gaps, the bigram with
-#   backoff puts back 167 (3.1%) and the plain bigram 162 (3.0%). That gap of five words
-#   is a tie. Always guessing the most common word restores 51 (1.0%). With stop words
-#   removed, one meaningful word says little about the next.
+#   backoff puts back 167 (3.1%) and the plain bigram 162 (3.0%), against 51 (1.0%) for
+#   always guessing the most common word. So counting does about three times better than
+#   the guess, but still misses about 97 gaps in 100. With stop words removed, one
+#   meaningful word says little about the next.
+# * **Backoff and plain counts tie on bigrams.** The bigram with backoff restores five
+#   more words than the plain bigram (167 against 162). That gap is a tie.
 # * **Longer histories without backoff fail on new text.** 400,848 of the 402,744
-#   training runs of five words are distinct. The plain fivegram model finds no matching
-#   history for 99.6% of the test gaps. So it answers `<UNK>` and restores 5 words.
+#   training runs of five words are distinct. So the plain fivegram model finds no
+#   matching history for 99.6% of the test gaps, answers `<UNK>`, and restores 5 words.
 #   Backing off to shorter histories brings it back to 3.0%.
-# * **Smoothing turns an unusable model into a useful one.** Without smoothing, the
-#   bigram model's test perplexity is infinite, because some test bigram always has zero
-#   probability. With add-k (k = 0.01, chosen on validation) and backoff it is **399**,
-#   against 693 for the smoothed unigram model. So at each step the bigram model is torn
-#   between about 399 words, and the unigram model between about 693. With add-k
-#   smoothing, trigrams and 4-grams did a little worse than bigrams on validation (400
-#   and 410 vs 374). Add-k is a weak method for long histories. Stronger smoothing
-#   methods, such as Kneser-Ney, are not tested here.
-# * **Characters are far easier to predict.** Plain counts of five characters guess the
-#   next character right **51.4%** of the time on the test plays (52.6% on validation).
-#   The smoothed backoff model reaches 52.1% at n = 5 and 54.4% at n = 7. That n = 7 is
-#   the best of four orders compared on test, so it is a little optimistic. Its perplexity
-#   is about 5.4, so it is in effect choosing among five characters.
-# * Greedy generation shows the limits. The models write short phrases that sound right
-#   ("to be so much a stranger"), then loop on the most common ending.
+# * **Smoothing turns an unusable model into a useful one.** With add-k (k = 0.01,
+#   chosen on validation) and backoff, the bigram model's test perplexity is **399**,
+#   against 693 for the smoothed unigram model and infinite without smoothing. So at
+#   each step the bigram model is torn between about 399 words, and the unigram model
+#   between about 693. Without smoothing, some test bigram always has zero probability.
+# * **Longer histories do not help add-k smoothing.** With add-k, trigrams and 4-grams
+#   did a little worse than bigrams on validation (perplexity 400 and 410 against 374).
+#   Add-k is a weak method for long histories. Stronger smoothing methods, such as
+#   Kneser-Ney, are not tested here.
+# * **Characters are far more predictable than words.** Plain counts of five characters
+#   guess the next character right **51.4%** of the time on the test plays (52.6% on
+#   validation), out of 98 distinct characters. Short histories of characters repeat all
+#   the time, so counting works.
+# * **Longer character histories help a little.** The smoothed backoff model reaches
+#   52.1% at n = 5 and 54.4% at n = 7, with a perplexity of about 5.4: in effect a
+#   choice among five characters. That n = 7 is the best of four orders compared on
+#   test, so it is a little optimistic.
+# * **Greedy generation shows the limits.** The models write short phrases that sound
+#   right ("to be so much a stranger"), then loop on the most common ending. They know
+#   spelling and common phrases, not meaning.
 #
 # ## Reuse
 #
 # * Functions: `dskit.nlp.text.clean_text` (with `keep=["<DELETED>"]` for marked gaps),
 #   `dskit.nlp.ngram.AddKBackoffLM` (plain counts with `k=0, backoff=False`; add-k
-#   smoothing, backoff, perplexity, next-token accuracy), `delete_tokens`, `fill_gaps`
+#   smoothing, backoff, perplexity, next-token accuracy), `delete_tokens`, `fill_gaps`,
 #   and `restoration_accuracy`.
 # * There is no template for this item. The functions above are the part to reuse.

@@ -9,13 +9,13 @@
 # %% [markdown]
 # # Part-of-speech tagging with a hidden Markov model: why smoothing decides the score
 #
-# A program that reads text often needs to know which words are nouns and which are verbs.
-# Every new text holds words the program never saw. What should it guess for those? This
-# notebook shows how much that one choice moves the score.
+# A program that reads text often needs to know which words are nouns and which are
+# verbs. Every new text holds words the program never saw, and it must guess a tag for
+# each. This notebook shows how much that one choice moves the score.
 #
-# A part-of-speech tag says what job a word does in a sentence: noun, verb, adjective and
-# so on. A hidden Markov model (HMM) guesses these tags. It treats the tags as hidden and
-# the words as what you can see.
+# A part-of-speech tag says what job a word does in a sentence: noun, verb, adjective,
+# and so on. A hidden Markov model (HMM) guesses these tags. It treats the tags as
+# hidden and the words as what you can see.
 #
 # The model needs two tables of probabilities:
 #
@@ -33,15 +33,12 @@
 # This notebook trains the same model four ways and measures how each choice changes
 # accuracy, the share of words tagged right, especially on new words. The four ways are
 # maximum likelihood (no smoothing), expected likelihood, and Lidstone smoothing at two
-# strengths.
-# It also builds its own Viterbi decoder and checks it against the one in NLTK, a
-# standard Python language toolkit.
+# strengths. It also builds its own Viterbi decoder and checks it against the one in
+# NLTK, a standard Python language toolkit.
 #
 # **Data:** the Brown corpus (Francis and Kucera, 1961-1979; distributed with NLTK for
-# research use). It uses the news, editorial and review sections, tagged with a simple
+# research use). It uses the news, editorial, and review sections, tagged with a simple
 # set of 12 tags.
-#
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import time
@@ -82,11 +79,11 @@ print(f"Lowercase sentence check: {lowercase_tagged_sentences[0][:12]}")
 # %% [markdown]
 # ## Explore
 #
-# A token is one word or punctuation mark in the text. Nouns, verbs, punctuation and
+# A token is one word or punctuation mark in the text. Nouns, verbs, punctuation, and
 # prepositions make up most tokens.
 #
 # Tagging is hard because many common words can take more than one tag. "That" can be a
-# determiner, a pronoun or a conjunction, depending on context. The model picks the
+# determiner, a pronoun, or a conjunction, depending on context. The model picks the
 # right one by looking at which tag usually follows the tag before it.
 
 # %%
@@ -118,7 +115,7 @@ tokens[tokens["word"].isin(["that", "to", "more", "back"])].groupby("word")[
 # The model learns from training sentences and is scored on test sentences it never saw.
 # That shows how it does on new text.
 #
-# Sentences from one article share names, places and topics. A random split by sentence
+# Sentences from one article share names, places, and topics. A random split by sentence
 # puts parts of the same article in both train and test. Test words then look more
 # familiar than they would on a new article. The corpus has no article id, but its
 # sentences are stored in article order. So you cut it into contiguous blocks of 50
@@ -160,8 +157,9 @@ print(f"test tokens never seen in training: {oov.mean():.1%}")
 #
 # Lidstone smoothing adds a constant gamma to every count. Pick gamma without touching
 # the test set. Hold out 20% of the training blocks as a validation split, fit on the
-# rest and score the held-out part. The test set is then used once, for the final scores.
-# Choosing on the test set would make its score look better than it will be on new text.
+# rest and score the held-out part. The test set is then used once, for the final
+# scores. Choosing on the test set would make its score look better than it will be on
+# new text.
 
 # %%
 inner = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=0)
@@ -189,7 +187,6 @@ pd.Series(val_scores, name="validation accuracy").rename_axis("gamma").to_frame(
 # ## Train four models
 #
 # All four count the same way. They differ in how they turn counts into probabilities.
-# Smoothing means adding a little to every count so no word gets a probability of zero.
 #
 # * **MLE** (maximum likelihood): count divided by total. An unseen word gets zero.
 # * **ELE** (expected likelihood): add 0.5 to every count before dividing.
@@ -298,10 +295,10 @@ summary
 # %% [markdown]
 # ### How sure are these accuracies?
 #
-# The test set is one sample of text. Another sample would give slightly different scores.
-# To see how much they could move, resample the test blocks with replacement 2,000 times.
-# This is called the bootstrap. Each draw gives a new accuracy. The middle 95% of draws
-# is a 95% interval: a range that likely holds the true score.
+# The test set is one sample of text. Another sample would give slightly different
+# scores. To see how much they could move, resample the test blocks with replacement
+# 2,000 times. This is called the bootstrap. Each draw gives a new accuracy. The middle
+# 95% of draws is a 95% interval: a range that likely holds the true score.
 #
 # Differences are computed on the same draws, so they are paired. An interval that spans
 # zero means you cannot tell the two taggers apart.
@@ -371,7 +368,8 @@ plt.show()
 # * F1, one score that balances the two.
 #
 # The confusion matrix below counts every pairing of true tag and chosen tag. Rows are
-# true tags, columns are the tags the model chose. Everything off the diagonal is a mix-up.
+# true tags, columns are the tags the model chose. Everything off the diagonal is a
+# mix-up.
 
 # %%
 best_pred = flatten_tags(predictions[best_name])
@@ -409,7 +407,7 @@ errors.stack().sort_values(ascending=False).head(6).rename("count").to_frame()
 # The next two tables check this.
 
 # %%
-# Which tag does each model give the words it never saw?
+# The tag each model gives the words it never saw
 pd.DataFrame(
     {
         name: pd.Series(np.array(flatten_tags(tagged))[oov]).value_counts()
@@ -419,7 +417,7 @@ pd.DataFrame(
 
 # %%
 # Known words before and after the first unseen word in their sentence
-position = []  # "before", "after" or "no unseen word", one entry per test token
+position = []  # "before", "after", or "no unseen word", one entry per test token
 for sentence in test_sentences:
     first = next((i for i, w in enumerate(sentence) if w not in unique_words), None)
     for i in range(len(sentence)):
@@ -435,12 +433,12 @@ pd.DataFrame({
 
 # %% [markdown]
 # Ranking survives before the first unseen word: MLE does as well as the smoothed models
-# there. After it, MLE falls behind. So the zero does not wipe out the whole sentence. It
-# makes the unseen word and everything after it depend on tie-breaking.
+# there. After it, MLE falls behind. So the zero does not wipe out the whole sentence.
+# It makes the unseen word and everything after it depend on tie-breaking.
 #
 # ### A trivial baseline for unseen words
 #
-# Most new words in news text are nouns: names, places, rare objects. So a rule that
+# Most new words in news text are nouns: names, places, and rare objects. So a rule that
 # needs no model at all is "tag every unseen word NOUN". Both baselines already use it.
 # Any smoothing method should be compared with it.
 
@@ -513,46 +511,52 @@ sentence_accuracy
 # blocks: the true score likely lies inside. "Points" means percentage points.
 #
 # * **A word lookup beats every plain HMM.** Tagging each word with its most frequent
-#   training tag, and unseen words NOUN, scores **92.5%** (91.96 to 93.08). The best
-#   HMM, Lidstone with gamma = 0.1, scores **91.1%** (90.40 to 91.82). The lookup is
-#   1.39 points ahead (0.80 to 1.98). That interval stays above zero, so the lead holds
-#   across resamples. Tagging every word NOUN scores 26.9%.
-# * **The HMM only wins once you add the NOUN rule.** Lidstone 0.1 with every unseen word
-#   set to NOUN scores **93.6%**. That is 2.41 points above plain Lidstone 0.1 (1.91 to
-#   2.94). It is 1.02 points above the lookup (0.83 to 1.22).
+#   training tag, and unseen words NOUN, scores **92.5%** (91.96 to 93.08), against
+#   26.9% for tagging every word NOUN. The best HMM, Lidstone with gamma = 0.1, scores
+#   **91.1%** (90.40 to 91.82), so the lookup is 1.39 points ahead (0.80 to 1.98). That
+#   interval stays above zero, so the lead holds across resamples.
+# * **The HMM only wins once you add the NOUN rule.** Lidstone 0.1 with every unseen
+#   word set to NOUN scores **93.6%**, 2.41 points above plain Lidstone 0.1 (1.91 to
+#   2.94). It is 1.02 points above the lookup (0.83 to 1.22), so it tags about 1 more
+#   word in 100 right.
 # * **Light smoothing is best among the HMMs.** Validation on held-out training blocks
 #   picked gamma = 0.1 (91.4%, against 91.1% for 0.03). On test, gamma = 0.1 beats
 #   0.01 by 0.47 points (0.21 to 0.72) and ELE by 1.10 points (0.89 to 1.31). ELE gets
-#   90.0% and unsmoothed maximum likelihood 86.3%.
-# * **Maximum likelihood fails on unknown words, and its score is a tie-break.** Only
-#   7.8% of test tokens never appeared in training, yet 70.6% of test sentences contain
-#   at least one. The MLE model gets **no** such sentence fully right. Every unseen word
-#   gets probability zero under every tag, so all tags tie. This decoder then picks the
-#   first tag, `.`, for all of them. Known words before the first unseen word are still
-#   ranked normally (96.6%). After it they fall to 90.6%, against 96.4% for
-#   Lidstone 0.1. So the 86.3% describes this decoder's tie-breaking, not the model.
+#   90.0% and unsmoothed maximum likelihood 86.3%, against 92.5% for the lookup.
+# * **Most test sentences hold a word the model never saw.** Only 7.8% of test tokens
+#   never appeared in training, yet 70.6% of test sentences contain at least one. So
+#   the guess for unseen words touches most sentences.
+# * **Maximum likelihood gets no sentence with an unseen word fully right.** Every
+#   unseen word gets probability zero under every tag, so all tags tie, and this decoder
+#   picks the first tag, `.`, for all of them. Known words before the first unseen word
+#   are still ranked normally (96.6%), but after it they fall to 90.6%, against 96.4%
+#   for Lidstone 0.1. So the 86.3% describes this decoder's tie-breaking, not the model.
 # * **Add-k smoothing is a weak model of new words.** The NOUN rule scores 62.2% on
-#   unseen words. ELE, the best HMM there, gets 39.6%, and Lidstone 0.1 gets 31.2%.
-#   Every smoothed model gives NOUN the lowest probability for an unseen word.
+#   unseen words, while ELE, the best HMM there, gets 39.6% and Lidstone 0.1 gets 31.2%.
+#   Every smoothed model gives NOUN the lowest probability for an unseen word, though
+#   NOUN is the tag new words most often have.
 # * **Stronger smoothing helps new words but hurts known ones.** Among the smoothed
 #   models, ELE is best on unseen words and worst on known words (94.3% vs 96.2 to
 #   96.3%). Known words are most of the text, so they matter more.
-# * **Accuracy is the target metric here.** Macro F1 averages the F1 of each tag, so a
-#   rare tag counts as much as a common one. On it the lookup also ranks first (0.881). Lidstone 0.1 gets 0.853, ELE 0.845 and
-#   MLE 0.829.
+# * **On macro F1 the lookup also ranks first.** Macro F1 averages the F1 of each tag,
+#   so a rare tag counts as much as a common one. The lookup gets 0.881, Lidstone 0.1
+#   0.853, ELE 0.845, and MLE 0.829. Accuracy stays the target metric here.
 # * **The remaining errors are classic mix-ups.** The most common are nouns tagged as
-#   adjectives (283), nouns tagged as punctuation (280) and verbs tagged as nouns
-#   (224). The rare `X` tag has a precision of only 0.269: about a quarter of the words
-#   given `X` really are foreign words. Under Lidstone 0.1 it takes
-#   193 unseen words, and under gamma = 0.01 it takes 681, more than any other tag.
-# * The home-made decoder matches NLTK's `best_path` on 100% of 300 checked sentences
-#   for every smoothed model. It is many times faster than NLTK in the timings above,
-#   because it builds the probability tables once.
+#   adjectives (283), nouns tagged as punctuation (280), and verbs tagged as nouns
+#   (224).
+# * **The rare `X` tag (foreign words) is often wrong.** Its precision is only 0.269:
+#   about a quarter of the words given `X` really are foreign words. Under Lidstone 0.1
+#   it takes 193 unseen words, and under gamma = 0.01 it takes 681, more than any other
+#   tag.
+# * **The home-made decoder matches NLTK.** It gives the same tags as NLTK's
+#   `best_path` on 100% of 300 checked sentences for every smoothed model. It is many
+#   times faster than NLTK in the timings above, because it builds the probability
+#   tables once. Timings depend on the computer that runs the notebook.
 #
 # ## Reuse
 #
-# * Functions: `dskit.nlp.hmm.make_estimator` (MLE, ELE and Lidstone estimators for
+# * Functions: `dskit.nlp.hmm.make_estimator` (MLE, ELE, and Lidstone estimators for
 #   NLTK's trainer), `viterbi` and `LogSpaceHMM` (the home-made decoder, for any
-#   trained NLTK HMM), `flatten_tags`, `tag_confusion` and `tag_report` (precision,
-#   recall, F1 and averages for each tag).
+#   trained NLTK HMM), `flatten_tags`, `tag_confusion`, and `tag_report` (precision,
+#   recall, F1, and averages for each tag).
 # * There is no template for this item. The functions above are the part to reuse.

@@ -11,9 +11,10 @@ They are vendor-neutral: change the parts marked "change this" for your provider
 | [cluster-job.sh](cluster-job.sh) | a batch job on a cluster (Slurm style) |
 | [Dockerfile](Dockerfile) | optional: a container image, for a cluster or service that asks for one |
 
-Docker is optional. A container is a sealed box holding the code and every library, so it runs
-the same on any computer that has Docker. You need one only when a cluster or service asks for
-an image. On your own computer or one cloud machine, the setup command is enough.
+Docker is optional.
+A container is a sealed box holding the code and every library, so it runs the same on any computer that has Docker.
+You need one only when a cluster or service asks for an image.
+On your own computer or one cloud machine, the setup command is enough.
 Get Docker from its [install page](https://docs.docker.com/get-started/get-docker/) if you need it.
 
 Every example runs the same thing you run at home:
@@ -23,16 +24,15 @@ uv run dskit new 03-regression/tabular_regression my-project
 uv run dskit run projects/my-project/tabular_regression.py --set TEST_SIZE=0.2
 ```
 
-These settings work the same everywhere (see the doc for details):
-`DSKIT_DATA_DIR`, `DSKIT_OUTPUT_DIR`, `DSKIT_DEVICE` (`auto`, `cpu` or `gpu`) and
-`DSKIT_SET_<KEY>` for any CONFIG value.
+These settings work the same everywhere: `DSKIT_DATA_DIR`, `DSKIT_OUTPUT_DIR`, `DSKIT_DEVICE` (`auto`, `cpu`, or `gpu`), and `DSKIT_SET_<KEY>` for any CONFIG value.
 
 ## What is tested
 
-None of these examples needs an account, a key or paid resources to pass the repo tests.
-They have not been run on a real cloud service, a GPU machine or a cluster.
+None of these examples needs an account, a key, or paid resources to pass the repo tests.
+They have not been run on a real cloud service, a GPU machine, or a cluster.
 Treat them as starting points you check on your own provider.
 
-* `cluster-job.sh`: checked for shell syntax only (`bash -n`). Not submitted to a scheduler.
-* `Dockerfile`: not built. `Dockerfile.dockerignore` keeps your local environment and data out of the image.
+* `cluster-job.sh`: checked for shell syntax only (`bash -n`), and not submitted to a scheduler.
+* `Dockerfile`: not built.
+  `Dockerfile.dockerignore` keeps your local environment and data out of the image.
 * `hosted-notebook.md` and `gpu-machine.md`: not run.

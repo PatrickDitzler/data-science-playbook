@@ -9,8 +9,8 @@
 # %% [markdown]
 # # Predicting past the data with a physics-informed neural network
 #
-# You have ten noisy measurements of the start of a motion. Can a model tell you what
-# happens next? A model that only copies the data has nothing to go on once the
+# You have ten noisy measurements of the start of a motion, and you want to know what
+# happens next. A model that only copies the data has nothing to go on once the
 # measurements stop. But often you know the rule the motion follows, from physics. This
 # notebook tests whether giving a network that rule lets it predict beyond the data.
 #
@@ -30,8 +30,7 @@
 # With real data you never know the true curve, so you could not tell which model is
 # right. That is why the data here is simulated.
 #
-# The network is small. A full run takes about a minute on a CPU. It has a `DEVICE`
-# setting and uses a GPU if PyTorch finds one.
+# The network is small, so a full run takes about a minute on a CPU.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -60,11 +59,10 @@ pd.set_option("display.precision", 3)
 # it changes, is a differential equation. Speed is the first derivative of position (its
 # rate of change). Acceleration is the second derivative (the rate of change of speed).
 #
-# **Want the detail?** With position $u(t)$:
-# $\ddot u + \mu \dot u + \omega^2 u = 0$. Here $\mu$ is the friction and $\omega$ sets
-# how fast it swings. The network's derivatives come from automatic differentiation.
-# PyTorch works them out exactly from the network's formula, with no rounding from small
-# steps.
+# **The detail:** with position $u(t)$: $\ddot u + \mu \dot u + \omega^2 u = 0$. Here
+# $\mu$ is the friction and $\omega$ sets how fast it swings. The network's derivatives
+# come from automatic differentiation. PyTorch works them out exactly from the network's
+# formula, with no rounding from small steps.
 #
 # The settings below fix the truth. The swing starts at position 1, at rest. It swings
 # about three times a second (`OMEGA` 20). It loses most of its swing within a second
@@ -78,7 +76,7 @@ FRICTION = 4.0  # how fast the swing dies away
 T_LAST = 0.36  # the last measured time, in seconds
 T_END = 1.0  # predict up to here
 N_POINTS, NOISE = 10, 0.05
-STEPS = settings.pick(300, 10_000)  # training steps (FAST mode, the quick test, uses few)
+STEPS = settings.pick(300, 10_000)  # training steps (FAST mode uses few)
 SEEDS = settings.pick([0], [0, 1, 2])  # starting points for the random weights
 PHYSICS_WEIGHT = 10.0  # how much the physics penalty counts against the data error
 
@@ -94,9 +92,9 @@ data.round(3).T
 #
 # 1. **A plain network**, trained on the ten points only.
 # 2. **A curve fit that already knows the formula.** A damped swing has a known shape: a
-#    wave that shrinks over time. Fitting that shape is the honest comparison. If you know
-#    the exact formula, you do not need a PINN. The fit starts from the true `OMEGA`, as
-#    the PINN's equation uses it too.
+#    wave that shrinks over time. Fitting that shape is the honest comparison. If you
+#    know the exact formula, you do not need a PINN. The fit starts from the true
+#    `OMEGA`, as the PINN's equation uses it too.
 # 3. **The PINN**: the same network as 1, with the physics penalty added. It knows the
 #    equation, but not its solution and not the friction. It learns the friction as one
 #    more number, starting from a guess of 1.
@@ -134,8 +132,8 @@ errors
 
 # %% [markdown]
 # The table shows the root mean squared error (RMSE). It is the typical size of a miss,
-# in the same units as position. The swing starts at 1, so an error of 0.1 is a tenth of the
-# starting swing.
+# in the same units as position. The swing starts at 1, so an error of 0.1 is a tenth of
+# the starting swing.
 
 # %%
 first = SEEDS[0]
@@ -169,11 +167,11 @@ estimates.rename_axis("seed").to_frame("friction estimate")
 # %% [markdown]
 # ## Where it breaks
 #
-# The physics weight sets how much the equation counts against the data. Too low, and the
-# network ignores the equation. Too high, and it ignores the data: a flat line at zero
-# obeys the equation perfectly. A harder problem also hurts. A faster swing packs more
-# waves into the same time, with the same ten measurements. Each case trains once, from
-# the first seed, so read only gaps larger than the spread between seeds above.
+# The physics weight sets how much the equation counts against the data. Too low, and
+# the network ignores the equation. Too high, and it ignores the data: a flat line at
+# zero obeys the equation perfectly. A harder problem also hurts. A faster swing packs
+# more waves into the same time, with the same ten measurements. Each case trains once,
+# from the first seed, so read only gaps larger than the spread between seeds above.
 
 # %%
 cases = {
@@ -209,26 +207,35 @@ breaks
 # %% [markdown]
 # ## Findings
 #
-# * **The plain network fails past the data.** Its error beyond the data is 0.566. That
-#   is nearly three times worse than predicting zero (0.197).
+# * **The plain network fails past the data.** Its error beyond the data is 0.566,
+#   against 0.197 for predicting zero. That is nearly three times worse than a flat line
+#   at the middle.
 # * **The PINN follows the truth past the data, but how well depends on the seed.** Its
-#   error beyond the data is 0.009, 0.086 and 0.022 for three seeds, with the same data. Read one run as rough.
-# * **The curve fit that knows the formula does as well or better:** 0.007 beyond the
-#   data. If you know the exact formula, fit it. A PINN earns its place when you know the
-#   equation but not its solution.
-# * **The PINN finds the hidden friction roughly; the curve fit finds it better.** The
-#   true value is 4.0. Three seeds give 4.51 on average, from 4.10 to 5.15. The curve
-#   fit gives 3.90. Both come from one draw of ten noisy points, so other data would
-#   move both.
-# * **The physics weight decides the result.** At 0.001 the equation barely counts: the
-#   error beyond the data is 0.183. At 1000 the network flattens towards zero and misses
-#   the data itself: 0.537 inside the data. Beyond it, it does no better than zero.
-# * **A harder problem costs accuracy.** A swing twice as fast gives 0.155 beyond the data,
-#   against 0.208 for predicting zero.
+#   error beyond the data is 0.009, 0.086, and 0.022 for three seeds, with the same
+#   data, against 0.197 for predicting zero. Even the worst seed misses by less than
+#   half as much as predicting zero. Read one run as rough.
+# * **The curve fit that knows the formula does as well or better.** Its error beyond
+#   the data is 0.007, against 0.009 to 0.086 for the PINN and 0.197 for predicting
+#   zero. If you know the exact formula, fit it. A PINN earns its place when you know
+#   the equation but not its solution.
+# * **The PINN finds the hidden friction roughly, and the curve fit finds it better.**
+#   The true value is 4.0. Three seeds give 4.51 on average, from 4.10 to 5.15, and the
+#   curve fit gives 3.90. Both come from one draw of ten noisy points, so other data
+#   would move both.
+# * **Too low a physics weight loses the benefit of the equation.** At 0.001 the error
+#   beyond the data is 0.183, against 0.197 for predicting zero and 0.009 at weight 10.
+#   So the network barely beats a flat line. Each case trains once, from one seed.
+# * **Too high a physics weight makes the network ignore the data.** At 1000 the network
+#   flattens toward zero, with an error of 0.537 inside the data, against 0.538 for
+#   predicting zero. Beyond the data it does no better than zero (0.197). A flat line at
+#   zero obeys the equation perfectly, so a heavy weight pulls the curve there.
+# * **A harder problem costs accuracy.** A swing twice as fast gives 0.155 beyond the
+#   data, against 0.208 for predicting zero. It still beats a flat line, but by far less
+#   than the 0.009 at the original speed. Each case trains once, from one seed.
 #
 # **When a PINN is worth it:** few measurements, a trusted equation, and a question
-# beyond the data or about an unmeasured number. **When it is not:** plenty of data,
-# no trusted equation, or an exact formula you can fit directly. Always compare it with a
+# beyond the data or about an unmeasured number. **When it is not:** plenty of data, no
+# trusted equation, or an exact formula you can fit directly. Always compare it with a
 # simple fit. Here the truth scores each physics weight. With real data you do not have
 # it. Hold back your last measurements and score the weights on those, as the template
 # does.
@@ -242,5 +249,5 @@ breaks
 #   measurements and your own equation in its `CONFIG` cell.
 # * Functions: `dskit.deep.pinn.fit`, `physics_error`, `formula_fit`, `error_table`,
 #   `measurements`, `damped_oscillator`, `oscillator_equation`.
-# * App page: "Physics-informed network", with sliders for the data, the noise and the
+# * App page: "Physics-informed network", with sliders for the data, the noise, and the
 #   physics weight.

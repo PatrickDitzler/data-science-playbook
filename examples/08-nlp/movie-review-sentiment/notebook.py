@@ -9,29 +9,29 @@
 # %% [markdown]
 # # How far does a bag of words get on movie-review sentiment?
 #
-# Say you need to sort reviews into positive and negative. Do you need a large neural
-# network, or does counting words get you there? The answer decides how much compute,
-# time and explaining your sorter costs.
+# To sort reviews into positive and negative, you may not need a large neural network.
+# Counting words may get you there. The choice decides how much compute, time, and
+# explaining your sorter costs.
 #
 # A bag-of-words model ignores word order. It keeps only which words a review uses.
-# That sounds crude. Yet it is a strong starting point for telling positive reviews
-# from negative ones. It is also easy to explain. You can trace every prediction back to
-# the words behind it.
+# Even so, it is a strong starting point for telling positive reviews from negative
+# ones. You can also trace every prediction back to the words behind
+# it.
 #
 # This notebook builds the classic models twice. First by hand: Naive Bayes and a
 # perceptron, both working on word counts. Naive Bayes scores each word by how often it
-# shows up in each class. A perceptron learns one weight per word by fixing its mistakes.
-# Then with libraries: NLTK, scikit-learn, and a TF-IDF logistic regression (explained
-# below). Finally it asks what a pretrained transformer adds. A transformer is a large
-# neural network that reads the words in order. Pretrained means someone else already
-# trained it on lots of text.
+# shows up in each class. A perceptron learns one weight per word by fixing its
+# mistakes. Then with libraries: NLTK, scikit-learn, and a TF-IDF logistic regression
+# (explained below). Finally it asks what a pretrained transformer adds. A transformer
+# is a large neural network that reads the words in order. Pretrained means someone else
+# already trained it on lots of text.
 #
 # **Data:** the Large Movie Review Dataset (Maas et al., 2011, released for research).
 # It has 50,000 IMDB reviews, half positive and half negative. They come already split
 # into 25,000 for training and 25,000 for testing. **Transformer:** DistilBERT,
 # already trained to judge the mood of single sentences (the SST-2 task, from the
-# Stanford Sentiment Treebank; Apache 2.0). Here it only makes predictions, on the CPU.
-# It is not trained further.
+# Stanford Sentiment Treebank; Apache 2.0). Here it only makes predictions. It is not
+# trained further.
 
 # %%
 import json
@@ -81,7 +81,7 @@ pd.crosstab(reviews["split"], reviews["label"].map({0: "negative", 1: "positive"
 # ## Explore
 #
 # There are exactly as many positive as negative reviews. So accuracy, the share of
-# reviews labelled correctly, is a fair score, and a coin flip would get 50%.
+# reviews labeled correctly, is a fair score, and a coin flip would get 50%.
 #
 # Review length varies a lot. That matters later, because the transformer reads only
 # the first 512 word pieces of each review. A word piece is a whole word or part of one.
@@ -104,7 +104,7 @@ plt.show()
 print(train.loc[1, "text"][:300], "...")
 
 # %% [markdown]
-# ## Tokenise and clean
+# ## Tokenize and clean
 #
 # Each review is split into tokens (single words) with NLTK's `word_tokenize` and
 # lowercased. Punctuation and stop words are removed. Stop words are common words such
@@ -207,7 +207,7 @@ print(
 
 # %% [markdown]
 # **Perceptron.** Each time the model gets a training review wrong, it shifts that
-# review's word weights towards the right class. An epoch is one pass through all the
+# review's word weights toward the right class. An epoch is one pass through all the
 # training reviews. The order is shuffled every epoch. Training stops once 90% of the
 # training reviews are right, or after a fixed number of epochs.
 
@@ -230,8 +230,8 @@ print("training accuracy by epoch:", [round(a, 3) for a in history])
 # weighting then gives less weight to words that appear in almost every review.
 #
 # A logistic regression makes the call. It adds up one weight per word or pair and turns
-# the sum into a probability. It uses L2 regularisation: a penalty on large weights.
-# That guards against overfitting, where a model memorises its training reviews and
+# the sum into a probability. It uses L2 regularization: a penalty on large weights.
+# That guards against overfitting, where a model memorizes its training reviews and
 # then does worse on new ones. This model splits the raw text itself and keeps the stop
 # words.
 
@@ -252,10 +252,10 @@ record(
 # ## A pretrained transformer
 #
 # The transformer reads word pieces in order. So it can see negation, contrast ("the
-# first half drags, but...") and phrasing that a bag of words misses.
+# first half drags, but..."), and phrasing that a bag of words misses.
 #
 # It was trained on single sentences from movie reviews, not on this dataset. So this
-# is a zero-shot test: the model never saw an example from this data. To save CPU time,
+# is a zero-shot test: the model never saw an example from this data. To save time,
 # it runs on 1,000 test reviews, half positive and half negative. Long reviews are cut
 # at the model's limit of 512 word pieces. FAST mode skips this step because it needs
 # the model download.
@@ -329,7 +329,7 @@ plt.show()
 # word's positive weight minus its negative weight in the smoothed Naive Bayes model.
 #
 # Words seen fewer than 300 times are left out. The rare words with extreme polarity are
-# mostly names of actors, directors and characters. They happen to appear in only a few
+# mostly names of actors, directors, and characters. They happen to appear in only a few
 # good or bad films.
 
 # %%
@@ -339,15 +339,15 @@ classify.top_words(nb_weights, n=12, counts=word_counts, min_count=settings.pick
 # %% [markdown]
 # ## Error analysis
 #
-# Where do the models disagree? Below are reviews from the 1,000 test reviews, in three
-# groups:
+# This section shows where the models disagree. Below are reviews from the 1,000 test
+# reviews, in three groups:
 #
 # * the bag-of-words model is wrong and the transformer right;
 # * the reverse;
 # * both are wrong.
 #
 # Each review lists the words that pushed the Naive Bayes score hardest. Positive values
-# pull towards "positive". Naive Bayes is not the TF-IDF model, so these words show why
+# pull toward "positive". Naive Bayes is not the TF-IDF model, so these words show why
 # a review is hard to read, not exactly why TF-IDF got it wrong.
 
 # %%
@@ -377,14 +377,14 @@ else:
 # %% [markdown]
 # ## Explain single predictions with LIME
 #
-# LIME (Local Interpretable Model-agnostic Explanations) asks which words one prediction
-# rests on. It deletes words at random from one review and watches the TF-IDF model's
-# probability of "positive" move. A straight line fitted to those made-up reviews gives
-# each word a weight. A positive weight pushes towards "positive".
+# LIME is a tool that asks which words one prediction rests on. It deletes words at
+# random from one review and watches the TF-IDF model's probability of "positive" move.
+# A straight line fitted to those made-up reviews gives each word a weight. A positive
+# weight pushes toward "positive".
 #
 # Four held-out test reviews under 120 words are explained. Three are the most confident
-# right call each way and the most confident wrong call. The fourth is the review closest
-# to P = 0.5, where the model is unsure.
+# right call each way and the most confident wrong call. The fourth is the review
+# closest to P = 0.5, where the model is unsure.
 #
 # LIME is random, so each review runs with five seeds. The words below are ranked by
 # their mean weight over the seeds, not by one run. Three checks go with them:
@@ -414,7 +414,7 @@ SEEDS = range(5)
 
 
 def lime_review(i, seed):
-    # Lowercased so LIME's words match the vectoriser's. The model lowercases anyway.
+    # Lowercased so LIME's words match the vectorizer's. The model lowercases anyway.
     return explain.lime_text(tfidf_model.predict_proba, test.loc[i, "text"].lower(),
                              num_features=8, num_samples=LIME_SAMPLES, seed=seed)  # fmt: skip
 
@@ -457,13 +457,13 @@ pd.concat({name: table.head(8).set_index("word") for name, table in lime_tables.
 # ### LIME against the model's own coefficients
 #
 # This model is linear, so it has its own exact split of each score. The log-odds is the
-# model's raw score before it becomes a probability: above 0 leans positive. Each word or
-# word pair adds its TF-IDF value times its coefficient (its learned weight) to the
-# log-odds. Those parts plus the intercept, a fixed starting value, add up to the model's
-# output. The first line checks that.
+# model's raw score before it becomes a probability: above 0 leans positive. Each word
+# or word pair adds its TF-IDF value times its coefficient (its learned weight) to the
+# log-odds. Those parts plus the intercept, a fixed starting value, add up to the
+# model's output. The first line checks that.
 #
-# Deleting a word also deletes the word pairs it is in. So each word's total below is its
-# own part plus the parts of its word pairs. LIME works in probability and the
+# Deleting a word also deletes the word pairs it is in. So each word's total below is
+# its own part plus the parts of its word pairs. LIME works in probability and the
 # coefficients in log-odds. So compare which words come top, not the sizes.
 
 # %%
@@ -524,62 +524,69 @@ plt.show()
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
 # * **A bag of words gets most of the way.** TF-IDF with word pairs and logistic
-#   regression gets **90.4%** of the 25,000 test reviews right. The simpler models land
-#   between 83% and 86%: scikit-learn's perceptron 85.7%, NLTK's Naive Bayes 84.1%, the
-#   hand-written perceptron 83.4% and the hand-written Naive Bayes 82.8%. For a review
-#   sorter, start with TF-IDF: it is cheap and hard to beat.
+#   regression gets **90.4%** of the 25,000 test reviews right, against 50% for a coin
+#   flip. So it sorts about 9 reviews in 10 correctly, and it is cheap and hard to beat.
+# * **The simpler bag-of-words models do a little worse.** They land between 82.8% and
+#   85.7%: scikit-learn's perceptron 85.7%, NLTK's Naive Bayes 84.1%, the hand-written
+#   perceptron 83.4%, and the hand-written Naive Bayes 82.8%. For a review sorter, start
+#   with TF-IDF.
 # * **The zero-shot transformer does not beat the best classic model here.** On the same
 #   1,000 reviews, DistilBERT scores **89.1%** against 90.8% for TF-IDF. It is also far
-#   slower per review, and its speed depends a lot on the computer. It never saw IMDB.
-#   It reads only the start of a long review, and it learned from single sentences.
+#   slower per review, and its speed depends a lot on the computer. It never saw IMDB,
+#   reads only the start of a long review, and learned from single sentences.
 # * **Fine-tuning ties with TF-IDF on all the data.** The fine-tuning example trains
-#   DistilBERT on 4,000 IMDb reviews. It scores **91.2%** on the same 1,000 reviews.
-#   That example tests the gaps. It beats TF-IDF trained on the same 4,000 reviews. It
+#   DistilBERT on 4,000 IMDb reviews and scores **91.2%** on the same 1,000 reviews.
+#   That example tests the gaps: it beats TF-IDF trained on the same 4,000 reviews and
 #   ties TF-IDF trained on all 25,000. It removes the `<br />` tags first, so its TF-IDF
 #   and zero-shot scores are slightly higher than the ones here.
 # * **The two make different mistakes.** On the 1,000 reviews, TF-IDF is wrong and the
 #   transformer right on 59. The reverse happens on 76, and both are wrong on only 33.
-#   So combining them might help, but that is not tested here. The transformer handles
-#   contrast better ("the packaging
-#   is excellent, but the screenplay..."). Ironic praise fools it ("I love these awful
-#   80's summer camp movies").
+#   So combining them might help, but that is not tested here.
+# * **The transformer handles contrast better, but ironic praise fools it.** It gets
+#   "the packaging is excellent, but the screenplay..." right where TF-IDF fails. It
+#   gets "I love these awful 80's summer camp movies" wrong where TF-IDF is right.
 # * **Smoothing matters for Naive Bayes.** 62,816 of the 100,392 training words occur in
-#   only one class. Without Laplace smoothing each of them rules out the other class.
-#   Accuracy then falls from 82.8% to 64.5%.
-# * The learned word polarities make sense. "wonderfully", "superb" and "touching" sit
-#   on one side. "waste", "pointless" and "redeeming" (as in "no redeeming qualities")
-#   sit on the other. Explicit ratings such as "2/10" and "7/10" are among NLTK's most
-#   telling features.
-# * **LIME mostly agrees with the TF-IDF model's own coefficients.** It explained four
-#   short held-out reviews. Its words are ranked by their mean weight over five seeds.
-#   Its top 5 share 3 or 4 words with the coefficient split (shared 0.6 to 0.8). The
-#   coefficient parts plus the intercept match the model's log-odds (gap 1.8e-16). That
-#   gap is rounding error, so the split is exact.
-# * **Only the top few words are steady across seeds.** On the three confident reviews,
-#   top-5 agreement is 0.84 to 0.88 on average, never below 0.8. So two runs share about
-#   4 of their top 5 words. Lower down, weights drift. On the confident positive review, "best" ranges from 0.000 to 0.023. "superb"
-#   ranges from 0.000 to 0.017 and keeps its sign in only 0.6 of runs. Treat such words
-#   as noise. On the borderline review (P = 0.501), agreement drops to 0.7, worst pair 0.6.
-# * **LIME's straight line fits loosely on confident reviews.** Near P = 0 or 1 the
-#   probability barely moves, so the weights are tiny slopes. The local fit R2 is 0.198
-#   to 0.655 on the confident reviews and 0.617 on the borderline one. At the low end the
-#   line misses most of how the model's output moves.
-# * The confident but wrong review is labelled negative, yet the model gives it 0.990
-#   for positive. LIME's top 5 are "great", "best", "is", "well" and "definitely". Both
-#   LIME and the coefficients rank the stop word "is" high (LIME 0.032 to 0.037).
-#   Deleting "is" also removes its word pairs, such as "is definitely".
-# * On the borderline review, "wonderful" pushes up most (0.139). "br", left over from
-#   the `<br />` line breaks, pushes down (-0.073). The model gives weight to markup too.
-# * LIME and the coefficients explain the model, not the world. A heavy word is not a
-#   cause of the rating. Words that appear together share credit in ways that can mislead.
+#   only one class. Without Laplace smoothing each of them rules out the other class,
+#   and accuracy falls from 82.8% to 64.5%.
+# * **The learned word polarities make sense.** "wonderfully", "superb", and "touching"
+#   sit on one side. "waste", "pointless", and "redeeming" (as in "no redeeming
+#   qualities") sit on the other. Explicit ratings such as "2/10" and "7/10" are among
+#   NLTK's most telling features.
+# * **LIME mostly agrees with the TF-IDF model's own coefficients.** On four short
+#   held-out reviews, LIME's top 5 words (ranked by mean weight over five seeds) share 3
+#   or 4 words with the coefficient split (shared 0.6 to 0.8). So both point to mostly
+#   the same words.
+# * **The coefficient split is exact.** The coefficient parts plus the intercept match
+#   the model's log-odds with a gap of 1.8e-16. That gap is rounding error.
+# * **Only the top few LIME words are steady across seeds.** On the three confident
+#   reviews, top-5 agreement is 0.84 to 0.88 on average, never below 0.8. So two runs
+#   share about 4 of their top 5 words. On the borderline review (P = 0.501), agreement
+#   drops to 0.7, worst pair 0.6.
+# * **Lower down the list, LIME weights drift and are noise.** On the confident positive
+#   review, "best" ranges from 0.000 to 0.023. "superb" ranges from 0.000 to 0.017 and
+#   keeps its sign in only 0.6 of runs. Treat such words as noise.
+# * **LIME's straight line fits loosely on confident reviews.** The local fit R2 is
+#   0.198 to 0.655 on the confident reviews and 0.617 on the borderline one. At the low
+#   end the line misses most of how the model's output moves. Near P = 0 or 1 the
+#   probability barely moves, so the weights are tiny slopes.
+# * **The confident but wrong review leans on praise words.** It is labeled negative,
+#   yet the model gives it 0.990 for positive, and LIME's top 5 are "great", "best",
+#   "is", "well", and "definitely". Both LIME and the coefficients rank the stop word
+#   "is" high (LIME 0.032 to 0.037), because deleting it also removes word pairs such as
+#   "is definitely".
+# * **The model gives weight to markup too.** On the borderline review, "wonderful"
+#   pushes up most (0.139). "br", left over from the `<br />` line breaks, pushes down
+#   (-0.073).
+# * **LIME and the coefficients explain the model, not the world.** A heavy word goes
+#   with the rating but is not a cause of it. Words that appear together share credit in
+#   ways that can mislead.
 #
 # ## Reuse
 #
 # * Template: `templates/08-nlp/text_classification.py`
 # * Functions: `dskit.nlp.text.clean_text` (with a tokenizer that works offline),
-#   `dskit.nlp.classify.naive_bayes`, `perceptron`, `predict`, `top_words` and
+#   `dskit.nlp.classify.naive_bayes`, `perceptron`, `predict`, `top_words`, and
 #   `contributions` (the last two also power the app's Sentiment page),
-#   `dskit.explain.lime_text`, `lime_stability`, `lime_weight_spread` and
-#   `top_inputs_agree`,
-#   and the transformer helpers in `dskit.nlp` (`load_sentiment_pipeline`,
-#   `predict_sentiment`).
+#   `dskit.explain.lime_text`, `lime_stability`, `lime_weight_spread`, and
+#   `top_inputs_agree`, and the transformer helpers in `dskit.nlp`
+#   (`load_sentiment_pipeline`, `predict_sentiment`).

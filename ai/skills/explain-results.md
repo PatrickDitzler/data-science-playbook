@@ -1,18 +1,18 @@
 # Explain the results
 
-Use this when results go to a manager, a client or anyone who is not a data scientist.
+Use this when results go to a manager, a client, or anyone who is not a data scientist.
 
-Input: a finished notebook, its README or a results table. Read the numbers from the
-finished notebook. Never round them into something they are not.
+Input: a finished notebook, its README, or a results table.
+Read the numbers from the finished notebook.
+Never round them into something they are not.
 If you have no review-analysis report for it, say so at the top.
 
 ## Rules
-- No unexplained technical words. If you need one, define it in the same sentence.
-  Use the wording in `docs/glossary.md`.
+- No unexplained technical words. If you need one, define it in the same sentence, using the wording in `docs/glossary.md`.
 - Every number gets a practical meaning: "recall 0.82" becomes "it catches about 8 in 10 real cases".
 - Compare with the baseline in plain words: "a simple rule that always guesses 'no' would be right 76% of the time".
 - Associations stay associations: "linked with", not "causes".
-- Short sentences. One idea per sentence. Under one page.
+- Short sentences, one idea per sentence, under one page.
 
 ## Structure
 ```
@@ -23,11 +23,11 @@ One or two sentences, in the reader's words.
 Three bullets at most, each with its key number and what it means.
 
 ## How sure to be
-Sample size, how much the result moved across checks, what the reviewers flagged.
-Say "high", "moderate" or "low" and why.
+Sample size, how much the result moved across checks, and what the reviewers flagged.
+Say "high", "moderate", or "low" and why.
 
 ## What this does not show
-Limits: who or what the data does not cover, causation, time period, synthetic or sample data.
+Limits: who or what the data does not cover, causation, time period, and stand-in or sample data.
 
 ## What to do next
 One to three concrete actions, each tied to a finding.

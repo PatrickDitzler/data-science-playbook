@@ -1,27 +1,33 @@
 # Restoring missing words and predicting the next character with n-gram models
 
-How well can you guess the next word just by counting what usually comes next? That is
-the oldest kind of language model, and seeing where it breaks shows why newer models
-exist. An n-gram is a run of n words or letters.
+The oldest kind of language model guesses the next word by counting what usually comes next in a body of text.
+This example trains such counting models on Shakespeare, then uses them to fill deleted words back into plays they never saw and to predict the next character of a line.
+Seeing where counting breaks shows why newer models exist, as the [notebook](notebook.ipynb) shows in detail.
 
-This example builds language models that only count which words or letters follow
-which, trained on Shakespeare. They fill deleted words back into plays they never saw
-and predict the next character of a line. Perplexity scores how surprised a model is by
-new text: roughly how many choices it is torn between at each step, so lower is better.
-The example shows what add-k smoothing with backoff adds to plain counts. Smoothing
-gives unseen sequences a small probability instead of zero. Backoff falls back to a
-shorter history when the long one was never seen.
+## What you'll learn
+- How to build n-gram models: an n-gram is a run of n [tokens](../../../docs/glossary.md#patterns-time-and-text), here words or characters, and the model counts which one follows which.
+- Why long histories fail on new text: almost every run of five words appears only once.
+- How [smoothing](../../../docs/glossary.md#patterns-time-and-text) with backoff fixes zero counts: add-k gives unseen sequences a small probability, and backoff falls back to a shorter history.
+- How to score a language model with [perplexity](../../../docs/glossary.md#patterns-time-and-text): roughly how many choices it is torn between at each step, so lower is better.
+- How to choose settings on a [validation set](../../../docs/glossary.md#splitting-and-validation), held-back text, and use the [test set](../../../docs/glossary.md#splitting-and-validation) only once.
 
-* **Notebook:** [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-* **Data:** *The Complete Works of William Shakespeare*, Project Gutenberg ebook 100
-  (public domain in the USA). `uv run poe fetch` downloads it and removes the Gutenberg
-  header and licence text. It is split into training, validation and test sets by
-  work, so no test line is ever seen in training.
-* **Techniques:** word and letter n-grams, smoothing, perplexity, settings tuned on held-back text.
-* **Template:** none. The part to reuse is `dskit.nlp.ngram`.
+## Result
+**Counting rarely restores a deleted word, but it predicts the next character about half the time.**
+Of 5,319 deleted words, the bigram model with backoff puts back 167 (3.1%), against 51 (1.0%) for always guessing the most common word.
+Plain counts of five characters guess the next character right 51.4% of the time on the test plays, out of 98 distinct characters.
+Stronger smoothing methods, such as Kneser-Ney, are not tested here, so these scores are a floor for counting models.
 
-This quick run only checks that the notebook works, on made-up stand-in text.
-Its numbers are not results:
+## Terms
+[token](../../../docs/glossary.md#patterns-time-and-text), [smoothing](../../../docs/glossary.md#patterns-time-and-text), [perplexity](../../../docs/glossary.md#patterns-time-and-text), [validation set](../../../docs/glossary.md#splitting-and-validation), [test set](../../../docs/glossary.md#splitting-and-validation), [stand-in data](../../../docs/glossary.md#data-and-set-up), [FAST mode](../../../docs/glossary.md#data-and-set-up)
+
+## Files and data
+- Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
+- Data: *The Complete Works of William Shakespeare*, Project Gutenberg ebook 100 (public domain in the USA).
+  `uv run poe fetch` downloads it and removes the Gutenberg header and license text.
+  It is split into training, validation, and test sets by work, so no test line is ever seen in training.
+- Template: none, because the part to reuse is the `dskit.nlp.ngram` module.
+
+## Run it
 
 ```powershell
 uv run poe test-notebooks -k ngram-language-models

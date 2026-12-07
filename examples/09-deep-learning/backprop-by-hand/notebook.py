@@ -9,31 +9,30 @@
 # %% [markdown]
 # # Backpropagation by hand: a tiny network, one derivative at a time
 #
-# How does a neural network learn from its mistakes? Every deep-learning library answers
-# this the same way, but hides the answer inside one call. Seeing it once by hand makes
-# training problems far easier to reason about later.
+# This notebook shows how a neural network learns from its mistakes. Every deep-learning
+# library does it the same way, and hides it inside one call. Working it through once by
+# hand helps you reason about training problems later.
 #
 # A neural network is a chain of simple sums and squashing functions with adjustable
 # numbers, called weights. Each small sum-and-squash step is a unit, or neuron. The
 # network learns by nudging its weights to shrink its error. A gradient says which way,
 # and how far, to nudge each weight. Backpropagation is the method that computes these
-# gradients, working backwards from the output.
+# gradients, working backward from the output.
 #
-# This notebook trains a very small network with one hidden layer. A hidden layer is a row
-# of units between the inputs and the output. It has three inputs, two hidden units and
-# one output. The hidden units use tanh, which squashes any number into the range -1 to 1.
-# Training uses plain stochastic gradient descent (SGD): update the weights after every
-# single sample.
+# This notebook trains a very small network with one hidden layer. A hidden layer is a
+# row of units between the inputs and the output. It has three inputs, two hidden units,
+# and one output. The hidden units use tanh, which squashes any number into the range -1
+# to 1. Training uses plain stochastic gradient descent (SGD): update the weights after
+# every single sample.
 #
-# You see every derivative written out by name. Then the same method is rewritten with
-# arrays. The notebook checks that both versions agree. It also checks the hand-made
-# gradients against numerical ones.
+# You see every derivative (a rate of change) written out by name. Then the same method
+# is rewritten with arrays. The notebook checks that both versions agree. It also checks
+# the hand-made gradients against numerical ones.
 #
-# **Data:** made up. Inputs come from a standard normal distribution. The target is the
-# known formula `y = tanh(x1 - x2) + 0.5 * x3`. So you know exactly what the network
-# should learn.
+# **Data:** generated in the notebook. Inputs come from a standard normal distribution.
+# The target is the known formula `y = tanh(x1 - x2) + 0.5 * x3`. So you know exactly
+# what the network should learn.
 #
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import time
@@ -59,15 +58,15 @@ pd.set_option("display.precision", 6)
 # %% [markdown]
 # ## The network and its derivatives
 #
-# Hidden unit 1 computes `z1 = v11*x1 + v21*x2 + v31*x3 + c1` and `h1 = tanh(z1)`. Unit 2
-# is the same with `v12, v22, v32, c2`. The output is `out = u1*h1 + u2*h2 + c0`. The `v`
-# and `u` numbers are weights. The `c` numbers are biases: a constant each unit adds, so
-# its output need not be zero when the inputs are.
+# Hidden unit 1 computes `z1 = v11*x1 + v21*x2 + v31*x3 + c1` and `h1 = tanh(z1)`. Unit
+# 2 is the same with `v12, v22, v32, c2`. The output is `out = u1*h1 + u2*h2 + c0`. The
+# `v` and `u` numbers are weights. The `c` numbers are biases: a constant each unit
+# adds, so its output need not be zero when the inputs are.
 #
 # The loss is the error on one sample, as one number to shrink: `L = (out - y)**2`.
 #
 # The chain rule from calculus breaks each gradient into small steps and multiplies
-# them. You read the steps from the output back towards the input. `dL/dz1` means how
+# them. You read the steps from the output back toward the input. `dL/dz1` means how
 # much `L` changes when you move `z1` a tiny bit.
 #
 # * output: `dL/d out = 2(out - y)`, so `dL/dc0 = dL/d out` and `dL/du1 = dL/d out * h1`
@@ -75,8 +74,9 @@ pd.set_option("display.precision", 6)
 # * weights into unit 1: `dL/dv11 = dL/dz1 * x1`, `dL/dv21 = dL/dz1 * x2`,
 #   `dL/dv31 = dL/dz1 * x3`
 #
-# Here `tanh'(z) = 1 - tanh(z)**2`. It is close to 1 near zero and close to 0 when `z` is
-# large. So a saturated unit passes back almost no gradient.
+# Here `tanh'(z) = 1 - tanh(z)**2`. It is close to 1 near zero and close to 0 when `z`
+# is large. So a saturated unit, one whose `z` is far from zero, passes back almost no
+# gradient.
 
 
 # %%
@@ -115,10 +115,10 @@ print(f"z = ({z1:.3f}, {z2:.3f})   h = ({h1:.3f}, {h2:.3f})")
 print(f"prediction = {out:.4f}, target = {y:.4f}, loss = {loss_before:.4f}")
 
 # %% [markdown]
-# Now the backward pass, written out for every parameter. To check each gradient, nudge
-# the parameter a tiny amount `eps` up and down and see how the loss changes:
-# `(L(p + eps) - L(p - eps)) / (2 eps)`. This is called a finite difference, and it needs
-# no calculus at all.
+# Next comes the backward pass, written out for every parameter. To check each gradient,
+# nudge the parameter a tiny amount `eps` up and down and see how the loss changes:
+# `(L(p + eps) - L(p - eps)) / (2 eps)`. This is called a finite difference, and it
+# needs no calculus at all.
 
 # %%
 d_out = 2 * (out - y)
@@ -158,9 +158,9 @@ print("hand update equals one step of sgd_by_name:", same)
 # %% [markdown]
 # ## The training loop
 #
-# `sgd_by_name` repeats the forward pass, gradients and update for every sample. It does
-# this for a set number of epochs. An epoch is one full pass through all the training
-# samples. Here it trains on 200 random samples.
+# `sgd_by_name` repeats the forward pass, gradients, and update for every sample. It
+# does this for a set number of epochs. An epoch is one full pass through all the
+# training samples. Here it trains on 200 random samples.
 #
 # The loss history is the average loss in each epoch. This average of squared errors is
 # the mean squared error. Each sample's loss is measured before its update.
@@ -189,7 +189,7 @@ plt.show()
 # ## The same algorithm with arrays
 #
 # Group the 11 parameters into arrays. `V` is a 3x2 table of input weights, `c` the
-# hidden biases, `u` the output weights and `c0` the output bias. Each layer then
+# hidden biases, `u` the output weights, and `c0` the output bias. Each layer then
 # becomes one line:
 #
 # * forward: `z = x @ V + c`, `h = tanh(z)`, `out = h @ u + c0`
@@ -220,7 +220,7 @@ pd.DataFrame(
 )
 
 # %% [markdown]
-# The seconds come from one run on a CPU, so they vary between computers. Read the
+# The seconds come from one run, so they vary between computers. Read the
 # gap, not the exact numbers.
 #
 # With two hidden units, the named version is faster here. Each NumPy call has a fixed
@@ -230,9 +230,9 @@ pd.DataFrame(
 #
 # ## What did the network learn?
 #
-# Read the trained weights against the target formula. A unit that copies `tanh(x1 - x2)`
-# has input weights near `(1, -1, 0)` or `(-1, 1, 0)`. A unit that copies `0.5 * x3` uses
-# mostly `x3`.
+# Read the trained weights against the target formula. A unit that copies
+# `tanh(x1 - x2)` has input weights near `(1, -1, 0)` or `(-1, 1, 0)`. A unit that
+# copies `0.5 * x3` uses mostly `x3`.
 
 # %%
 m = to_arrays(params_arrays)
@@ -243,7 +243,7 @@ weights["to output"] = m["u"]
 weights
 
 # %% [markdown]
-# Now test on 1,000 fresh points from the same range as training. Then test on points
+# Test on 1,000 fresh points from the same range as training. Then test on points
 # spread twice as wide, which the network rarely saw.
 
 # %%
@@ -275,11 +275,15 @@ plt.show()
 #
 # * **The hand-made gradients are right.** On the worked sample, all 11 chain-rule
 #   gradients agree with the finite differences to within 3e-10. That gap is rounding
-#   noise, so the calculus is right. One update lowers that sample's loss from 1.655 to
-#   1.363: a single small step already moves the prediction towards the target.
-# * **Training works.** Over 100 epochs of 200 samples, the average squared error per
-#   epoch falls from 0.110 to 0.00059. In plain words: the network ends up matching the
-#   formula closely on the samples it trained on.
+#   noise, so the calculus is right.
+# * **One update moves the prediction toward the target.** One step lowers that sample's
+#   loss from 1.655 to 1.363. A single small step already helps on this sample. It says
+#   nothing yet about the other samples.
+# * **Training works.** Over 100 epochs of 200 samples, the mean squared error per epoch
+#   falls from 0.110 in the first epoch to 0.00059 in the last. In plain words: the
+#   network ends up matching the formula closely on the samples it trained on. The first
+#   epoch already includes some learning, so 0.110 is not the error of the untrained
+#   network.
 # * **The named and array versions are the same method.** All 11 trained parameters
 #   and the whole loss history agree (`np.allclose`). Only the bookkeeping differs.
 # * **Each hidden unit took one part of the formula.** Unit 2 has input weights near
@@ -287,15 +291,16 @@ plt.show()
 #   mostly `x3`. It copies `0.5 * x3` by staying in the middle of tanh, where tanh is
 #   close to a straight line.
 # * **Fitting the training range is not the same as working everywhere.** On fresh
-#   points from the same range the mean squared error is 0.0016. On points spread twice
-#   as wide it is 0.062, about 40 times higher. Along the `x3` axis the network's line
-#   bends flat beyond the training range, because tanh cannot grow past 1. Always test on
+#   points from the same range the mean squared error is 0.0016, and on points spread
+#   twice as wide it is 0.062, about 40 times higher. Along the `x3` axis the network's
+#   line bends flat beyond the training range, because tanh cannot grow past 1. Test on
 #   data that covers the cases you care about.
 #
 # ## Reuse
 #
 # * Functions: `dskit.deep.backprop` (`sgd_by_name` for the named-parameter version,
-#   `sgd_with_arrays`, `predict` and `array_gradients` for the array version,
+#   `sgd_with_arrays`, `predict`, and `array_gradients` for the array version,
 #   `finite_difference_gradients` for checking gradients).
-# * For real networks use Keras (see `templates/04-classification/keras_tabular_classifier.py`).
-#   It computes the same gradients for you.
+# * For real networks use Keras (see
+#   `templates/04-classification/keras_tabular_classifier.py`). It computes the same
+#   gradients for you.

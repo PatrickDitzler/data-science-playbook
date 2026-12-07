@@ -9,25 +9,25 @@
 # %% [markdown]
 # # Transfer learning to classes the network has never seen
 #
-# Can a network trained on some kinds of object help you recognise kinds it has never
-# seen? If so, you can add new classes cheaply, without training a whole image model
-# again. This notebook tests that on three new classes and checks whether the help is
-# real.
+# This notebook asks whether a network trained on some kinds of object can help you
+# recognize kinds it has never seen. If it can, you can add new classes cheaply, without
+# training a whole image model again. The notebook tests that on three new classes and
+# checks whether the help is real.
 #
 # A convolutional neural network (CNN) is a network built for images. It scans small
-# patches of the picture for patterns. One trained to recognise seven kinds of object
-# also learns general visual features, such as edges, patches of colour and textures.
+# patches of the picture for patterns. One trained to recognize seven kinds of object
+# also learns general visual features, such as edges, patches of color, and textures.
 # Reusing a trained network's features for a new task is called transfer learning.
 #
-# This notebook trains a small CNN on seven CIFAR-10 classes, leaving out horses, ships
+# This notebook trains a small CNN on seven CIFAR-10 classes, leaving out horses, ships,
 # and trucks. It then cuts off the image-reading part as a fixed feature extractor. Its
 # layers are frozen: their weights, the numbers the network learned, no longer change.
 # On top it trains only a small "head". That is a few new layers that sort the features
 # into all ten classes.
 #
-# **Data:** CIFAR-10 (Krizhevsky, 2009), 60,000 small colour images (32x32 pixels) in
-# ten classes, loaded through `keras.datasets`. Quick test runs use a small made-up
-# stand-in with the same shapes instead.
+# **Data:** CIFAR-10 (Krizhevsky, 2009), 60,000 small color images (32x32 pixels) in
+# ten classes, loaded through `keras.datasets`. FAST mode uses a small set of stand-in
+# data with the same shapes instead.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -68,7 +68,7 @@ cifar = load_dataset("cifar10")
 x_train, y_train = cifar["x_train"], cifar["y_train"].astype(int)
 x_test, y_test = cifar["x_test"], cifar["y_test"].astype(int)
 
-# Quick runs use at most 2,000 training images to stay fast.
+# FAST mode uses at most 2,000 training images, to check that the code runs.
 n_images = settings.pick(2_000, len(x_train))
 x_train, y_train = x_train[:n_images], y_train[:n_images]
 
@@ -95,13 +95,13 @@ plt.show()
 # %% [markdown]
 # ## Train a base network on seven classes
 #
-# The base network sees only airplanes, automobiles, birds, cats, deer, dogs and frogs.
+# The base network sees only airplanes, automobiles, birds, cats, deer, dogs, and frogs.
 # It has three blocks that scan the image for patterns and shrink it. Together they
 # turn each 32x32 image into a 4x4 grid with 64 features per cell. That layer is named
 # `bottleneck`.
 #
 # After it comes a small classifier with dropout. Dropout switches off random units
-# during training so the network memorises less. The model rescales pixel values to
+# during training so the network memorizes less. The model rescales pixel values to
 # 0-1 itself.
 #
 # 10% of the training images are held out for validation: the network never trains on
@@ -159,7 +159,7 @@ print("base network's top guesses for a ship:",
       {class_names[i]: round(float(y[0, i]), 3) for i in np.argsort(y[0])[::-1][:3]})  # fmt: skip
 
 # %%
-# Across the whole test set: what does the base network call the classes it never saw?
+# Across the whole test set: what the base network calls the classes it never saw.
 unseen_test = np.isin(y_test, unseen_classes)
 guesses = base_model.predict(x_test[unseen_test], verbose=0).argmax(axis=1)
 pd.crosstab(
@@ -192,7 +192,7 @@ print("feature shape per image:", x_train_features.shape[1:])
 # layer turns the scores into a probability for each of the ten classes.
 #
 # Dropout and early stopping guard against overfitting. Overfitting means the model
-# memorises the images it studied and then does worse on new ones. The cap is 60 epochs,
+# memorizes the images it studied and then does worse on new ones. The cap is 60 epochs,
 # high enough that early stopping ends every head. The head on the untrained extractor
 # learns slowly and needs the room.
 #
@@ -238,7 +238,7 @@ plt.show()
 # %% [markdown]
 # ## Evaluate on the test set
 #
-# Accuracy is the share of test images labelled correctly. For one class, the share of
+# Accuracy is the share of test images labeled correctly. For one class, the share of
 # its images the model gets right is called recall. The confusion matrix below shows,
 # for each true class, which class the model picked.
 
@@ -263,18 +263,18 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# ## Baselines: is it the transfer, or just the head?
+# ## Baselines: the transfer, or the head alone
 #
-# A baseline is a simple comparison that tells you whether the clever part adds anything.
-# A wide head trained on 45,000 images (50,000 less the 10% held back) can learn a lot
-# by itself. So train the same head
-# twice more, with the same settings and the same 60-epoch cap:
+# A baseline is a simple comparison that tells you whether the clever part adds
+# anything. A wide head trained on 45,000 images (50,000 less the 10% held back) can
+# learn a lot by itself. So train the same head twice more, with the same settings and
+# the same 60-epoch cap:
 #
 # * on the **raw pixels**, with no extractor at all;
 # * on features from an **untrained extractor**: the same layers as the base network,
 #   with random weights.
 #
-# If these also do better on horse, ship and truck, the seen/unseen gap is linked with
+# If these also do better on horse, ship, and truck, the seen/unseen gap is linked with
 # how hard each class is, not with transfer.
 
 # %%
@@ -318,12 +318,12 @@ summary
 recall.round(3)
 
 # %% [markdown]
-# How much does transfer add on each class? The gain is the transfer head's recall minus
-# the recall of the head on the untrained extractor.
+# Next, measure how much transfer adds on each class. The gain is the transfer head's
+# recall minus the recall of the head on the untrained extractor.
 #
 # Only three classes are unseen, so a gap between the two groups could be chance. To
 # check, take every possible set of three classes out of ten. Count how often such a set
-# shows a gain gap at least as unfavourable as horse, ship and truck. A high share means
+# shows a gain gap at least as unfavorable as horse, ship, and truck. A high share means
 # the real gap is ordinary.
 
 # %%
@@ -343,7 +343,8 @@ gain.rename("gain from transfer").round(3).to_frame()
 #
 # One run with one seed can be lucky. A seed is the starting number for the random
 # choices in training. So retrain the transfer head and the head on the untrained
-# extractor with a few more seeds. Both read the stored features, so each run is quick.
+# extractor with a few more seeds. Both read the stored features, so no run passes the
+# images through the image layers again.
 #
 # The base network and the untrained extractor stay the same. Only the head's starting
 # weights and the order of the training images change.
@@ -383,7 +384,8 @@ score_cols = ["all ten classes", "seven seen classes", "three unseen classes"]
 sweep.groupby("head")[score_cols].agg(["mean", "min", "max"]).round(3).T
 
 # %%
-# Gain from transfer per seed: on the seven seen classes, the three unseen, and each class.
+# Gain from transfer per seed: on the seven seen classes, the three unseen, and each
+# class.
 sweep_gains = pd.DataFrame(
     sweep_gains, columns=class_names, index=pd.Index(sweep_seeds, name="seed")
 )
@@ -392,7 +394,7 @@ sweep_gains.insert(0, "seven seen", sweep_gains.loc[:, class_names].loc[:, seen]
 sweep_gains.agg(["mean", "min", "max"]).T.round(3)
 
 # %% [markdown]
-# Now send the ship from earlier through the extractor and the new head.
+# Send the ship from earlier through the extractor and the new head.
 
 # %%
 features = model.predict(x, verbose=0)
@@ -405,50 +407,62 @@ print(f"probability of 'ship': {predictions[0][8]:.3f}; "
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
-# * **Borrowed features carry most of the score.** The new head sits on the frozen
-#   features of a seven-class CNN. It gets **71.9%** of test images right across all
-#   ten classes, about three in four. The same head scores 59.8% on an untrained
-#   extractor and 41.7% on raw pixels. So the borrowed features, not the head alone, earn
-#   most of the score. Early stopping, not the 60-epoch cap, ended every head. They kept
-#   epochs 5 (transfer), 34 (untrained extractor) and 17 (raw pixels). No network was
-#   trained on all ten classes here, so 71.9% does not measure the cost of never seeing
-#   three. For scale, the base network scores 72.4% on its own seven classes.
+# * **Borrowed features carry most of the score.** The new head on the frozen features
+#   of a seven-class CNN gets **71.9%** of test images right across all ten classes,
+#   about seven in ten, against 10% for guessing at random. The same head scores 59.8%
+#   on an untrained extractor and 41.7% on raw pixels, so the borrowed features, not the
+#   head alone, earn most of the score. No network was trained on all ten classes here,
+#   so 71.9% does not measure the cost of never seeing three.
+# * **Early stopping, not the 60-epoch cap, ended every head.** The heads kept epochs 5
+#   (transfer), 34 (untrained extractor), and 17 (raw pixels). So the cap cut no head
+#   short.
+# * **The transfer model scores close to the base network.** For scale, the base network
+#   scores 72.4% on its own seven classes, against 71.9% for the transfer model on all
+#   ten. The two scores cover different classes, so they are not a like-for-like
+#   comparison.
 # * **The result holds across seeds.** Over three more seeds for the head, transfer
-#   averages 72.1% (71.6% to 72.4%). The untrained extractor averages 60.2% (60.1% to
-#   60.4%). These seeds change only the head, not the base network.
+#   averages 72.1% (71.6% to 72.4%), against 60.2% (60.1% to 60.4%) for the untrained
+#   extractor. The ranges do not overlap, so the gap does not come from the seed. These
+#   seeds change only the head, not the base network.
 # * **Transfer helps the new classes about as much as the old ones.** Over the three
-#   seeds, the gain from transfer averages 0.123 on the seven seen classes. That means
-#   transfer labels an extra 12.3% of each seen class's test images correctly. On horse,
-#   ship and truck the gain averages 0.107. Per class it varies far more: 0.019 on ship,
-#   0.150 on horse, 0.153 on truck. In the seed-42 run, 34.2% of all 3-class sets show a
-#   gain gap this low or lower. So a gap this size is common by chance. With only three
-#   unseen classes, you cannot tell the two groups apart. One asymmetry remains. The base
-#   network trained on the seen-class training images, so the head's validation score is
-#   a little optimistic for those classes. The test images are new to every network.
-# * **Horse, ship and truck are easier for every head.** All three heads score higher on
-#   them than on the other seven. The gap in recall is 0.080 with transfer, 0.162 on raw
-#   pixels and 0.100 on the untrained extractor. So the gap is linked with how hard these
-#   classes are, not with transfer. Cats remain the hardest class (46.1%): the head
-#   labels fewer than half the test cats correctly.
-# * **Never seen does not mean unfamiliar.** Before transfer, the base network called 71%
-#   of test ships airplanes and 70% of trucks automobiles. It split horses mainly between
-#   deer and dog. The features already grouped these objects by shape and setting.
-# * **Single images can still fail.** The example ship goes to automobile. The head gives
-#   "ship" a probability of only 0.17, less than one chance in five.
+#   seeds, the gain from transfer averages 0.123 on the seven seen classes and 0.107 on
+#   horse, ship, and truck. That means transfer labels an extra 12.3% of each seen
+#   class's test images correctly on average, and an extra 10.7% of each unseen class's.
+#   With only three unseen classes, you cannot tell the two groups apart.
+# * **A gap like the seen/unseen one is common by chance.** In the seed-42 run, 34.2% of
+#   all 120 sets of 3 classes show a gain gap this low or lower. So horse, ship, and
+#   truck do not stand out. Per class the gain varies far more: 0.019 on ship, 0.150 on
+#   horse, and 0.153 on truck.
+# * **The head's validation score is a little optimistic for the seen classes.** The
+#   base network trained on the seen-class training images, and the head's validation
+#   images come from the same training set. The test images are new to every network, so
+#   the test scores above are not affected.
+# * **Horse, ship, and truck are easier for every head.** All three heads score higher
+#   on them than on the other seven: the gap in recall is 0.080 with transfer, 0.162 on
+#   raw pixels, and 0.100 on the untrained extractor. So the gap is linked with how hard
+#   these classes are, not with transfer.
+# * **Cats remain the hardest class.** The transfer head labels 46.1% of test cats
+#   correctly, fewer than half, against 71.9% across all ten classes.
+# * **Never seen does not mean unfamiliar.** Before transfer, the base network called
+#   71% of test ships airplanes and 70% of trucks automobiles. It split horses mainly
+#   between deer and dog. The features already grouped these objects by shape and
+#   setting.
+# * **Single images can still fail.** The example ship goes to automobile. The head
+#   gives "ship" a probability of only 0.17, less than one chance in five.
 # * **The head overfits a little.** At the kept epoch, training accuracy is 0.790 and
-#   validation 0.739. So it does somewhat better on images it trained on than on new
-#   ones. By the last epoch training reaches 0.844 while validation stays at 0.744.
+#   validation 0.739, and by the last epoch training reaches 0.844 while validation
+#   stays at 0.744. So it does somewhat better on images it trained on than on new ones.
 #   Dropout is on while training accuracy is measured, so the real gap is larger.
-# * **Cheap to train.** The base CNN trains in minutes on a CPU (35,000 images, 8
-#   epochs). The transfer head trains on stored features faster still, because each
-#   image passes through the base only once.
+# * **The transfer model is cheap to train.** The base CNN trains in minutes on a CPU
+#   (35,000 images, 8 epochs). The transfer head trains on stored features faster still,
+#   because each image passes through the base only once.
 #
 # ## Reuse
 #
-# * Pattern: `keras.Model(inputs=base.inputs, outputs=base.get_layer(name).output)` cuts a
-#   feature extractor from any trained network. Compute the features once, then train a
-#   small head. In real work, start from a network pretrained on millions of images, such
-#   as one from `keras.applications`, and cut it the same way.
+# * Pattern: `keras.Model(inputs=base.inputs, outputs=base.get_layer(name).output)` cuts
+#   a feature extractor from any trained network. Compute the features once, then train
+#   a small head. In real work, start from a network pretrained on millions of images,
+#   such as one from `keras.applications`, and cut it the same way.
 # * Functions: `dskit.deep.training.early_stopping`, `epochs_run`,
 #   `plot_history`, `set_seed`; `dskit.deep.keras_tabular.summary_frame`;
 #   `dskit.eda.plots.confusion_heatmap`.

@@ -9,34 +9,35 @@
 # %% [markdown]
 # # Does training an open model on your own labels beat using one off the shelf?
 #
-# Should you train a language model on your own labelled examples, or use one someone
-# else already trained? Training takes from minutes on a GPU to half an hour or more on
-# a CPU, so it pays to know when it helps. This notebook answers that for movie-review
+# You can train a language model on your own labeled examples, or use one someone else
+# already trained. Training takes from minutes on a GPU to half an hour or more on a
+# CPU, so it pays to know when it helps. This notebook tests that for movie-review
 # sentiment, against a cheap classic model too.
 #
 # Fine-tuning means taking a model that is already trained and training it a little more
 # on your own task. The movie-review sentiment project used a ready-made sentiment model
-# as published. It is a DistilBERT, a small transformer language model, that someone else
-# fine-tuned on short movie-review sentences (the SST-2 dataset). A transformer is the
-# model design behind most modern language models.
+# as published. It is a DistilBERT, a small transformer language model, that someone
+# else fine-tuned on short movie-review sentences (the SST-2 dataset). A transformer is
+# the model design behind most modern language models.
 #
 # This notebook takes the next step. It starts from the plain, openly published
 # `distilbert-base-uncased`. That model knows English but has never seen a sentiment
-# label. You train it on a few thousand of your own labelled reviews. Then you score it
+# label. You train it on a few thousand of your own labeled reviews. Then you score it
 # on the same 1,000 test reviews as the classic models and the ready-made one.
 #
 # The baseline is the simple model to beat. Here it is TF-IDF plus logistic regression,
-# trained on the same reviews. TF-IDF turns each review into word counts that favour rare,
-# telling words. Logistic regression then weighs those words into a yes/no answer. The
-# baseline shows what the extra computing buys, and where the two models disagree.
+# trained on the same reviews. TF-IDF turns each review into word counts that favor
+# rare, telling words. Logistic regression then weighs those words into a yes/no answer.
+# The baseline shows what the extra computing buys, and where the two models disagree.
 #
 # **Data:** IMDb Large Movie Review Dataset, Maas et al. (2011), released for research.
-# 50,000 reviews, half positive and half negative, split 25,000 / 25,000 into train and test.
+# 50,000 reviews, half positive and half negative, split 25,000 / 25,000 into train and
+# test.
 #
 # **Base model:** `distilbert/distilbert-base-uncased` (Apache-2.0, free to download
-# without sign-up). It has 67M parameters, the numbers it learns during training. The weights download once into the local Hugging Face
-# cache. The fine-tuned model is saved under `data/outputs/`. It is never committed and never
-# uploaded.
+# without sign-up). It has 67M parameters, the numbers it learns during training. The
+# weights download once into the local Hugging Face cache. The fine-tuned model is saved
+# under `data/outputs/`. It is never committed and never uploaded.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -71,8 +72,8 @@ print(device.describe_device(DEVICE))
 BASE_MODEL = "distilbert/distilbert-base-uncased"
 OFF_THE_SHELF = "distilbert/distilbert-base-uncased-finetuned-sst-2-english"
 OUTPUT_DIR = "sentiment-finetune"  # inside data/outputs/
-# The run size is fixed, so every rerun repeats the same experiment.
-# FAST mode, a quick check run, shrinks it. An epoch is one pass over the training rows.
+# The run size is fixed, so every rerun repeats the same experiment. FAST mode shrinks
+# it. An epoch is one pass over the training rows.
 TRAIN_ROWS = settings.pick(64, 4_000)
 N_VALID = settings.pick(32, 500)
 MAX_LENGTH = settings.pick(64, 256)
@@ -84,8 +85,8 @@ BATCH_SIZE = 16
 #
 # The test set is the same 1,000 reviews the movie-review sentiment project used. That
 # is 500 positive and 500 negative reviews, picked from the official test reviews with a
-# fixed random seed (`dskit.finetune.data.test_subset`). A seed fixes the random draw, so
-# every run picks the same reviews.
+# fixed random seed (`dskit.finetune.data.test_subset`). A seed fixes the random draw,
+# so every run picks the same reviews.
 #
 # Validation reviews are held back from training to tune choices along the way. Training
 # and validation reviews come only from the official training reviews. So no test review
@@ -105,7 +106,7 @@ pd.crosstab(reviews["split"], reviews["label"].map({0: "negative", 1: "positive"
 #
 # A token is a word or piece of a word. A transformer reads up to a set number of tokens
 # and cuts off the rest; this cut is called truncation. See what share of reviews fit in
-# 128, 256 and 512 tokens. It tells you how much text each limit throws away.
+# 128, 256, and 512 tokens. It tells you how much text each limit throws away.
 
 # %%
 model, tokenizer = classifier.load_classifier(BASE_MODEL)
@@ -146,13 +147,11 @@ del sst2_model
 # %% [markdown]
 # ## The run size, and how long it should take
 #
-# The run uses a fixed size: 4,000 training reviews of at most 256 tokens, 2
-# epochs. A fixed size means anyone who reruns this gets the same experiment.
+# The run uses a fixed size: 4,000 training reviews of at most 256 tokens, 2 epochs.
 #
 # Before training, time one real training step and scale it up to the whole run. A step
-# is one small batch of reviews followed by one update of the weights. The estimate tells
-# you how long to wait. On a GPU this takes minutes. On a CPU it can take half an
-# hour or more. FAST mode skips the timing and uses 64 rows of 64 tokens.
+# is one small batch of reviews followed by one update of the weights. The estimate
+# tells you how long to wait. FAST mode skips the timing and uses 64 rows of 64 tokens.
 
 # %%
 model.to(DEVICE)
@@ -204,8 +203,8 @@ print(f"TF-IDF trained on {len(train):,} and on {len(pool):,} reviews")
 # `transformers` `Trainer`.
 #
 # After every epoch it scores the validation reviews. At the end it keeps the epoch with
-# the best F1. F1 is a score from 0 to 1 that balances missed cases against false alarms.
-# Only that best model is saved, under `data/outputs/`.
+# the best F1. F1 is a score from 0 to 1 that balances missed cases against false
+# alarms. Only that best model is saved, under `data/outputs/`.
 
 # %%
 config = {
@@ -227,7 +226,7 @@ run.history
 #
 # Training cut reviews at 256 tokens. At prediction time the model can read up to 512,
 # like the ready-made model does. Score the 500 validation reviews at both lengths. Keep
-# the one with the higher accuracy, the share of reviews labelled correctly. A tie keeps
+# the one with the higher accuracy, the share of reviews labeled correctly. A tie keeps
 # the shorter, cheaper length. The test reviews are then scored once, at that length.
 
 # %%
@@ -314,7 +313,8 @@ gaps[["difference", "low", "high", "a_only", "b_only", "p_value"]].rename(
 )
 
 # %%
-# A confusion matrix counts, for each true label, how many reviews got each predicted label.
+# A confusion matrix counts, for each true label, how many reviews got each predicted
+# label.
 print("Fine-tuned DistilBERT, confusion matrix on the test subset")
 evaluate.confusion_table(y_test, finetuned["label"])
 
@@ -343,10 +343,10 @@ evaluate.disagreements(valid["text"], y_valid, valid_tfidf, valid_ft["label"], n
 # %% [markdown]
 # ## Which words did the fine-tuned model rest on? (LIME)
 #
-# LIME (Local Interpretable Model-agnostic Explanations) asks which words one prediction
-# rested on. It deletes words at random from one review and watches the model's
-# probability of "positive" move. A straight line fitted to those edited reviews gives
-# each word a weight. A positive weight pushes towards "positive".
+# LIME is a tool that asks which words one prediction rested on. It deletes words at
+# random from one review and watches the model's probability of "positive" move. A
+# straight line fitted to those edited reviews gives each word a weight. A positive
+# weight pushes toward "positive".
 #
 # Every edited review is a full pass through the transformer, so this runs on four
 # short test reviews only (100 words at most), with 500 edits each. They are:
@@ -454,51 +454,55 @@ print(json.dumps(metrics["test_metrics"], indent=2))
 # ## Findings
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
-# It trains on 4,000 reviews of at most 256 tokens for 2 epochs, on a CPU.
+# It trains on 4,000 reviews of at most 256 tokens for 2 epochs.
 # Scores can vary slightly from one build to the next.
 # The model is trained once, with one seed. The intervals cover the chance in the test
 # reviews, not the spread between training runs.
 #
-# * **Reading 512 tokens scores slightly higher on validation.** Only 59.5% of reviews
-#   fit in 256 tokens, against 86.0% in 512. On the 500 validation reviews, 512 tokens
-#   score 0.918 accuracy and 256 score 0.906. That gap is 6 reviews, small enough to be
-#   chance. The test reviews are scored at 512, like the ready-made model.
-# * **The fine-tuned model ties the two strong rivals.** On the shared 1,000 test reviews
-#   it reaches **0.912 accuracy**: it labels 91.2% of them correctly. The 95% interval is
-#   0.893 to 0.928, and F1 is 0.910.
-#   TF-IDF on all 25,000 training reviews scores **0.911**, in seconds. The gap is 0.1
-#   points (interval -1.8 to +2.0, McNemar p = 1.0), so there is no sign of a real
-#   difference. The ready-made DistilBERT scores 0.899. The gap is 1.3 points (interval
-#   -0.5 to +3.1, p = 0.20), also a tie.
+# * **Reading 512 tokens scores slightly higher on validation.** On the 500 validation
+#   reviews, 512 tokens score 0.918 accuracy and 256 score 0.906, a gap of 6 reviews.
+#   Only 59.5% of reviews fit in 256 tokens, against 86.0% in 512, so the test reviews
+#   are scored at 512, like the ready-made model. The gap is small enough to be chance.
+# * **The fine-tuned model labels about 9 test reviews in 10 correctly.** On the shared
+#   1,000 test reviews it reaches **0.912 accuracy** (95% interval 0.893 to 0.928, F1
+#   0.910), against 0.5 for a coin flip, since half the reviews are positive. It is
+#   trained once, with one seed, so the interval does not show the spread between runs.
+# * **It ties TF-IDF trained on all 25,000 reviews.** TF-IDF scores **0.911**, and it
+#   trains in seconds. The gap is 0.1 points (interval -1.8 to +2.0, McNemar p = 1.0),
+#   so there is no sign of a real difference.
+# * **It also ties the ready-made DistilBERT.** The ready-made model scores 0.899. The
+#   gap is 1.3 points (interval -0.5 to +3.1, p = 0.20), so it could be chance.
 # * **Like for like, fine-tuning is clearly ahead.** Trained on the same 4,000 reviews,
-#   TF-IDF reaches 0.872. The fine-tuned model is 4.0 points ahead (interval +1.8 to +6.2,
-#   p = 0.0005). A p-value that small means the gap is very unlikely to be luck. It is
-#   right on 84 reviews TF-IDF gets wrong, and wrong on 44.
+#   TF-IDF reaches 0.872, and the fine-tuned model is 4.0 points ahead (interval +1.8 to
+#   +6.2, p = 0.0005). It is right on 84 reviews TF-IDF gets wrong, and wrong on 44, so
+#   the gap is very unlikely to be luck.
 # * **More data closes that gap for TF-IDF.** TF-IDF on 25,000 reviews beats TF-IDF on
-#   4,000 by 3.9 points (interval +2.2 to +5.6). So with few labels, fine-tuning goes with
-#   higher accuracy. TF-IDF on 25,000 reviews matches DistilBERT fine-tuned on 4,000.
-#   Fine-tuning on all 25,000 is not tried here.
+#   4,000 by 3.9 points (interval +2.2 to +5.6). So with few labels, fine-tuning goes
+#   with higher accuracy, and with many labels TF-IDF catches up. Fine-tuning on all
+#   25,000 is not tried here.
 # * **One epoch is nearly enough.** Validation accuracy at 256 tokens is 0.904 after
-#   epoch 1 and 0.906 after epoch 2.
+#   epoch 1 and 0.906 after epoch 2. A second epoch adds about one review in 500.
 # * **The two kinds of model make different mistakes.** On 500 validation reviews, the
 #   fine-tuned model is right where TF-IDF is wrong 34 times. The reverse happens 20
-#   times. Both are wrong on only 21. Averaging their probabilities is a cheap next step
-#   to test.
-# * The fine-tuned model misses more positives than negatives. It calls 53 positive test
-#   reviews negative and 35 negative reviews positive.
-# * **LIME is not stable on the fine-tuned model, so read its word lists loosely.** It
-#   explained four short held-out reviews, with 500 edits and five seeds each. Between
-#   seeds, the top 5 words agree only 0.40 to 0.66 on average, below the 0.7 bar. So a
-#   new seed often gives a different top 5. The clearest words still make sense: "wonderful", "beautiful" and "memorable" in praise,
-#   "waste" and "painful" in a pan. TF-IDF shares 0.4 to 0.6 of the top 5 words on the
-#   same reviews. More edits would steady LIME, but each edit costs one more prediction.
-# * LIME explains the model, not the world. A heavy word is not a cause of the rating.
-#   Words that appear together share credit in ways that can mislead.
+#   times, and both are wrong on only 21. Averaging their probabilities is a cheap next
+#   step to test.
+# * **The fine-tuned model misses more positives than negatives.** It calls 53 positive
+#   test reviews negative and 35 negative reviews positive.
+# * **LIME is not stable on the fine-tuned model, so read its word lists loosely.** On
+#   four short held-out reviews, with 500 edits and five seeds each, the top 5 words
+#   agree only 0.40 to 0.66 on average between seeds, below the 0.7 bar. So a new seed
+#   often gives a different top 5. More edits would steady LIME, but each edit costs one
+#   more prediction.
+# * **The clearest LIME words still make sense.** "wonderful", "beautiful", and
+#   "memorable" push toward praise, and "waste" and "painful" toward a pan. TF-IDF
+#   shares 0.4 to 0.6 of the top 5 words on the same reviews.
+# * **LIME explains the model, not the world.** A heavy word goes with the rating but is
+#   not a cause of it. Words that appear together share credit in ways that can mislead.
 #
 # ## Reuse
 #
 # * Template: `templates/10-model-finetuning/finetune_text_classifier.py`. Edit `CONFIG`
-#   to point it at your own labelled text.
+#   to point it at your own labeled text.
 # * Functions: `dskit.finetune.classifier.train_classifier`, `predict_classifier`,
 #   `load_trained_classifier`; `dskit.finetune.data.test_subset`, `training_split`;
 #   `dskit.finetune.device.time_train_step`, `estimate_run_seconds`;

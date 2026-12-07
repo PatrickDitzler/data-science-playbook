@@ -37,7 +37,6 @@
 # **Data:** monthly international airline passengers 1949-1960 in thousands, Box and
 # Jenkins (R `datasets` package, public domain).
 #
-# This notebook runs on the CPU; its libraries do not use a GPU.
 
 # %%
 import matplotlib.pyplot as plt
@@ -91,11 +90,9 @@ plt.show()
 #
 # Simple exponential smoothing uses every past value, but older values count for less.
 # Each year back, a value's weight shrinks by a factor of `1 - alpha`. With
-# `alpha = 0.3`, last year gets weight 0.3, the year before 0.3 x 0.7 = 0.21, then 0.147.
-# So `alpha = 0.3` has a long memory, while `alpha = 0.7` reacts mostly to the latest
-# year. For both, the last smoothed value is the forecast for the next year.
-#
-# Scoring on the data a method was built from is called in-sample.
+# `alpha = 0.3`, last year gets weight 0.3, the year before 0.3 x 0.7 = 0.21, then
+# 0.147. So `alpha = 0.3` has a long memory, while `alpha = 0.7` reacts mostly to the
+# latest year. For both, the last smoothed value is the forecast for the next year.
 #
 # To score a smoother in-sample, move each smoothed value one year forward. It then
 # sits under the year it was a forecast for. Four error measures, all in the data's
@@ -124,7 +121,7 @@ print("3-year moving average, in-sample:", {k: round(v, 1) for k, v in ma_errors
 # %% [markdown]
 # ### Regression on time
 #
-# Now fit a straight-line trend (`passengers ~ Time`) and a curved (quadratic) trend
+# Fit a straight-line trend (`passengers ~ Time`) and a curved (quadratic) trend
 # (`passengers ~ Time + Time_squared`). `Time` numbers the years 1, 2, 3, ...
 #
 # R-squared is the share of the spread around the average that the line explains. 1
@@ -145,7 +142,7 @@ accuracy_table(yearly, yearly_in_sample)
 #
 # ### Holdout: the last three years
 #
-# Rebuild every method on 1949 to 1957. Then ask each one for 1958, 1959 and 1960 in
+# Rebuild every method on 1949 to 1957. Then ask each one for 1958, 1959, and 1960 in
 # one go. The naive forecast and the smoothers have no trend. They give the same flat
 # value for all three years. The regressions extend their line or curve.
 #
@@ -239,7 +236,7 @@ month_means.to_frame("mean passengers").T
 # * `passengers ~ Time + 11 month dummies`: a dummy is a 0/1 column, one per month. The
 #   peak month is the reference and gets no dummy. Each month's coefficient is how many
 #   thousand passengers it averages below the peak month, with the trend held fixed.
-# * `passengers ~ Time + Time_squared`: a trend that bends upwards.
+# * `passengers ~ Time + Time_squared`: a trend that bends upward.
 # * `log(passengers) ~ Time + 11 month dummies`: the same seasonal model on a log
 #   scale. Each month is then roughly a share below the peak month, so the swings grow
 #   with the level. You exponentiate its forecasts (undo the log) to get passengers
@@ -297,9 +294,9 @@ plt.show()
 
 # %% [markdown]
 # The additive seasonal model gives each month the same bump, in passengers, every year.
-# It gets the shape of the year right. But its swings are the
-# same size every year, while the real swings keep growing. So it falls short of the
-# summer peaks in the holdout years. The log model lets the swings grow.
+# It gets the shape of the year right. But its swings are the same size every year,
+# while the real swings keep growing. So it falls short of the summer peaks in the
+# holdout years. The log model lets the swings grow.
 #
 # ### Rolling origin: one year ahead, six times
 #
@@ -363,40 +360,51 @@ passengers_next.round(0).to_frame("forecast (thousands)").T
 #
 # * **In-sample scores pick the wrong yearly model.** Fitted to all twelve years, the
 #   quadratic trend tracks the yearly totals best (RMSE 90.37 thousand, the typical
-#   miss). Rebuilt on 1949-1957, the straight line forecasts 1958-1960 best. Its RMSE is
-#   270.17, and its MAPE of 3.80% means it misses by under 4% on average. The quadratic
-#   trend comes second (413.79).
+#   miss). Rebuilt on 1949-1957, it forecasts 1958-1960 with RMSE 413.79, while the
+#   straight line gets 270.17 and the naive forecast 858.61. So a good fit to the past
+#   does not mean a good forecast.
+# * **The straight line misses the yearly holdout by under 4% on average.** Its MAPE is
+#   3.80%, against 13.31% for the naive forecast. Three test years is very few, so
+#   treat small gaps in the ranking as ties.
 # * **On a growing series, flat forecasts fall behind.** The naive forecast (RMSE
-#   858.61) and the smoothers (1040.76 to 1741.31) repeat an old level, so they miss
-#   all of the growth. Three test years is very few, but here the gap is large.
+#   858.61) and the smoothers (1040.76 to 1741.31) score far worse than the straight
+#   line (270.17). They repeat an old level, so they miss all of the growth.
 # * **Month by month, the log trend plus monthly dummies is best on average.** Over six
 #   one-year-ahead tests (1955-1960), its mean RMSE is 26.7 thousand passengers a
-#   month. Its std of 16.4 shows that score swings a lot from year to year. The
-#   additive trend plus dummies gets 37.3 (std 7.8), and the seasonal naive 41.6.
-#   The log model wins in 5 of 6 years, but not in 1958 (46.3 against 33.4).
+#   month, against 41.6 for the seasonal naive. It beats the additive trend plus
+#   dummies (37.3) in 5 of 6 years, but not in 1958 (46.3 against 33.4). Its std of
+#   16.4, against 7.8 for the additive model, shows its score swings a lot from year to
+#   year.
 # * **That average lead comes from the three oldest test years.** In 1955-1957 the log
-#   model scores 11.8, 10.5 and 13.8. Over 1958-1960 its mean RMSE is 41.4. Trend plus
-#   dummies gets 40.6 and the seasonal naive 39.0. That is a tie at best. The 1961
-#   forecast uses the log model, so treat its edge as uncertain.
-# * **Trend plus dummies beats the seasonal naive on average, not every year.** It wins
-#   in 5 of 6 years. In 1958 the seasonal naive scores 17.0 against its 33.4. Trend
-#   alone (60.8), the quadratic trend (58.8) and the naive forecast (85.4) trail far
-#   behind. So do the flat smoothers (75.5 to 92.6). They cannot follow both growth
+#   model scores 11.8, 10.5, and 13.8. Over 1958-1960 its mean RMSE is 41.4, against
+#   40.6 for trend plus dummies and 39.0 for the seasonal naive, so it is a tie at best.
+#   The 1961 forecast uses the log model, so treat its edge as uncertain.
+# * **Trend plus dummies beats the seasonal naive on average, but not every year.** Its
+#   mean RMSE is 37.3 against 41.6, and it wins in 5 of 6 years. In 1958 the seasonal
+#   naive scores 17.0 against its 33.4.
+# * **Methods with no seasonal part trail far behind.** Trend alone (60.8), the
+#   quadratic trend (58.8), the naive forecast (85.4), and the flat smoothers (75.5 to
+#   92.6) all score worse than the seasonal naive (41.6). They cannot follow both growth
 #   and seasons.
 # * **One 24-month holdout cannot separate the two seasonal models.** On RMSE it is a
-#   tie: 46.87 for the log model and 47.94 for the additive one. The additive model is
-#   ahead on MAE (34.64 against 42.97) and MAPE (6.88% against 9.94%). The seasonal
-#   naive gets RMSE 76.99 and the quadratic trend 69.13.
-# * July is the peak month. With the trend held fixed, the additive model puts November
-#   129 thousand passengers below July, and January 94 thousand below. Its swings are a
-#   fixed size, so it falls short of the growing summer peaks. The log model's swings
-#   grow with the level. Its July 1961 forecast is 698 thousand.
-# * The rule that follows: always include the naive forecast. Keep a method only if it
-#   beats the naive forecast on a holdout. Where the series is long enough, repeat the
-#   test over several origins. A clear trend and a repeating pattern give regression on
-#   time something to use. On a series with no steady direction, it has nothing to
-#   follow. The natural next method to test is Holt-Winters smoothing, which follows a
-#   trend and a season.
+#   tie: 46.87 for the log model and 47.94 for the additive one, against 76.99 for the
+#   seasonal naive. The additive model is ahead on MAE (34.64 against 42.97) and MAPE
+#   (6.88% against 9.94%). One test that asks for two years ahead is weaker evidence
+#   than the six rolling-origin tests.
+# * **July is the peak month, and the additive model's seasonal swings stay the same
+#   size.** With the trend held fixed, it puts November 129 thousand passengers below
+#   July, and January 94 thousand below. So it falls short of the summer peaks, which
+#   keep growing.
+# * **The log model forecasts 698 thousand passengers for July 1961.** Its swings grow
+#   with the level, as the real ones do. Its edge over the additive model is uncertain,
+#   as shown above.
+# * **Keep a method only if it beats the naive forecast on a holdout.** Always include
+#   the naive forecast in the test. Where the series is long enough, repeat the test
+#   over several origins, because one test can mislead.
+# * **Regression on time needs a clear trend and a repeating pattern to follow.** This
+#   series has both. On a series with no steady direction, regression on time has
+#   nothing to follow. The natural next method to test is Holt-Winters smoothing, which
+#   follows a trend and a season.
 #
 # ## Reuse
 #
