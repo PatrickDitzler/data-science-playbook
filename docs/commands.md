@@ -74,7 +74,7 @@ See [local or cloud](local-vs-cloud.md).
 uv run dskit new 04-classification/binary_classification my-project
 ```
 
-This copies the template and a short README into `projects/my-project/`, which git ignores, so your data and results stay on your machine.
+This copies the template, a short README, and a [decision brief](../templates/decision_brief.md) into `projects/my-project/`, which git ignores, so your data and results stay on your machine.
 [How the templates work](templates.md) explains the next steps.
 The [problem-type index](index.md) says which template fits your question.
 
