@@ -41,6 +41,7 @@ Every other dataset has [stand-in data](glossary.md#data-and-set-up) with the sa
 | `brown_corpus` | library | nltk.corpus.brown (universal tagset) | Distributed with NLTK for research use | no |
 | `shakespeare` | url | https://www.gutenberg.org/cache/epub/100/pg100.txt | public domain in the USA | no |
 | `cifar10` | library | keras.datasets.cifar10 | Released for research by Krizhevsky (2009) | no |
+| `covertype` | library | sklearn.datasets.fetch_covtype | CC BY 4.0 (UCI Machine Learning Repository; Blackard, 1998) | no |
 
 ## Where to get the local-only datasets
 
