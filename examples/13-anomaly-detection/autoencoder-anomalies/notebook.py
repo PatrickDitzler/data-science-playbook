@@ -227,7 +227,7 @@ runs.groupby("method")[["share found", "average precision"]].agg(["mean", "min",
 #
 # * Pattern: score rows with more than one method, flag the top share you can check by
 #   hand, and count hits on a small labeled set before you trust any one method. The
-#   templates `09-deep-learning/autoencoder_anomalies` and `05-clustering/anomaly_detection`
+#   templates `13-anomaly-detection/autoencoder_anomalies` and `13-anomaly-detection/anomaly_detection`
 #   follow it.
 # * Functions: `dskit.anomaly.forest_scores`, `fit_pca`, `rebuild_error`, `flag_top`,
 #   `check_methods`, `unusual_columns`; `dskit.deep.autoencoder.build_autoencoder`.

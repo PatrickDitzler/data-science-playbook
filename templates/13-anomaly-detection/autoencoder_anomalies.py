@@ -24,7 +24,7 @@
 #   version of the same idea;
 # * an [isolation forest](../../docs/glossary.md#patterns-time-and-text), which scores
 #   how easily random splits cut a row off from the rest (template
-#   `05-clustering/anomaly_detection`).
+#   `13-anomaly-detection/anomaly_detection`).
 #
 # Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
 # the top), then run every cell from the top. The demo uses forest plots in Colorado:
@@ -41,7 +41,7 @@
 # 5. If you know some real anomalies, count how many each method finds.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
-# results): `examples/09-deep-learning/autoencoder-anomalies/`.
+# results): `examples/13-anomaly-detection/autoencoder-anomalies/`.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.

@@ -13,7 +13,8 @@
 # [anomaly detection](../../docs/glossary.md#patterns-time-and-text). You need no labels:
 # the method learns what typical rows look like and scores how far each row is from it.
 # Use it to find errors in data entry, odd transactions to review, or rare cases worth a
-# closer look. This [template](../../docs/glossary.md#data-and-set-up) is a notebook you
+# closer look. Unusual is not the same as wrong: a flag tells you where to look, and a
+# person decides what it is. This [template](../../docs/glossary.md#data-and-set-up) is a notebook you
 # copy and point at your own data.
 #
 # The method is an [isolation forest](../../docs/glossary.md#patterns-time-and-text). It
@@ -34,7 +35,7 @@
 # 5. If you know some real anomalies, count how many the flags caught.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
-# results): `examples/09-deep-learning/autoencoder-anomalies/`. It compares this method
+# results): `examples/13-anomaly-detection/autoencoder-anomalies/`. It compares this method
 # with PCA and an autoencoder on the same data.
 
 # %%

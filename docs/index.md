@@ -9,7 +9,7 @@ The table says what each stage is for, and where this playbook helps with it.
 |---|---|---|
 | 1. Frame | Agree on the decision, its owner, the metric, and the bar, before any data. | [Decision brief](../templates/decision_brief.md) |
 | 2. Get data | Find and load the data, check what it covers, and keep personal data safe. | [Bring your own data](templates.md#bring-your-own-data), [data sources](data-sources.md), [responsible data](responsible-data.md) |
-| 3. Explore | Clean, join, summarize, and plot, check whether a difference is real, and find odd rows. | Sections 01 and 02 below, and `05-clustering/anomaly_detection` |
+| 3. Explore | Clean, join, summarize, and plot, check whether a difference is real, and find odd rows. | Sections 01, 02, and 13 below |
 | 4. Model | Fit a model and beat a simple baseline. | Sections 03 to 10 below |
 | 5. Evaluate | Score once on held-out data, with an interval, and read the misses. | [Pitfalls](pitfalls.md), [explaining models](explaining-models.md), [LLM eval first](../examples/08-nlp/llm-eval-first/README.md), [A/B test planning](../examples/02-statistics/hypothesis-testing-cookbook/README.md) |
 | 6. Ship | Hand the model over with a model card and an owner. | [After the notebook](after-the-notebook.md#hand-it-over), [model card](../templates/model_card.md) |
@@ -79,10 +79,10 @@ Key functions: `dskit.tabular.thresholds`, `dskit.tabular.metrics.classification
 |---|---|
 | `05-clustering/segmentation` | choose k, describe each k-means group, cross-check |
 | `05-clustering/compare_clustering` | compare four clustering methods |
-| `05-clustering/anomaly_detection` | flag unusual rows with no labels, then check the flags by hand |
 
-Examples: `examples/05-clustering/workforce-segments`, `examples/05-clustering/choosing-a-method`, `examples/09-deep-learning/autoencoder-anomalies` (anomalies).
-Key functions: `dskit.cluster.segmentation`, `dskit.anomaly`.
+Examples: `examples/05-clustering/workforce-segments`, `examples/05-clustering/choosing-a-method`.
+Key functions: `dskit.cluster.segmentation`.
+To flag a few unusual rows instead of finding groups, see section 13.
 
 ## 06 Dimensionality reduction: "see many columns in two"
 | Template | Use it for |
@@ -109,17 +109,17 @@ Key functions: `dskit.timeseries.smoothing`, `dskit.timeseries.trend`, `dskit.ti
 Examples: `examples/08-nlp/movie-review-sentiment`, `examples/08-nlp/ngram-language-models` (optional deep dive), `examples/08-nlp/hmm-pos-tagging` (optional deep dive), `examples/08-nlp/feedback-themes`, `examples/08-nlp/llm-eval-first`.
 Key functions: `dskit.nlp.themes`, `dskit.nlp.text`, `dskit.nlp.classify`, `dskit.nlp.ngram`, `dskit.nlp.hmm`, `dskit.nlp.transformer`, `dskit.llm`.
 
-## 09 Deep learning: "images, unusual rows, and networks from the inside"
+## 09 Deep learning: "images, and networks from the inside"
 | Template | Use it for |
 |---|---|
 | `09-deep-learning/image_classifier` | sort images into classes with a pretrained network, against a pixel baseline |
-| `09-deep-learning/autoencoder_anomalies` | flag rows a network rebuilds badly, against PCA and an isolation forest |
 | `09-deep-learning/physics_informed_network` | few measurements plus a known equation (a PINN) |
 
 For tables, use `04-classification/keras_tabular_classifier`.
 
-Examples: `examples/09-deep-learning/backprop-by-hand` (optional deep dive), `examples/09-deep-learning/transfer-learning`, `examples/09-deep-learning/physics-informed-network` (optional deep dive), `examples/09-deep-learning/autoencoder-anomalies`.
-Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_tabular`, `dskit.deep.pinn`, `dskit.deep.autoencoder`, `dskit.anomaly`.
+Examples: `examples/09-deep-learning/backprop-by-hand` (optional deep dive), `examples/09-deep-learning/transfer-learning`, `examples/09-deep-learning/physics-informed-network` (optional deep dive).
+Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_tabular`, `dskit.deep.pinn`.
+For a network that flags unusual rows, see section 13.
 
 ## 10 Model fine-tuning: "adapt an open-weight model to my data"
 | Template | Use it for |
@@ -129,3 +129,15 @@ Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_t
 
 Examples: `examples/10-model-finetuning/sentiment-finetune`, `examples/10-model-finetuning/lora-instruction-tuning`.
 Key functions: `dskit.finetune.device`, `dskit.finetune.data`, `dskit.finetune.classifier`, `dskit.finetune.lora`, `dskit.finetune.evaluate`.
+
+## 13 Anomaly detection: "which few rows look unlike the rest?"
+Anomaly detection scores how unusual each row looks, with no labels.
+It does not say why a row is unusual, or whether it is an error, fraud, or only rare: a person checks the flags.
+
+| Template | Use it for |
+|---|---|
+| `13-anomaly-detection/anomaly_detection` | flag unusual rows with an isolation forest, then check the flags by hand |
+| `13-anomaly-detection/autoencoder_anomalies` | flag rows a network rebuilds badly, against PCA and an isolation forest |
+
+Examples: `examples/13-anomaly-detection/autoencoder-anomalies`.
+Key functions: `dskit.anomaly`, `dskit.deep.autoencoder`.
