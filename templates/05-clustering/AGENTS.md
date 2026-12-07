@@ -1,7 +1,7 @@
 # 05 Clustering
 
 ## Use this when
-You want to find natural groups in your data, with no target to predict.
+You want to find natural groups, or a few unusual rows, in your data, with no target to predict.
 Example: "Are there distinct kinds of employees in our workforce data?"
 
 ## Your data needs
@@ -15,6 +15,7 @@ Example: "Are there distinct kinds of employees in our workforce data?"
    |---|---|
    | Find groups with k-means | `segmentation` |
    | Not sure which method fits | `compare_clustering` (scores four methods with `compare_methods`) |
+   | Flag unusual rows to check by hand | `anomaly_detection` (an isolation forest, `dskit.anomaly`) |
 2. Run `uv run dskit new 05-clustering/<template> projects/<name>` and fill in `CONFIG` (the feature list).
 3. Put the features on one scale with `dskit.cluster.segmentation.scale_frame`, since [k-means](../../docs/glossary.md#patterns-time-and-text) groups by distance and a column with big numbers would decide the groups alone.
 4. Choose k, the number of groups, two ways: `elbow_data` and `elbow_plot`, then `silhouette_by_k`. The [silhouette](../../docs/glossary.md#patterns-time-and-text), from -1 to 1, compares each row's distance to its own group and the next one.
