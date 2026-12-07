@@ -1031,3 +1031,40 @@ def cifar10(n: int = 200, seed: int = 42) -> dict[str, np.ndarray]:
     x_train, y_train = images(n)
     x_test, y_test = images(max(n // 5, 20))
     return {"x_train": x_train, "y_train": y_train, "x_test": x_test, "y_test": y_test}
+
+
+@factory("covertype")
+def covertype(n: int = 200, seed: int = 42) -> pd.DataFrame:
+    """Forest plots: mostly lodgepole pine (type 2), a few spruce/fir (1), and about 1%
+    cottonwood/willow (4), which sit lower and closer to water, on their own soils."""
+    rng = np.random.default_rng(seed)
+    cover = rng.choice([2, 1, 4], n, p=[0.79, 0.2, 0.01])
+    cover[: max(2, n // 100)] = 4  # always a few rare rows, even in a small sample
+    rare = cover == 4
+    elevation = np.where(
+        rare, rng.normal(2200, 80, n), rng.normal(2900, 200, n) + 150 * (cover == 1)
+    )
+    frame = pd.DataFrame(
+        {
+            "elevation": elevation.round(),
+            "aspect": rng.uniform(0, 360, n).round(),
+            "slope": rng.gamma(3, 4.5, n).round().clip(0, 60),
+            "horizontal_distance_to_hydrology": np.where(
+                rare, rng.gamma(2, 40, n), rng.gamma(2, 140, n)
+            ).round(),
+            "vertical_distance_to_hydrology": rng.normal(45, 55, n).round(),
+            "horizontal_distance_to_roadways": rng.gamma(2, 1200, n).round(),
+            "hillshade_9am": rng.normal(212, 25, n).round().clip(0, 255),
+            "hillshade_noon": rng.normal(223, 19, n).round().clip(0, 255),
+            "hillshade_3pm": rng.normal(142, 38, n).round().clip(0, 255),
+            "horizontal_distance_to_fire_points": rng.gamma(2, 1000, n).round(),
+        }
+    )
+    area = np.where(rare, 3, rng.choice([0, 1, 2], n, p=[0.5, 0.1, 0.4]))
+    for a in range(4):
+        frame[f"wilderness_area_{a}"] = (area == a).astype(int)
+    soil = np.where(rare, rng.choice([2, 5, 9], n), rng.choice(np.arange(10, 40), n))
+    for s in range(40):
+        frame[f"soil_type_{s}"] = (soil == s).astype(int)
+    frame["cover_type"] = cover
+    return frame.astype("int32")

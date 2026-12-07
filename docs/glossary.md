@@ -32,6 +32,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Pipeline:** a chain of steps (fill gaps, scale, encode, model) fitted together. Each step then learns only from training rows, so test scores stay honest.
 - **Leakage:** the model sees information in training that it would not have in real use. Scores look great and then fail. See [pitfalls](pitfalls.md#target-leakage).
 - **Baseline:** the simplest possible guess, such as the average or "tomorrow equals today". A model is only worth using if it beats it.
+- **Experiment log / optimism:** a table of every try on one problem, with what changed and its validation score. Choosing the best of many tries also picks the luckiest, so its validation score is too high, and that excess is the optimism.
 - **Rolling origin (rolling backtest):** repeat the holdout test from several starting points in time, so the score does not hang on one split.
 
 ## Fitting
@@ -47,6 +48,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Gradient boosting (XGBoost):** many small decision trees, each fixing the mistakes of the ones before. It is often the strongest model on tables.
 - **Hyperparameter / tuning:** a setting you choose before training, such as tree depth. Tuning tries values and keeps the one that scores best on validation data.
 - **Grid search:** tuning that tries every combination of the listed hyperparameter values and keeps the one with the best cross-validated score.
+- **Random search:** tuning with a fixed budget of tries, each drawing one value per hyperparameter at random. It often finds good settings sooner than a grid.
 - **Overfitting:** the model memorizes the training rows, noise included, like learning last year's exam answers. It looks great there and does worse on new data.
 - **Regularization:** a penalty during training that keeps a model simple, which limits overfitting.
 - **Dropout:** switching off random units of a neural network during training, so it memorizes less.
@@ -147,6 +149,8 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Gradient / backpropagation:** the gradient says which way and how far to nudge each weight to lower the loss. Backpropagation computes it from the output back.
 - **CNN:** a convolutional neural network, built for images. It scans small patches of the image for patterns.
 - **Transfer learning / feature extractor:** reuse a trained network's frozen layers to turn inputs into features for a new task.
+- **Anomaly detection / isolation forest:** finding rows unlike the rest, with no labels. An isolation forest splits rows at random again and again, and an unusual row ends up alone after few splits.
+- **Autoencoder / rebuild error:** a network that squeezes each row through a narrow middle layer and rebuilds it. The rebuild error is the gap between a row and its copy, and a large one marks a row that breaks the usual pattern.
 - **Transformer:** the network design behind most language models. It weighs which earlier tokens matter for each new one.
 - **Derivative / differential equation:** a derivative is a rate of change, such as speed for position. A differential equation links a quantity to its derivatives, as laws of motion do.
 - **Physics-informed neural network (PINN) / extrapolation:** a network whose loss also counts how far it is from obeying a known equation. That keeps it sensible in extrapolation: predicting beyond the range of the data.

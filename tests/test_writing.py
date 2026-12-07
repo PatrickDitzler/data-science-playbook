@@ -21,7 +21,7 @@ BANNED = re.compile(
 BRITISH = re.compile(
     r"\b(colours?|behaviours?|favour\w*|organis\w*|summaris\w*|recognis\w*|"
     r"visualis\w*|catalogue|licences?|modelling|labelled|centre|analysed?|normalis\w*|"
-    r"optimis\w*|standardis\w*|minimis\w*|maximis\w*|categoris\w*|memoris\w*|generalis\w*|"
+    r"optimis(?:e|ed|es|er|ers|ing|ation|ations)\b|standardis\w*|minimis\w*|maximis\w*|categoris\w*|memoris\w*|generalis\w*|"
     r"prioritis\w*|regularis\w*|learnt|whilst)\b",
     re.IGNORECASE,
 )
