@@ -90,6 +90,8 @@ tests/      checks that keep it all working
 * [Local or cloud](docs/local-vs-cloud.md): when a laptop is enough, and when it is not.
 * AI assistants: most tools read [AGENTS.md](AGENTS.md) on their own.
   [docs/ai-tools.md](docs/ai-tools.md) covers yours, and [ai/README.md](ai/README.md) lists the skills.
+* [Responsible data](docs/responsible-data.md): keeping personal data safe, checking who a model works badly for, and writing down the limits.
+* [Starting a data practice](docs/reading.md): a short reading list, with one line on why each link is worth your time.
 
 ## License
 
