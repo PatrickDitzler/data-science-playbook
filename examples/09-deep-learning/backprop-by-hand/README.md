@@ -3,6 +3,7 @@
 Libraries such as Keras train a neural network inside one call, so you never see how it learns from its mistakes.
 This example trains a tiny network (3 inputs, 2 hidden units, 1 output) and writes out by name every gradient it needs.
 It then rewrites the same method with arrays and checks both versions, as the [notebook](notebook.ipynb) shows step by step.
+This is an optional deep dive: it shows how a method works inside, and you do not need it to use the templates.
 
 ## What you'll learn
 - How a neural network, a chain of simple sums with adjustable weights, turns inputs into a prediction (the forward pass).

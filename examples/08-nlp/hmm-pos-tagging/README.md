@@ -3,6 +3,7 @@
 A program that reads text often needs to know which words are nouns, verbs, and so on.
 This example tags each word with a hidden Markov model trained on the Brown corpus, and measures how much the guess for unseen words moves the score.
 It compares four ways to turn word counts into probabilities, and builds its own decoder checked against NLTK, as the [notebook](notebook.ipynb) shows in detail.
+This is an optional deep dive: it shows how a method works inside, and you do not need it to use the templates.
 
 ## What you'll learn
 - How a hidden Markov model (HMM) tags words: it treats the tags as hidden and the words as what you can see.

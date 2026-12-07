@@ -49,6 +49,10 @@ def projects_dir() -> Path:
     return settings.ROOT / "projects"
 
 
+#: where the docs say how to keep your own projects safe
+OWN_WORK = "docs/templates.md#where-your-own-work-lives"
+
+
 def brief() -> Path:
     """Return the decision brief that every new project starts with."""
     return templates_dir() / "decision_brief.md"
@@ -158,6 +162,7 @@ def main(argv: list[str] | None = None) -> None:
         file = _show(target / Path(args.template).with_suffix(".py").name)
         print(f"Created {_show(target)}")
         print(f"Next: edit the CONFIG cell in {file}, then run: uv run dskit run {file}")
+        print(f"Git ignores {_show(target)}; to keep it safe, see {OWN_WORK}")
 
 
 if __name__ == "__main__":

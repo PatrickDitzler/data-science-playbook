@@ -40,6 +40,7 @@ Do the same in your own work, in three places:
 - **Model card:** a short document that travels with a model.
   It says what the model is for, how well it does and for whom, and where not to use it.
   Its "Not for" and "Limits" parts repeat the limits lines from the Findings.
+  Start from the [model card template](../templates/model_card.md).
 - **Datasheet:** the same idea for a dataset: where it came from, who is in it, and what it should not be used for.
 
 A limit you write down is one the next person does not have to find the hard way.

@@ -4,6 +4,7 @@ You have ten noisy measurements of the start of a motion, and you want to know w
 This example compares three models on a damped swing, such as a pendulum slowed by friction.
 The models are a plain network, a curve fit that knows the exact formula, and a physics-informed network that also learns the friction.
 The last part shows where the method breaks, and the [notebook](notebook.ipynb) has the detail.
+This is an optional deep dive: it shows how a method works inside, and you do not need it to use the templates.
 
 ## What you'll learn
 - How a physics-informed neural network (PINN) adds a penalty to its loss, the number training shrinks, when its curve breaks a known equation.

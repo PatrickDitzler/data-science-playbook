@@ -24,6 +24,18 @@ It saves the finished `.ipynb` next to the file:
 uv run dskit run projects/my-project/tabular_regression.py
 ```
 
+## Where your own work lives
+
+Each project you create with `dskit new` lives in `projects/<name>/` inside the playbook folder.
+Git ignores `projects/`, so nothing in it is committed or pushed, and `git pull` never touches it.
+That keeps your data and results off GitHub, but it also means git does not back them up.
+
+- Keep the brief, the notebook, and your notes in `projects/<name>/`.
+- Keep large or private data where your organization says, and point `DATA` in `CONFIG` at it.
+  `DSKIT_DATA_DIR` moves the playbook's own data folder, and `DSKIT_OUTPUT_DIR` moves where results and trained models go.
+- To keep a project for good or share it with your team, copy its folder into a repository of its own, or into your organization's shared storage.
+- Before you share anything, check it against the [responsible data](responsible-data.md) page.
+
 ## Layout of a template
 
 1. **Title and purpose:** the question it answers, the steps it takes, and the worked example that uses the same methods on real data.

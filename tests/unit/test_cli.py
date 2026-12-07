@@ -55,6 +55,7 @@ def test_new_puts_a_plain_name_under_projects(tmp_path, monkeypatch, capsys):
             "Next: edit the CONFIG cell in projects/my-project/demo.py, "
             "then run: uv run dskit run projects/my-project/demo.py"
         ),
+        f"Git ignores projects/my-project; to keep it safe, see {cli.OWN_WORK}",
     ]
 
 

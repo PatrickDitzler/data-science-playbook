@@ -1,8 +1,30 @@
 # Problem-type index
 
+## The lifecycle of a project
+
+Most projects move through the same seven stages.
+The table says what each stage is for, and where this playbook helps with it.
+
+| Stage | What you do | Where to look |
+|---|---|---|
+| 1. Frame | Agree on the decision, its owner, the metric, and the bar, before any data. | [Decision brief](../templates/decision_brief.md) |
+| 2. Get data | Find and load the data, check what it covers, and keep personal data safe. | [Bring your own data](templates.md#bring-your-own-data), [data sources](data-sources.md), [responsible data](responsible-data.md) |
+| 3. Explore | Clean, join, summarize, and plot, and check whether a difference is real. | Sections 01 and 02 below |
+| 4. Model | Fit a model and beat a simple baseline. | Sections 03 to 10 below |
+| 5. Evaluate | Score once on held-out data, with an interval, and read the misses. | [Pitfalls](pitfalls.md), [explaining models](explaining-models.md), [LLM eval first](../examples/08-nlp/llm-eval-first/README.md), [A/B test planning](../examples/02-statistics/hypothesis-testing-cookbook/README.md) |
+| 6. Ship | Hand the model over with a model card and an owner. | [After the notebook](after-the-notebook.md#hand-it-over), [model card](../templates/model_card.md) |
+| 7. Monitor | Watch inputs, outputs, and results, and notice drift. | [After the notebook](after-the-notebook.md#watch-it) |
+
+Your own projects live in `projects/`, which git ignores.
+[Where your own work lives](templates.md#where-your-own-work-lives) says how to keep it safe.
+
+## Find a template by question
+
 Start from the question you are asking.
 Each section lists the templates to copy with `uv run dskit new <category>/<template> <name>`.
 It also lists worked examples that use the same methods on real data, and the `dskit` functions that do the work (for code readers).
+Examples marked optional deep dive build a method by hand to show how it works inside.
+You do not need them to use the templates, so skip them on a first pass.
 Every template folder has an `AGENTS.md` with the steps, what a good result looks like, and what to watch out for.
 Every template runs the same way on a laptop, a rented cloud machine, or a cluster.
 See [local or cloud](local-vs-cloud.md).
@@ -37,7 +59,7 @@ Key functions: `dskit.stats.tests` (`compare_groups`, `cohens_d`, `tukey_hsd`), 
 | `03-regression/tabular_regression` | prediction: beat the average, tune, test once |
 | `03-regression/ols_diagnostics` | explanation: OLS regression, VIF, residuals, prediction ranges |
 
-Examples: `examples/03-regression/early-warning-grades`, `examples/03-regression/credit-balance-diagnostics`, `examples/03-regression/linear-regression-first-principles`.
+Examples: `examples/03-regression/early-warning-grades`, `examples/03-regression/credit-balance-diagnostics`, `examples/03-regression/linear-regression-first-principles` (optional deep dive).
 Key functions: `dskit.tabular.pipelines`, `dskit.tabular.model_selection`, `dskit.tabular.metrics.regression_report`, `dskit.tabular.diagnostics`, `dskit.tabular.ols`.
 
 ## 04 Classification: "predict yes or no"
@@ -66,7 +88,7 @@ Key functions: `dskit.cluster.segmentation`.
 |---|---|
 | `06-dimensionality-reduction/embed_and_plot` | PCA directions, plus PCA and t-SNE maps |
 
-Examples: `examples/06-dimensionality-reduction/pca-from-scratch`, `examples/06-dimensionality-reduction/pca-tsne-visualisation`.
+Examples: `examples/06-dimensionality-reduction/pca-from-scratch` (optional deep dive), `examples/06-dimensionality-reduction/pca-tsne-visualisation`.
 Key functions: `dskit.reduce.pca`.
 
 ## 07 Time series: "forecast the next values"
@@ -83,7 +105,7 @@ Key functions: `dskit.timeseries.smoothing`, `dskit.timeseries.trend`, `dskit.ti
 | `08-nlp/text_classification` | sort text into labels, against a baseline |
 | `08-nlp/feedback_themes` | themes in unlabeled messages, and their trends |
 
-Examples: `examples/08-nlp/movie-review-sentiment`, `examples/08-nlp/ngram-language-models`, `examples/08-nlp/hmm-pos-tagging`, `examples/08-nlp/feedback-themes`, `examples/08-nlp/llm-eval-first`.
+Examples: `examples/08-nlp/movie-review-sentiment`, `examples/08-nlp/ngram-language-models` (optional deep dive), `examples/08-nlp/hmm-pos-tagging` (optional deep dive), `examples/08-nlp/feedback-themes`, `examples/08-nlp/llm-eval-first`.
 Key functions: `dskit.nlp.themes`, `dskit.nlp.text`, `dskit.nlp.classify`, `dskit.nlp.ngram`, `dskit.nlp.hmm`, `dskit.nlp.transformer`, `dskit.llm`.
 
 ## 09 Deep learning: "a neural network, from the inside"
@@ -93,7 +115,7 @@ Key functions: `dskit.nlp.themes`, `dskit.nlp.text`, `dskit.nlp.classify`, `dski
 
 For tables, use `04-classification/keras_tabular_classifier`.
 
-Examples: `examples/09-deep-learning/backprop-by-hand`, `examples/09-deep-learning/transfer-learning`, `examples/09-deep-learning/physics-informed-network`.
+Examples: `examples/09-deep-learning/backprop-by-hand` (optional deep dive), `examples/09-deep-learning/transfer-learning`, `examples/09-deep-learning/physics-informed-network` (optional deep dive).
 Key functions: `dskit.deep.backprop`, `dskit.deep.training`, `dskit.deep.keras_tabular`, `dskit.deep.pinn`.
 
 ## 10 Model fine-tuning: "adapt an open-weight model to my data"
