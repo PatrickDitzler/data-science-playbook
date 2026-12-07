@@ -22,6 +22,7 @@ The data is an unweighted 1994 sample, with 50K in 1994 dollars, so it does not 
 - Data: UCI Adult (Census Income) via OpenML (CC BY 4.0).
   `uv run poe fetch` downloads it.
   A 2,000-row sample is committed in `data/sample/`.
+- Model card: [`model_card.md`](model_card.md), what the model is for, how well it does, and its limits.
 - Template: [`templates/04-classification/binary_classification.py`](../../../templates/04-classification/binary_classification.py)
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
 
