@@ -52,11 +52,11 @@ GUIDED = {
 }
 
 
-def test_home_lists_all_ten_sections():
+def test_home_lists_every_section():
     content, _ = guide_modules()
     at = run("Home.py")
     assert at.title[0].value == "Data Science Playbook"
-    assert len(content.SECTIONS) == 10
+    assert len(content.SECTIONS) == 11
     shown = " ".join(m.value for m in at.markdown)
     for number, section in enumerate(content.SECTIONS, start=1):
         assert f"{number:02d}. {section['title']}" in shown
