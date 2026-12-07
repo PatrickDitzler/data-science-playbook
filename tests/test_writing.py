@@ -1,0 +1,102 @@
+"""The writing rules in ai/skills/write-clearly.md, checked cheaply on every markdown file."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+
+import pytest
+
+from dskit import settings
+
+ROOT = settings.ROOT
+#: the skill lists the banned words itself
+EXEMPT = {"ai/skills/write-clearly.md"}
+BANNED = re.compile(
+    r"\b(delve|leverage|utilize|robust|seamless(?:ly)?|powerful|crucial|comprehensive|simply|"
+    r"easily|obviously|of course|best practices|under the hood|game-changer|cutting-edge|"
+    r"state-of-the-art|it's worth noting|it's important to note)\b",
+    re.IGNORECASE,
+)
+BRITISH = re.compile(
+    r"\b(colours?|behaviours?|favour\w*|organis\w*|summaris\w*|recognis\w*|"
+    r"visualis\w*|catalogue|licences?|modelling|labelled|centre|analysed?|normalis\w*|"
+    r"optimis\w*|standardis\w*|minimis\w*|maximis\w*|categoris\w*|memoris\w*|generalis\w*|"
+    r"prioritis\w*|regularis\w*|learnt|whilst)\b",
+    re.IGNORECASE,
+)
+#: stock call-out lines dropped into a page; say a pointer once, in a sentence that fits
+CALLOUT = re.compile(
+    r"unknown word\?|unfamiliar word\?|new to (?:this|these) (?:word|term)s?\?|"
+    r"^\W*(?:see|check) the glossary\W*$|^\W*terms: \[glossary\]|^\W*(?:tip|note|reminder|pro tip)\W*:",
+    re.IGNORECASE | re.MULTILINE,
+)
+README_HEADINGS = ["What you'll learn", "Result", "Terms", "Files and data", "Run it"]
+
+
+def markdown_files():
+    out = subprocess.run(
+        ["git", "ls-files", "*.md"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    return [p for p in out if p not in EXEMPT]
+
+
+def prose(text: str) -> str:
+    """The text a reader sees as words: no code, no link targets, no inline code."""
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"`[^`]*`", "", text)
+    text = re.sub(r"\]\([^)]*\)", "]", text)
+    return re.sub(r"https?://\S+", "", text)
+
+
+def slug(heading: str) -> str:
+    return re.sub(r"[^a-z0-9 -]", "", heading.strip().lower()).replace(" ", "-")
+
+
+@pytest.mark.parametrize("path", markdown_files())
+def test_no_banned_words_or_british_spelling(path):
+    text = prose((ROOT / path).read_text(encoding="utf-8"))
+    assert not BANNED.findall(text), f"{path}: banned words {BANNED.findall(text)}"
+    assert not BRITISH.findall(text), f"{path}: British spelling {BRITISH.findall(text)}"
+
+
+def test_glossary_links_resolve():
+    glossary = (ROOT / "docs" / "glossary.md").read_text(encoding="utf-8")
+    anchors = {slug(h) for h in re.findall(r"^#+ (.+)$", glossary, re.MULTILINE)}
+    files = markdown_files()
+    files += [p.relative_to(ROOT).as_posix() for p in ROOT.glob("examples/*/*/notebook.py")]
+    files += [p.relative_to(ROOT).as_posix() for p in ROOT.glob("templates/*/*.py")]
+    broken = [
+        f"{path}: #{anchor}"
+        for path in files
+        for anchor in re.findall(
+            r"glossary\.md#([\w-]+)", (ROOT / path).read_text(encoding="utf-8")
+        )
+        if anchor not in anchors
+    ]
+    assert not broken, broken
+
+
+@pytest.mark.parametrize(
+    "readme", sorted(ROOT.glob("examples/*/*/README.md")), ids=lambda p: p.parent.name
+)
+def test_example_readme_has_the_standard_headings(readme):
+    found = re.findall(r"^## (.+)$", readme.read_text(encoding="utf-8"), re.MULTILINE)
+    assert found == README_HEADINGS, f"{readme.parent.name}: {found}"
+
+
+def text_files():
+    sources = subprocess.run(
+        ["git", "ls-files", "examples/*.py", "templates/*.py", "app/*.py"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    return markdown_files() + sources
+
+
+@pytest.mark.parametrize("path", text_files())
+def test_no_stock_callout_lines(path):
+    text = (ROOT / path).read_text(encoding="utf-8")
+    assert not CALLOUT.findall(text), f"{path}: stock call-out {CALLOUT.findall(text)}"

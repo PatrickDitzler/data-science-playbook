@@ -16,7 +16,7 @@ AGENTS_DIR = AI / "agents"
 SKILLS_DIR = AI / "skills"
 PITFALLS = ROOT / "docs" / "pitfalls.md"
 
-SKILLS = {"start-project", "check-data", "review-analysis", "explain-results"}
+SKILLS = {"start-project", "check-data", "review-analysis", "explain-results", "write-clearly"}
 REVIEWERS = {"leakage-auditor", "fit-auditor", "evaluation-skeptic", "stats-skeptic"}
 LOCAL_HEADINGS = [
     "Use this when",
@@ -25,7 +25,8 @@ LOCAL_HEADINGS = [
     "A good result looks like",
     "Watch out for",
 ]
-LINE_LIMITS = {"AGENTS.md": 80, "docs/pitfalls.md": 150, "docs/glossary.md": 100}
+#: pitfalls and the glossary grew when every entry got the plain-words layout (plan section 22)
+LINE_LIMITS = {"AGENTS.md": 80, "docs/pitfalls.md": 300, "docs/glossary.md": 160}
 PATH_PREFIXES = ("ai/", "app/", "data/", "docs/", "examples/", "src/", "templates/", "tests/")
 #: git-ignored folders the scripts and notebooks create; a fresh clone does not have them
 LOCAL_ONLY = ("data/raw/", "data/processed/", "data/outputs/")
