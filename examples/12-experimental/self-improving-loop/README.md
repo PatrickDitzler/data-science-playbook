@@ -1,6 +1,7 @@
 # A loop that improves its own settings (experimental)
 
-This example is an experiment: a loop that tries to improve a model with no person in between.
+This example runs an automated search over a model's settings; it is not a system that makes itself smarter.
+It is an experiment, an idea to explore and not a recommended practice.
 A proposer suggests one change to the model's settings, the loop trains the model within a fixed budget, and it keeps the change only if the validation score improves.
 It is an automated search over settings, not a system that makes itself smarter, as the [notebook](notebook.ipynb) shows in detail.
 

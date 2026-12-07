@@ -9,8 +9,9 @@
 # %% [markdown]
 # # A loop that improves its own settings (experimental)
 #
-# This notebook is an experiment. It builds a loop that tries to improve a model with no
-# person in between:
+# This notebook runs an automated search over a model's settings; it is not a system that
+# makes itself smarter. It is an experiment: an idea to explore, not a recommended
+# practice. It builds a loop that tries to improve a model with no person in between:
 # 1. A proposer suggests one change to the model's settings.
 # 2. The loop trains the model with the new settings, within a fixed budget.
 # 3. It keeps the change only if the validation score improves, and otherwise throws it
