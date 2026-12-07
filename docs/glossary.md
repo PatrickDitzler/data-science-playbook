@@ -109,6 +109,9 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Holm / Bonferroni correction:** ways to raise the bar for "significant" when you run many tests. Bonferroni divides alpha by the number of tests. Holm does it step by step and misses fewer real effects.
 - **Confounder:** a third factor that influences both things you compare. It can make a link appear where there is no cause.
 - **Weighted estimate:** an average where each row counts by how many people it stands for (survey weights). It corrects for groups the sample covers too much or too little.
+- **A/B test:** an experiment that splits people at random into two groups, shows each a different version, and compares an outcome such as the sign-up rate. Random assignment is what lets a gap be read as the effect of the change.
+- **Power / minimum detectable effect:** power is how often a test finds a real effect of a given size, usually set at 80%. The minimum detectable effect is the smallest effect the test finds that often, with the sample you have.
+- **Peeking:** checking a test's p-value again and again as data arrives, and stopping at the first small one. It makes false alarms far more common than the 5% you planned.
 
 ## Patterns, time and text
 - **Clustering:** grouping similar rows without a target. **k-means** needs you to choose the number of groups, k.

@@ -13,6 +13,8 @@ The [notebook](notebook.ipynb) has every test and the full findings.
 - How to compare three or more groups with ANOVA (analysis of variance), then compare each pair with Tukey HSD.
 - How a bootstrap confidence interval, a range of believable values, shows how far an average could move.
 - How the Holm correction keeps the false-alarm rate at 5% when you run many tests.
+- How to plan an A/B test, a randomized comparison of two versions: the smallest lift worth catching, the power to catch it, and the sample size that follows.
+- Why checking the p-value as data arrives, and stopping at the first small one, raises false alarms far above 5%.
 
 ## Result
 Diners at this waiter's tables tip a little more than the 15% rule of thumb, but the gap is too small to matter.
@@ -25,7 +27,8 @@ The result is fragile: dropping the 5 most generous tips moves p to 0.0497, only
 - Data: Palmer penguins (CC0) and restaurant tips (public example data, Bryant and Smith, 1995).
   `uv run poe fetch` loads both through seaborn.
 - Template: [`templates/02-statistics/compare_groups.py`](../../../templates/02-statistics/compare_groups.py)
+- Read more: [Trustworthy Online Controlled Experiments](https://www.cambridge.org/core/books/trustworthy-online-controlled-experiments/D97B26382EB0EB2DC2019A7A7B518F59) by Kohavi, Tang, and Xu (2020), with notes at [experimentguide.com](https://experimentguide.com/).
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
 
 ## Terms
-[hypothesis test](../../../docs/glossary.md#statistics), [p-value](../../../docs/glossary.md#statistics), [effect size](../../../docs/glossary.md#statistics), [assumption](../../../docs/glossary.md#statistics), [t-test](../../../docs/glossary.md#statistics), [ANOVA](../../../docs/glossary.md#statistics), [confidence interval](../../../docs/glossary.md#statistics), [Holm correction](../../../docs/glossary.md#statistics), [standard deviation](../../../docs/glossary.md#statistics)
+[hypothesis test](../../../docs/glossary.md#statistics), [p-value](../../../docs/glossary.md#statistics), [effect size](../../../docs/glossary.md#statistics), [assumption](../../../docs/glossary.md#statistics), [t-test](../../../docs/glossary.md#statistics), [ANOVA](../../../docs/glossary.md#statistics), [confidence interval](../../../docs/glossary.md#statistics), [Holm correction](../../../docs/glossary.md#statistics), [standard deviation](../../../docs/glossary.md#statistics), [A/B test](../../../docs/glossary.md#statistics), [power and minimum detectable effect](../../../docs/glossary.md#statistics), [peeking](../../../docs/glossary.md#statistics)
