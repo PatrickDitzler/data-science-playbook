@@ -16,11 +16,13 @@ Example: "Recognize which of ten objects is in each small photo."
    | Your situation | Template |
    |---|---|
    | A neural network on a table | `04-classification/keras_tabular_classifier` |
+   | Sort images into classes | `09-deep-learning/image_classifier` |
+   | Flag unusual rows with no labels | `12-anomaly-detection/autoencoder_anomalies` (its own category) |
    | Few measurements plus a known equation | `09-deep-learning/physics_informed_network` |
 2. Fit the simple baseline first (`04-classification/binary_classification`, or a curve fit for a PINN), then run `uv run dskit new <category>/<template> projects/<name>` and fill in `CONFIG`.
 3. Fix the [seed](../../docs/glossary.md#data-and-set-up) with `dskit.deep.training.set_seed`, and keep a [validation](../../docs/glossary.md#splitting-and-validation) split, rows held back from training.
 4. Train with `dskit.deep.training.early_stopping`, read the learning curves (`dskit.deep.training.plot_history`) before any score, then score once on the test set.
-5. Images: reuse a trained network's frozen layers (`examples/09-deep-learning/transfer-learning`).
+5. Images: reuse a pretrained network's frozen layers and beat a pixel baseline.
 6. PINN: write your equation, hold back the last measurements, and try two or three physics weights.
 
 ## A good result looks like

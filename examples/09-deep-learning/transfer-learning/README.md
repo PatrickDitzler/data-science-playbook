@@ -21,9 +21,9 @@ With only three unseen classes, a gap like that is common by chance, so the two 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
 - Data: CIFAR-10 (Krizhevsky, 2009) via `keras.datasets.cifar10`, downloaded on first use by `uv run poe fetch`.
-- Template: none, because the notebook's Reuse section describes the pattern to reuse.
+- Template: `09-deep-learning/image_classifier`.
   The example trains its own base network, so it can control which classes that network saw.
-  In real work you load a network pretrained on millions of images, such as one from `keras.applications`, and reuse it the same way.
+  The template does what you do in real work: it loads a network pretrained on ImageNet, a large set of labeled photos, from `keras.applications` and reuses it the same way.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
 
 ## Terms

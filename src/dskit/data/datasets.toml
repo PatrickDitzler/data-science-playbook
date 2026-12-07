@@ -205,3 +205,11 @@ license = "Released for research by Krizhevsky (2009)"
 commit_sample = false
 returns = "arrays"
 description = "60,000 32x32 color images in ten classes."
+
+[covertype]
+kind = "library"
+source = "sklearn.datasets.fetch_covtype"
+license = "CC BY 4.0 (UCI Machine Learning Repository; Blackard, 1998)"
+commit_sample = false
+returns = "frame"
+description = "581,012 forest plots in Colorado: elevation, slope, distances, soil and area flags, and tree cover type (1 to 7)."
