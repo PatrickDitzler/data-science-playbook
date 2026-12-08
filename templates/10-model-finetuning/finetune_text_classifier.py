@@ -104,7 +104,7 @@ df = df.dropna(subset=[CONFIG["TEXT_COLUMN"], CONFIG["LABEL_COLUMN"]])
 df[CONFIG["TEXT_COLUMN"]] = df[CONFIG["TEXT_COLUMN"]].map(data.clean_review)
 
 # The model needs labels as numbers 0, 1, 2, and so on. Keep the names to show later.
-label_names = [str(v) for v in sorted(df[CONFIG["LABEL_COLUMN"]].unique())]
+label_names = [str(label) for label in sorted(df[CONFIG["LABEL_COLUMN"]].unique())]
 df["label_id"] = df[CONFIG["LABEL_COLUMN"]].astype(str).map(label_names.index)
 print(f"{len(df):,} rows; labels: {label_names}")
 df["label_id"].map(dict(enumerate(label_names))).value_counts().to_frame("rows")
@@ -119,11 +119,11 @@ df["label_id"].map(dict(enumerate(label_names))).value_counts().to_frame("rows")
 
 # %%
 n_test = settings.pick(32, min(1_000, len(df) // 5))
-rest, test = train_test_split(
+rest_rows, test_rows = train_test_split(
     df, test_size=n_test, stratify=df["label_id"], random_state=settings.SEED
 )
-n_valid = settings.pick(32, min(500, len(rest) // 10))
-train_rows = settings.pick(64, min(CONFIG["TRAIN_ROWS"], len(rest) - n_valid))
+n_valid = settings.pick(32, min(500, len(rest_rows) // 10))
+n_train = settings.pick(64, min(CONFIG["TRAIN_ROWS"], len(rest_rows) - n_valid))
 max_length = settings.pick(64, CONFIG["MAX_LENGTH"])
 
 model, tokenizer = classifier.load_classifier(CONFIG["BASE_MODEL"], label_names)
@@ -131,20 +131,20 @@ if not settings.FAST:
     model.to(DEVICE)
     step_seconds = device.time_train_step(model, CONFIG["BATCH_SIZE"], max_length)
     estimate = device.estimate_run_seconds(
-        step_seconds, train_rows, CONFIG["BATCH_SIZE"], CONFIG["EPOCHS"],
+        step_seconds, n_train, CONFIG["BATCH_SIZE"], CONFIG["EPOCHS"],
         eval_rows=n_valid * CONFIG["EPOCHS"] + n_test,
     )  # fmt: skip
     print(f"estimated run: about {max(10, round(estimate / 600) * 10)} min")
 
-train, valid = data.training_split(rest, train_rows, n_valid, label_column="label_id")
-print(f"train {len(train):,}, validation {len(valid):,}, test {len(test):,}; "
+train_rows, valid_rows = data.training_split(rest_rows, n_train, n_valid, label_column="label_id")
+print(f"train {len(train_rows):,}, validation {len(valid_rows):,}, test {len(test_rows):,}; "
       f"max length {max_length} tokens")  # fmt: skip
 
 # %% [markdown]
 # ## Train
 
 # %%
-config = {
+run_config = {
     **CONFIG,
     "LABEL_COLUMN": "label_id",
     "LABEL_NAMES": label_names,
@@ -152,7 +152,9 @@ config = {
     "EPOCHS": settings.pick(1, CONFIG["EPOCHS"]),
     "MAX_STEPS": settings.pick(20, None),
 }
-run = classifier.train_classifier(config, train, valid, model=model, tokenizer=tokenizer)
+run = classifier.train_classifier(
+    run_config, train_rows, valid_rows, model=model, tokenizer=tokenizer
+)
 print(f"trained; saved to {run.output_dir}/")
 run.history
 
@@ -174,28 +176,32 @@ run.history
 # so that it covers the true accuracy 95 times in 100.
 
 # %%
-pred = classifier.predict_classifier(
-    run.model, tokenizer, test[CONFIG["TEXT_COLUMN"]], max_length=max_length
+predictions = classifier.predict_classifier(
+    run.model, tokenizer, test_rows[CONFIG["TEXT_COLUMN"]], max_length=max_length
 )
-interval = evaluate.accuracy_interval(pred["label"] == test["label_id"].to_numpy())
+interval = evaluate.accuracy_interval(predictions["label"] == test_rows["label_id"].to_numpy())
 print(f"test accuracy {interval['accuracy']:.3f} "
       f"(95% interval {interval['low']:.3f} to {interval['high']:.3f})")  # fmt: skip
-scores = evaluate.classification_metrics(test["label_id"], pred["label"], n_labels=len(label_names))
+scores = evaluate.classification_metrics(
+    test_rows["label_id"], predictions["label"], n_labels=len(label_names)
+)
 pd.DataFrame({"test": scores}).T
 
 # %%
-evaluate.confusion_table(test["label_id"], pred["label"], label_names)
+evaluate.confusion_table(test_rows["label_id"], predictions["label"], label_names)
 
 # %% [markdown]
 # ## Use the saved model on new text
 
 # %%
 saved_model, saved_tokenizer = classifier.load_trained_classifier(CONFIG["OUTPUT_DIR"])
-new_texts = test[CONFIG["TEXT_COLUMN"]].head(3).tolist()
-new = classifier.predict_classifier(saved_model, saved_tokenizer, new_texts, max_length=max_length)
+new_texts = test_rows[CONFIG["TEXT_COLUMN"]].head(3).tolist()
+new_predictions = classifier.predict_classifier(
+    saved_model, saved_tokenizer, new_texts, max_length=max_length
+)
 pd.DataFrame(
     {
-        "text": [t[:100] + "..." for t in new_texts],
-        "predicted": [label_names[i] for i in new["label"]],
+        "text": [text[:100] + "..." for text in new_texts],
+        "predicted": [label_names[label_id] for label_id in new_predictions["label"]],
     }
 )

@@ -113,10 +113,11 @@ df[[CONFIG["PROMPT_COLUMN"], CONFIG["RESPONSE_COLUMN"]]].head(3)
 
 # %%
 held_out = df.sample(n=settings.pick(32, min(200, len(df) // 5)), random_state=settings.SEED)
-pool = df.drop(index=held_out.index)
+train_pool = df.drop(index=held_out.index)
 max_new_tokens = settings.pick(12, 24)
-prompts, expected = held_out[CONFIG["PROMPT_COLUMN"]], held_out[CONFIG["RESPONSE_COLUMN"]]
-train_rows = settings.pick(64, CONFIG["TRAIN_PAIRS"])
+prompts = held_out[CONFIG["PROMPT_COLUMN"]]
+expected = held_out[CONFIG["RESPONSE_COLUMN"]]
+n_train = settings.pick(64, CONFIG["TRAIN_PAIRS"])
 max_length = settings.pick(64, CONFIG["MAX_LENGTH"])
 
 model, tokenizer = lora.load_causal_lm(CONFIG["BASE_MODEL"])
@@ -126,12 +127,14 @@ if not settings.FAST:
     step_seconds = device.time_train_step(probe, CONFIG["BATCH_SIZE"], max_length, task="causal_lm")
     model = probe.unload()
     estimate = device.estimate_run_seconds(
-        step_seconds, min(train_rows, len(pool)), CONFIG["BATCH_SIZE"], CONFIG["EPOCHS"]
+        step_seconds, min(n_train, len(train_pool)), CONFIG["BATCH_SIZE"], CONFIG["EPOCHS"]
     )
     print(f"estimated training: about {max(10, round(estimate / 600) * 10)} min")
 
-train = pool.sample(n=min(train_rows, len(pool)), random_state=settings.SEED)
-print(f"train {len(train):,} pairs, held out {len(held_out):,}; max length {max_length} tokens")
+train_pairs = train_pool.sample(n=min(n_train, len(train_pool)), random_state=settings.SEED)
+print(
+    f"train {len(train_pairs):,} pairs, held out {len(held_out):,}; max length {max_length} tokens"
+)
 
 # %% [markdown]
 # ## Score the base model, train the adapter, score again
@@ -150,38 +153,41 @@ print(f"train {len(train):,} pairs, held out {len(held_out):,}; max length {max_
 # be chance.
 
 # %%
-before = lora.generate(model, tokenizer, prompts, max_length=max_length,
-                       max_new_tokens=max_new_tokens)  # fmt: skip
+answers_before = lora.generate(
+    model, tokenizer, prompts, max_length=max_length, max_new_tokens=max_new_tokens
+)
 
 model = lora.attach_lora(model, CONFIG["LORA_RANK"])
 print(
     "trainable share of parameters: {trainable_share:.2%}".format(**lora.trainable_summary(model))
 )
-config = {
+run_config = {
     **CONFIG,
     "MAX_LENGTH": max_length,
     "EPOCHS": settings.pick(1, CONFIG["EPOCHS"]),
     "MAX_STEPS": settings.pick(20, None),
 }
-run = lora.train_lora(config, train, model=model, tokenizer=tokenizer)
+run = lora.train_lora(run_config, train_pairs, model=model, tokenizer=tokenizer)
 print(f"trained; adapter saved to {run.output_dir}/")
 
-after = lora.generate(run.model, tokenizer, prompts, max_length=max_length,
-                      max_new_tokens=max_new_tokens)  # fmt: skip
+answers_after = lora.generate(
+    run.model, tokenizer, prompts, max_length=max_length, max_new_tokens=max_new_tokens
+)
 
 
-def tidy(texts):  # ignore letter case and extra spaces, as exact match does
-    return [" ".join(str(t).split()).lower() for t in texts]
+def tidy(texts):
+    """Ignore letter case and extra spaces, as exact match does."""
+    return [" ".join(str(text).split()).lower() for text in texts]
 
 
-gain = evaluate.paired_difference(tidy(expected), tidy(after), tidy(before))
+gain = evaluate.paired_difference(tidy(expected), tidy(answers_after), tidy(answers_before))
 print(f"gain in exact match: {gain['difference']:+.3f} "
       f"(95% interval {gain['low']:+.3f} to {gain['high']:+.3f})")  # fmt: skip
 pd.DataFrame(
     {
         "exact match": [
-            evaluate.exact_match(before, expected),
-            evaluate.exact_match(after, expected),
+            evaluate.exact_match(answers_before, expected),
+            evaluate.exact_match(answers_after, expected),
         ],
     },
     index=["before (base model)", "after (base + LoRA)"],
@@ -190,10 +196,10 @@ pd.DataFrame(
 # %%
 pd.DataFrame(
     {
-        "prompt": [p[-120:] for p in prompts.head(5)],
+        "prompt": [prompt[-120:] for prompt in prompts.head(5)],
         "expected": expected.head(5).to_numpy(),
-        "before": before[:5],
-        "after": after[:5],
+        "before": answers_before[:5],
+        "after": answers_after[:5],
     }
 )
 

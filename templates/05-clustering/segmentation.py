@@ -75,11 +75,11 @@ import numpy as np
 import pandas as pd
 
 from dskit import settings
-from dskit.cluster import segmentation as seg
+from dskit.cluster import segmentation
 from dskit.data import load_table
 
 df = load_table(CONFIG["DATA"]).dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
-scaled = seg.scale_frame(df, CONFIG["FEATURES"])
+scaled = segmentation.scale_frame(df, CONFIG["FEATURES"])
 n_init = settings.pick(3, CONFIG["N_INIT"])  # FAST mode uses 3
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} features")
 
@@ -87,10 +87,10 @@ print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} features")
 # ## Choose k
 
 # %%
-elbow = seg.elbow_data(scaled, [1, *CONFIG["K_RANGE"]], n_init=n_init)
-silhouette = seg.silhouette_by_k(scaled, CONFIG["K_RANGE"], n_init=n_init)
+elbow = segmentation.elbow_data(scaled, [1, *CONFIG["K_RANGE"]], n_init=n_init)
+silhouette = segmentation.silhouette_by_k(scaled, CONFIG["K_RANGE"], n_init=n_init)
 fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-seg.elbow_plot(elbow, ax=axes[0])
+segmentation.elbow_plot(elbow, ax=axes[0])
 axes[1].plot(silhouette["k"], silhouette["silhouette"], marker="o")
 axes[1].set_xlabel("Number of clusters (k)")
 axes[1].set_ylabel("Mean silhouette score")
@@ -101,12 +101,12 @@ plt.show()
 # ## k-means segments
 
 # %%
-labels = seg.kmeans_clusters(scaled, CONFIG["K"], n_init=n_init)
-profile = seg.cluster_profile(df[CONFIG["FEATURES"]], labels)
+labels = segmentation.kmeans_clusters(scaled, CONFIG["K"], n_init=n_init)
+profile = segmentation.cluster_profile(df[CONFIG["FEATURES"]], labels)
 profile
 
 # %%
-seg.profile_vs_overall(profile).round(2)
+segmentation.profile_vs_overall(profile).round(2)
 
 # %%
 # k-means finds groups even in data with none. So compare with shuffled columns: each
@@ -116,35 +116,37 @@ seg.profile_vs_overall(profile).round(2)
 # 1 means the same groups, and 0 means no more alike than chance.
 rng = np.random.default_rng(settings.SEED)
 shuffled = scaled.apply(lambda column: rng.permutation(column.to_numpy()))
-check = {}
+real_vs_shuffled = {}
 for name, data in {"your data": scaled, "shuffled columns": shuffled}.items():
-    groups = seg.kmeans_clusters(data, CONFIG["K"], n_init=n_init)
-    check[name] = {
-        "silhouette": seg.silhouette_summary(data, groups).loc["overall"].item(),
-        "stability": seg.stability("k-means", data, k=CONFIG["K"], seed=settings.SEED),
+    groups = segmentation.kmeans_clusters(data, CONFIG["K"], n_init=n_init)
+    real_vs_shuffled[name] = {
+        "silhouette": segmentation.silhouette_summary(data, groups).loc["overall"].item(),
+        "stability": segmentation.stability("k-means", data, k=CONFIG["K"], seed=settings.SEED),
     }
-pd.DataFrame(check).T.round(3)
+pd.DataFrame(real_vs_shuffled).T.round(3)
 
 # %% [markdown]
 # ## Hierarchical clustering and agreement
 
 # %%
-tree = seg.hierarchical_linkage(scaled, method="ward")
-seg.dendrogram_plot(tree, k=CONFIG["K"])
+tree = segmentation.hierarchical_linkage(scaled, method="ward")
+segmentation.dendrogram_plot(tree, k=CONFIG["K"])
 plt.show()
-ward_labels = seg.cut_tree(tree, CONFIG["K"], index=scaled.index)
-agreement = seg.cross_tab(labels, ward_labels)
+ward_labels = segmentation.cut_tree(tree, CONFIG["K"], index=scaled.index)
+agreement = segmentation.cross_tab(labels, ward_labels)
 agreement
 
 # %%
-seg.best_match_overlap(agreement)
+segmentation.best_match_overlap(agreement)
 
 # %%
-seg.pca_cluster_scatter(scaled, labels)
+segmentation.pca_cluster_scatter(scaled, labels)
 plt.show()
 
 # %%
 # Compare the groups with the known groups, if you named a column.
 if CONFIG["COMPARE_WITH"]:
-    known = seg.cross_tab(labels, df[CONFIG["COMPARE_WITH"]], ("k-means", CONFIG["COMPARE_WITH"]))
+    known = segmentation.cross_tab(
+        labels, df[CONFIG["COMPARE_WITH"]], ("k-means", CONFIG["COMPARE_WITH"])
+    )
     print(known.to_string())

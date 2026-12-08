@@ -108,23 +108,23 @@ from dskit.eda.plots import confusion_heatmap
 
 set_seed(settings.SEED)
 pd.set_option("display.precision", 3)
+
 images = load_dataset(CONFIG["DATA"])
-x_train, y_train = (
-    images["x_train"][: CONFIG["MAX_TRAIN"]],
-    images["y_train"][: CONFIG["MAX_TRAIN"]],
-)
-x_test, y_test = images["x_test"][: CONFIG["MAX_TEST"]], images["y_test"][: CONFIG["MAX_TEST"]]
-y_train, y_test = y_train.astype(int).ravel(), y_test.astype(int).ravel()
-names = CONFIG["CLASS_NAMES"]
+x_train = images["x_train"][: CONFIG["MAX_TRAIN"]]
+y_train = images["y_train"][: CONFIG["MAX_TRAIN"]].astype(int).ravel()
+x_test = images["x_test"][: CONFIG["MAX_TEST"]]
+y_test = images["y_test"][: CONFIG["MAX_TEST"]].astype(int).ravel()
+class_names = CONFIG["CLASS_NAMES"]
 print(f"train images: {len(x_train):,}, test images: {len(x_test):,}, size {x_train.shape[1:]}")
-pd.Series(y_train).map(dict(enumerate(names))).value_counts().rename("training images")
+pd.Series(y_train).map(dict(enumerate(class_names))).value_counts().rename("training images")
 
 # %%
-fig, axes = plt.subplots(2, len(names), figsize=(1.5 * len(names), 3.4))
-for label, name in enumerate(names):
-    for row, idx in enumerate(np.flatnonzero(y_train == label)[:2]):
-        axes[row, label].imshow(x_train[idx])
-    axes[0, label].set_title(name, fontsize=10)
+fig, axes = plt.subplots(2, len(class_names), figsize=(1.5 * len(class_names), 3.4))
+for label, class_name in enumerate(class_names):
+    first_two = np.flatnonzero(y_train == label)[:2]
+    for row, image_index in enumerate(first_two):
+        axes[row, label].imshow(x_train[image_index])
+    axes[0, label].set_title(class_name, fontsize=10)
 for ax in axes.ravel():
     ax.set_xticks([])
     ax.set_yticks([])
@@ -147,10 +147,11 @@ baseline = make_pipeline(
     PCA(n_components=50, random_state=settings.SEED),
     LogisticRegression(max_iter=2_000),
 )
+# Each image becomes one row of pixels scaled to 0 to 1.
 baseline.fit(x_train.reshape(len(x_train), -1) / 255, y_train)
-baseline_pred = baseline.predict(x_test.reshape(len(x_test), -1) / 255)
-print(f"baseline test accuracy: {(baseline_pred == y_test).mean():.3f}")
-print(f"guessing at random: {1 / len(names):.3f}")
+baseline_predicted = baseline.predict(x_test.reshape(len(x_test), -1) / 255)
+print(f"baseline test accuracy: {(baseline_predicted == y_test).mean():.3f}")
+print(f"guessing at random: {1 / len(class_names):.3f}")
 
 # %% [markdown]
 # ## Turn every image into features
@@ -160,19 +161,20 @@ print(f"guessing at random: {1 / len(names):.3f}")
 # through it only once, and the stored features train the new layer quickly.
 
 # %%
-size = CONFIG["IMAGE_SIZE"]
+image_size = CONFIG["IMAGE_SIZE"]
 backbone = keras.applications.MobileNetV2(
-    input_shape=(size, size, 3), include_top=False, pooling="avg",
+    input_shape=(image_size, image_size, 3), include_top=False, pooling="avg",
     weights=settings.pick(None, "imagenet"),  # FAST mode skips the download
 )  # fmt: skip
-inputs = keras.Input(shape=x_train.shape[1:])
-x = keras.layers.Resizing(size, size)(inputs)
-x = keras.applications.mobilenet_v2.preprocess_input(x)
-extractor = keras.Model(inputs, backbone(x, training=False), name="feature_extractor")
 
-f_train = extractor.predict(x_train.astype("float32"), batch_size=128, verbose=0)
-f_test = extractor.predict(x_test.astype("float32"), batch_size=128, verbose=0)
-print(f"features per image: {f_train.shape[1]:,}")
+inputs = keras.Input(shape=x_train.shape[1:])
+resized = keras.layers.Resizing(image_size, image_size)(inputs)
+prepared = keras.applications.mobilenet_v2.preprocess_input(resized)
+extractor = keras.Model(inputs, backbone(prepared, training=False), name="feature_extractor")
+
+train_features = extractor.predict(x_train.astype("float32"), batch_size=128, verbose=0)
+test_features = extractor.predict(x_test.astype("float32"), batch_size=128, verbose=0)
+print(f"features per image: {train_features.shape[1]:,}")
 
 # %% [markdown]
 # ## Train a small new layer on the features
@@ -183,17 +185,17 @@ print(f"features per image: {f_train.shape[1]:,}")
 # your images first if they are sorted by class.
 
 # %%
-head = keras.Sequential(
+new_layer = keras.Sequential(
     [
-        keras.Input(shape=f_train.shape[1:]),
+        keras.Input(shape=train_features.shape[1:]),
         keras.layers.Dropout(CONFIG["DROPOUT"]),
-        keras.layers.Dense(len(names), activation="softmax"),
+        keras.layers.Dense(len(class_names), activation="softmax"),
     ],
     name="new_layer",
 )
-head.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
-history = head.fit(
-    f_train, y_train, validation_split=0.1, epochs=settings.pick(2, CONFIG["EPOCHS"]),
+new_layer.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+history = new_layer.fit(
+    train_features, y_train, validation_split=0.1, epochs=settings.pick(2, CONFIG["EPOCHS"]),
     batch_size=64, callbacks=[early_stopping(patience=3)], verbose=0,
 )  # fmt: skip
 print(f"trained {epochs_run(history)} epochs")
@@ -210,21 +212,28 @@ plt.show()
 # which classes get mixed up.
 
 # %%
-pred = head.predict(f_test, verbose=0).argmax(axis=1)
+predicted = new_layer.predict(test_features, verbose=0).argmax(axis=1)
+
+
+def recall_per_class(predictions):
+    """The share of each class's test images labeled right."""
+    return [(predictions[y_test == label] == label).mean() for label in range(len(class_names))]
+
+
 per_class = pd.DataFrame(
     {
-        "baseline recall": [(baseline_pred[y_test == c] == c).mean() for c in range(len(names))],
-        "pretrained recall": [(pred[y_test == c] == c).mean() for c in range(len(names))],
+        "baseline recall": recall_per_class(baseline_predicted),
+        "pretrained recall": recall_per_class(predicted),
     },
-    index=pd.Index(names, name="class"),
+    index=pd.Index(class_names, name="class"),
 )
-print(f"test accuracy: baseline {(baseline_pred == y_test).mean():.3f}, "
-      f"pretrained features {(pred == y_test).mean():.3f}")  # fmt: skip
+print(f"test accuracy: baseline {(baseline_predicted == y_test).mean():.3f}, "
+      f"pretrained features {(predicted == y_test).mean():.3f}")  # fmt: skip
 per_class
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 7))
-confusion_heatmap(confusion_matrix(y_test, pred, labels=range(len(names))), names,
+confusion_heatmap(confusion_matrix(y_test, predicted, labels=range(len(class_names))), class_names,
                   title="Pretrained features, test set", ax=ax)  # fmt: skip
 plt.tight_layout()
 plt.show()

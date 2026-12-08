@@ -88,14 +88,17 @@ plan = {"alpha": CONFIG["ALPHA"], "power": CONFIG["POWER"]}
 # smallest lift you can find against how long the test runs.
 
 # %%
-base, lift = CONFIG["BASELINE_RATE"], CONFIG["SMALLEST_LIFT"]
-needed = sample_size(base, lift, **plan)
-print(f"to find a rise from {base:.1%} to {base + lift:.1%}: {needed:,} visitors per group, "
-      f"{2 * needed:,} in all")  # fmt: skip
+baseline_rate = CONFIG["BASELINE_RATE"]
+lift = CONFIG["SMALLEST_LIFT"]
+needed = sample_size(baseline_rate, lift, **plan)
+print(f"to find a rise from {baseline_rate:.1%} to {baseline_rate + lift:.1%}: "
+      f"{needed:,} visitors per group, {2 * needed:,} in all")  # fmt: skip
+
+nearby_lifts = [lift * scale for scale in (0.5, 1, 1.5, 2)]
 pd.DataFrame(
     {
-        "lift": [lift * m for m in (0.5, 1, 1.5, 2)],
-        "visitors per group": [sample_size(base, lift * m, **plan) for m in (0.5, 1, 1.5, 2)],
+        "lift": nearby_lifts,
+        "visitors per group": [sample_size(baseline_rate, other, **plan) for other in nearby_lifts],
     }
 ).set_index("lift")
 
@@ -113,18 +116,20 @@ if CONFIG["DATA"] is None:
     rate_a, rate_b = CONFIG["DEMO_RATES"]
     print(f"demo: made-up test, true rates {rate_a:.1%} (A) and {rate_b:.1%} (B), "
           f"so the true lift is {rate_b - rate_a:.1%}")  # fmt: skip
-    group = rng.permutation(np.repeat([CONFIG["CONTROL"], CONFIG["TREATMENT"]], needed))
-    converted = rng.random(2 * needed) < np.where(group == CONFIG["CONTROL"], rate_a, rate_b)
-    df = pd.DataFrame({CONFIG["GROUP"]: group, CONFIG["OUTCOME"]: converted.astype(int)})
+    assigned = rng.permutation(np.repeat([CONFIG["CONTROL"], CONFIG["TREATMENT"]], needed))
+    true_rate = np.where(assigned == CONFIG["CONTROL"], rate_a, rate_b)
+    converted = rng.random(2 * needed) < true_rate
+    df = pd.DataFrame({CONFIG["GROUP"]: assigned, CONFIG["OUTCOME"]: converted.astype(int)})
 else:
     df = load_table(CONFIG["DATA"])
 
 groups = df.groupby(CONFIG["GROUP"])[CONFIG["OUTCOME"]].agg(visitors="size", conversions="sum")
 groups = groups.loc[[CONFIG["CONTROL"], CONFIG["TREATMENT"]]]
 groups["rate"] = groups["conversions"] / groups["visitors"]
+
 n_a, n_b = groups["visitors"]
-split_p = binomtest(int(n_a), int(n_a + n_b), 0.5).pvalue
-print(f"split: {n_a:,} and {n_b:,} visitors; p-value for an even split {split_p:.3f}")
+split_p_value = binomtest(int(n_a), int(n_a + n_b), 0.5).pvalue
+print(f"split: {n_a:,} and {n_b:,} visitors; p-value for an even split {split_p_value:.3f}")
 if n_a < needed or n_b < needed:
     print(f"warning: fewer visitors than the {needed:,} per group the plan needs")
 groups
@@ -137,19 +142,22 @@ groups
 # find with the planned power; a smaller one may well go unseen.
 
 # %%
-(conv_a, conv_b), (rate_a_seen, rate_b_seen) = groups["conversions"], groups["rate"]
+conversions_a, conversions_b = groups["conversions"]
+rate_a_seen, rate_b_seen = groups["rate"]
+seen_lift = rate_b_seen - rate_a_seen
 low, high = confint_proportions_2indep(
-    conv_b, n_b, conv_a, n_a, compare="diff", method="newcomb", alpha=CONFIG["ALPHA"]
-)
-p_value = float(two_proportion_p(conv_a, n_a, conv_b, n_b))
+    conversions_b, n_b, conversions_a, n_a, compare="diff", method="newcomb",
+    alpha=CONFIG["ALPHA"],
+)  # fmt: skip
+p_value = float(two_proportion_p(conversions_a, n_a, conversions_b, n_b))
 level = 1 - CONFIG["ALPHA"]
-print(f"lift {rate_b_seen - rate_a_seen:+.2%}, {level:.0%} interval {low:+.2%} to {high:+.2%}; "
+print(f"lift {seen_lift:+.2%}, {level:.0%} interval {low:+.2%} to {high:+.2%}; "
       f"p-value {p_value:.4f}")  # fmt: skip
-print(f"detectable lift with these visitors: {detectable_lift(base, min(n_a, n_b), **plan):.2%}")
+detectable = detectable_lift(baseline_rate, min(n_a, n_b), **plan)
+print(f"detectable lift with these visitors: {detectable:.2%}")
 
 fig, ax = plt.subplots(figsize=(7, 1.8))
-ax.errorbar(rate_b_seen - rate_a_seen, 0, xerr=[[rate_b_seen - rate_a_seen - low],
-            [high - rate_b_seen + rate_a_seen]], fmt="o", capsize=6)  # fmt: skip
+ax.errorbar(seen_lift, 0, xerr=[[seen_lift - low], [high - seen_lift]], fmt="o", capsize=6)
 ax.axvline(0, color="gray", linestyle="--", label="no change")
 ax.axvline(lift, color="green", linestyle=":", label="smallest lift worth finding")
 ax.set_yticks([])

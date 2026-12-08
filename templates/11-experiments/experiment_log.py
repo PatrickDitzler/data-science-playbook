@@ -104,8 +104,8 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 pd.set_option("display.precision", 3)
 df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TARGET"]])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 X = df[CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]]
 y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
 
@@ -148,22 +148,22 @@ def build(try_settings):
 # %%
 log = ExperimentLog(CONFIG["METRIC"])
 fitted = {}
-for i, try_settings in enumerate(CONFIG["TRIES"], start=1):
-    with log.timed(str(i), try_settings["change"]) as result:
-        pipe, columns = build(try_settings)
-        pipe.fit(X_train[columns], y_train)
-        result["score"] = score(pipe, X_val[columns], y_val)
-        result["train score"] = score(pipe, X_train[columns], y_train)
-    fitted[str(i)] = (pipe, columns)
+for try_number, try_settings in enumerate(CONFIG["TRIES"], start=1):
+    with log.timed(str(try_number), try_settings["change"]) as entry:
+        pipeline, columns = build(try_settings)
+        pipeline.fit(X_train[columns], y_train)
+        entry["score"] = score(pipeline, X_val[columns], y_val)
+        entry["train score"] = score(pipeline, X_train[columns], y_train)
+    fitted[str(try_number)] = (pipeline, columns)
 if CONFIG["SAVE_TO"]:
     print("saved to", log.save(CONFIG["SAVE_TO"]))
 log.table()
 
 # %%
-table = log.table()
+log_table = log.table()
 fig, ax = plt.subplots(figsize=(8, 4))
-ax.plot(table.index, table["train score"], "o:", label="training rows")
-ax.plot(table.index, table[CONFIG["METRIC"]], "o-", label="validation rows")
+ax.plot(log_table.index, log_table["train score"], "o:", label="training rows")
+ax.plot(log_table.index, log_table[CONFIG["METRIC"]], "o-", label="validation rows")
 ax.set_xlabel("Try")
 ax.set_ylabel(CONFIG["METRIC"])
 ax.set_title("Every try, in order")
@@ -178,13 +178,13 @@ plt.show()
 # seeing the test score, or the test set becomes a second validation set.
 
 # %%
-best = log.best()
-pipe, columns = fitted[best.name]
-test_score = score(pipe, X_test[columns], y_test)
-print(f"chosen: try {best.name} ({best['change']})")
-print(f"validation {CONFIG['METRIC']}: {best[CONFIG['METRIC']]:.3f}")
+best_try = log.best()
+pipeline, columns = fitted[best_try.name]
+test_score = score(pipeline, X_test[columns], y_test)
+print(f"chosen: try {best_try.name} ({best_try['change']})")
+print(f"validation {CONFIG['METRIC']}: {best_try[CONFIG['METRIC']]:.3f}")
 print(f"test {CONFIG['METRIC']}: {test_score:.3f}")
-print(f"validation minus test: {best[CONFIG['METRIC']] - test_score:+.3f}")
+print(f"validation minus test: {best_try[CONFIG['METRIC']] - test_score:+.3f}")
 
 # %% [markdown]
 # ## How much can choosing flatter a score?
@@ -196,5 +196,5 @@ print(f"validation minus test: {best[CONFIG['METRIC']] - test_score:+.3f}")
 # rows, mean more optimism. So a small gain on validation after many tries may be luck.
 
 # %%
-val_accuracy = accuracy_score(y_val, pipe.predict(X_val[columns]))
+val_accuracy = accuracy_score(y_val, pipeline.predict(X_val[columns]))
 best_of_many(val_accuracy, len(X_val), tries=(1, 2, 5, len(CONFIG["TRIES"]), 20, 50)).round(3)

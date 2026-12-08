@@ -88,17 +88,18 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 pd.set_option("display.precision", 4)
 df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TARGET"]])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
+
 X = df[CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]]
 y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=CONFIG["TEST_SIZE"], stratify=y, random_state=settings.SEED
 )
-folds = settings.pick(2, CONFIG["CV_FOLDS"])
-print(f"train {len(X_train):,} rows, test {len(X_test):,} rows; {folds}-fold cross-validation")
+n_folds = settings.pick(2, CONFIG["CV_FOLDS"])
+print(f"train {len(X_train):,} rows, test {len(X_test):,} rows; {n_folds}-fold cross-validation")
 
 
 # %%
@@ -122,11 +123,11 @@ def test_score(model):
 # much a score moves by chance alone, from which rows land in which fold.
 
 # %%
-default_folds = cross_val_score(
-    new_pipeline(), X_train, y_train, scoring=CONFIG["METRIC"], cv=folds
+default_scores = cross_val_score(
+    new_pipeline(), X_train, y_train, scoring=CONFIG["METRIC"], cv=n_folds
 )
-print(f"default settings: {CONFIG['METRIC']} {default_folds.mean():.4f} "
-      f"(fold spread, standard deviation {default_folds.std():.4f})")  # fmt: skip
+print(f"default settings: {CONFIG['METRIC']} {default_scores.mean():.4f} "
+      f"(fold spread, standard deviation {default_scores.std():.4f})")  # fmt: skip
 
 # %% [markdown]
 # ## Random search with a fixed budget
@@ -135,20 +136,27 @@ print(f"default settings: {CONFIG['METRIC']} {default_folds.mean():.4f} "
 # average score across folds.
 
 # %%
+# The pipeline names its model step "model", so each setting gets that prefix.
+search_space = {f"model__{setting}": values for setting, values in CONFIG["SEARCH"].items()}
 search = RandomizedSearchCV(
     new_pipeline(),
-    {f"model__{k}": v for k, v in CONFIG["SEARCH"].items()},
+    search_space,
     n_iter=settings.pick(3, CONFIG["N_TRIES"]),
     scoring=CONFIG["METRIC"],
-    cv=folds,
+    cv=n_folds,
     random_state=settings.SEED,
 )
 search.fit(X_train, y_train)
+
+
+def short_name(column):
+    """'param_model__max_depth' becomes 'max_depth', 'mean_test_score' becomes 'mean score'."""
+    return column.replace("param_model__", "").replace("_test_score", " score")
+
+
 tries = pd.DataFrame(search.cv_results_)
-setting_cols = [c for c in tries.columns if c.startswith("param_model__")]
-tries = tries[setting_cols + ["mean_test_score", "std_test_score"]].rename(
-    columns=lambda c: c.replace("param_model__", "").replace("_test_score", " score")
-)
+setting_columns = [column for column in tries.columns if column.startswith("param_model__")]
+tries = tries[setting_columns + ["mean_test_score", "std_test_score"]].rename(columns=short_name)
 tries.index = pd.RangeIndex(1, len(tries) + 1, name="try")
 tries.sort_values("mean score", ascending=False).head(10)
 
@@ -157,7 +165,7 @@ best_so_far = tries["mean score"].cummax()
 fig, ax = plt.subplots(figsize=(8, 4))
 ax.plot(tries.index, tries["mean score"], "o", color="tab:gray", label="each try")
 ax.step(tries.index, best_so_far, where="post", label="best so far")
-ax.axhline(default_folds.mean(), color="tab:red", linestyle="--", label="default settings")
+ax.axhline(default_scores.mean(), color="tab:red", linestyle="--", label="default settings")
 ax.set_xlabel("Try")
 ax.set_ylabel(f"{CONFIG['METRIC']} (cross-validated)")
 ax.set_title("Most of the gain often comes in the first few tries")
@@ -172,12 +180,17 @@ plt.show()
 # spread of the default settings. A gain smaller than that spread is not worth trusting.
 
 # %%
-gain = search.best_score_ - default_folds.mean()
-print(f"best settings: { {k.replace('model__', ''): v for k, v in search.best_params_.items()} }")
+gain = search.best_score_ - default_scores.mean()
+best_settings = {
+    setting.replace("model__", ""): value for setting, value in search.best_params_.items()
+}
+print(f"best settings: {best_settings}")
 print(f"cross-validated gain over the defaults: {gain:+.4f}")
-print(f"fold spread of the defaults: {default_folds.std():.4f}")
-print("gain is larger than the fold spread" if gain > default_folds.std()
-      else "gain is within the fold spread: tuning may not help, so prefer the defaults")  # fmt: skip
+print(f"fold spread of the defaults: {default_scores.std():.4f}")
+if gain > default_scores.std():
+    print("gain is larger than the fold spread")
+else:
+    print("gain is within the fold spread: tuning may not help, so prefer the defaults")
 
 # %% [markdown]
 # ## Test once
@@ -187,12 +200,12 @@ print("gain is larger than the fold spread" if gain > default_folds.std()
 
 # %%
 default_model = new_pipeline().fit(X_train, y_train)
-results = pd.DataFrame(
+scores = pd.DataFrame(
     {
-        "cross-validated": [default_folds.mean(), search.best_score_],
+        "cross-validated": [default_scores.mean(), search.best_score_],
         "test": [test_score(default_model), test_score(search.best_estimator_)],
     },
     index=pd.Index(["default settings", "tuned settings"], name=CONFIG["METRIC"]),
 )
-results.loc["tuned minus default"] = results.loc["tuned settings"] - results.loc["default settings"]
-results
+scores.loc["tuned minus default"] = scores.loc["tuned settings"] - scores.loc["default settings"]
+scores

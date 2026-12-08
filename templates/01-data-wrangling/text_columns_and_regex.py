@@ -54,16 +54,16 @@ import pandas as pd
 from dskit.data import load_table
 
 df = load_table(CONFIG["DATA"])
-text = CONFIG["TEXT"]
+text_column = CONFIG["TEXT"]
 print(df.shape)
-df[text].head(10)
+df[text_column].head(10)
 
 # %% [markdown]
 # ## 1. Normalize: case, surrounding spaces, repeated spaces
 
 # %%
-df[text] = df[text].str.lower().str.strip().str.replace(r"\s+", " ", regex=True)
-print("distinct values:", df[text].nunique())
+df[text_column] = df[text_column].str.lower().str.strip().str.replace(r"\s+", " ", regex=True)
+print("distinct values:", df[text_column].nunique())
 
 # %% [markdown]
 # ## 2. Split a column into parts
@@ -71,10 +71,10 @@ print("distinct values:", df[text].nunique())
 # `n=1` splits only at the first space. You get the first word and the rest.
 
 # %%
-parts = df[text].str.split(" ", n=1, expand=True)
+parts = df[text_column].str.split(" ", n=1, expand=True)
 df["first_word"] = parts[0]
 df["rest"] = parts[1]
-df[[text, "first_word", "rest"]].head()
+df[[text_column, "first_word", "rest"]].head()
 
 # %% [markdown]
 # ## 3. Fix misspellings with a mapping
@@ -82,14 +82,14 @@ df[[text, "first_word", "rest"]].head()
 # `replace` with a dictionary changes only exact matches. Other values stay the same.
 
 # %%
-before = df["first_word"].nunique()
+n_before = df["first_word"].nunique()
 df["first_word"] = df["first_word"].replace(CONFIG["FIXES"])
-print(f"distinct first words: {before} -> {df['first_word'].nunique()}")
+print(f"distinct first words: {n_before} -> {df['first_word'].nunique()}")
 
 # %%
-top = df["first_word"].value_counts().head(15)
+top_words = df["first_word"].value_counts().head(15)
 fig, ax = plt.subplots(figsize=(8, 5))
-top.sort_values().plot.barh(ax=ax)
+top_words.sort_values().plot.barh(ax=ax)
 ax.set_title("Most common first words", fontsize=14, fontweight="bold")
 ax.set_xlabel("Rows")
 plt.tight_layout()
@@ -101,9 +101,9 @@ plt.show()
 # `\b` marks a word boundary, so `sw` matches the word "sw" but not "swift".
 
 # %%
-df["has_keyword"] = df[text].str.contains(CONFIG["KEYWORD_PATTERN"], regex=True, na=False)
+df["has_keyword"] = df[text_column].str.contains(CONFIG["KEYWORD_PATTERN"], regex=True, na=False)
 print("rows matching the pattern:", int(df["has_keyword"].sum()))
-df.loc[df["has_keyword"], text].head()
+df.loc[df["has_keyword"], text_column].head()
 
 # %% [markdown]
 # ## 5. Extract with named groups
@@ -112,8 +112,9 @@ df.loc[df["has_keyword"], text].head()
 # pull out the text in parentheses, and the first number anywhere in the text.
 
 # %%
-extracted = df[text].str.extract(r"\((?P<in_brackets>[^)]+)\)")
-extracted["first_number"] = df[text].str.extract(r"(?P<n>\d+(?:\.\d+)?)")["n"].astype(float)
+extracted = df[text_column].str.extract(r"\((?P<in_brackets>[^)]+)\)")
+numbers = df[text_column].str.extract(r"(?P<n>\d+(?:\.\d+)?)")
+extracted["first_number"] = numbers["n"].astype(float)
 print("rows with text in brackets:", int(extracted["in_brackets"].notna().sum()))
 print("rows containing a number:  ", int(extracted["first_number"].notna().sum()))
 extracted.dropna(how="all").head()
@@ -122,8 +123,8 @@ extracted.dropna(how="all").head()
 # ## 6. Length and word counts
 
 # %%
-df["n_chars"] = df[text].str.len()
-df["n_words"] = df[text].str.count(r"\S+")
+df["n_chars"] = df[text_column].str.len()
+df["n_words"] = df[text_column].str.count(r"\S+")
 df[["n_chars", "n_words"]].describe().round(2)
 
 # %% [markdown]
@@ -134,10 +135,12 @@ df[["n_chars", "n_words"]].describe().round(2)
 # number column into text first. Then it reads it back and checks nothing changed.
 
 # %%
-as_text = df[CONFIG["NUMBER"]].map(lambda v: f"${v:,.2f}" if pd.notna(v) else None)
+as_text = df[CONFIG["NUMBER"]].map(lambda value: f"${value:,.2f}" if pd.notna(value) else None)
 parsed = pd.to_numeric(as_text.str.replace(r"[^\d.\-]", "", regex=True))
 print(as_text.head(3).tolist())
-print("round trip exact:", bool(((parsed - df[CONFIG["NUMBER"]]).abs() < 1e-9).all()))
+
+round_trip_gap = (parsed - df[CONFIG["NUMBER"]]).abs()
+print("round trip exact:", bool((round_trip_gap < 1e-9).all()))
 
 # %% [markdown]
 # ## 8. Store repeated strings as a category

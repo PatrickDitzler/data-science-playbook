@@ -83,22 +83,26 @@ if CONFIG["DATA"] in registered():
 else:
     workbook = load_table(CONFIG["DATA"], sheet_name=None)
 sheets = normalise_names(workbook)
-pd.DataFrame(
-    {name: {"rows": len(df), "columns": ", ".join(df.columns[:8])} for name, df in sheets.items()}
-).T
+
+overview = {}
+for name, sheet in sheets.items():
+    overview[name] = {"rows": len(sheet), "columns": ", ".join(sheet.columns[:8])}
+pd.DataFrame(overview).T
 
 # %% [markdown]
 # ## Summarize one sheet and join it to another
 
 # %%
-spec = CONFIG["SUMMARY"]
-summary = sheets[spec["sheet"]].groupby(spec["by"]).agg(**spec["aggs"]).reset_index()
-merge = CONFIG["MERGE"]
+summary_spec = CONFIG["SUMMARY"]
+summary_sheet = sheets[summary_spec["sheet"]]
+summary = summary_sheet.groupby(summary_spec["by"]).agg(**summary_spec["aggs"]).reset_index()
+
+merge_spec = CONFIG["MERGE"]
 joined = summary.merge(
-    sheets[merge["sheet"]][merge["columns"]],
-    left_on=merge["left_on"],
-    right_on=merge["right_on"],
-    how=merge["how"],
+    sheets[merge_spec["sheet"]][merge_spec["columns"]],
+    left_on=merge_spec["left_on"],
+    right_on=merge_spec["right_on"],
+    how=merge_spec["how"],
 )
 print(f"summary rows: {len(summary):,}; after the join: {len(joined):,}")
 joined.head(10)
@@ -114,20 +118,23 @@ joined.head(10)
 # - One 0/1 column per letter: keeps the meaning of each letter, in few columns.
 
 # %%
-cat = CONFIG["CATEGORICAL"]
-codes = sheets[cat["sheet"]][cat["column"]]
+code_spec = CONFIG["CATEGORICAL"]
+codes = sheets[code_spec["sheet"]][code_spec["column"]]
 
 # 1. One whole number per code. Missing values get the next number, so no row is lost.
 # That number is a label, not a size.
-mapping = {value: i for i, value in enumerate(sorted(codes.dropna().unique()), start=1)}
+sorted_codes = sorted(codes.dropna().unique())
+mapping = {code: number for number, code in enumerate(sorted_codes, start=1)}
 as_integer = codes.map(mapping).fillna(len(mapping) + 1).astype(int)
 
 # 2. One 0/1 column per code (one-hot). The first code is dropped and becomes the
 # reference that the others are compared with.
-as_dummies = pd.get_dummies(codes, prefix=cat["column"], dtype=int).iloc[:, 1:]
+as_dummies = pd.get_dummies(codes, prefix=code_spec["column"], dtype=int).iloc[:, 1:]
 
 # 3. One 0/1 column per letter position. A missing code stays missing (<NA>).
-as_components = split_and_encode_letters(codes, cat["positives"], cat["component_names"])
+as_components = split_and_encode_letters(
+    codes, code_spec["positives"], code_spec["component_names"]
+)
 
 print(f"integer: 1 column ({len(mapping)} codes); dummies: {as_dummies.shape[1]} columns; "
       f"components: {as_components.shape[1]} columns")  # fmt: skip
@@ -141,17 +148,17 @@ known = as_components.dropna()
 # ## Band a numeric column
 
 # %%
-bands = CONFIG["BANDS"]
-banded = sheets[bands["sheet"]][[bands["column"]]].copy()
+band_spec = CONFIG["BANDS"]
+banded = sheets[band_spec["sheet"]][[band_spec["column"]]].copy()
 banded["band"] = pd.cut(
-    banded[bands["column"]], bins=bands["bins"], labels=bands["labels"], right=True
+    banded[band_spec["column"]], bins=band_spec["bins"], labels=band_spec["labels"], right=True
 )
 band_share = banded["band"].value_counts(normalize=True).sort_index() * 100
 
 fig, ax = plt.subplots(figsize=(7, 4))
 ax.bar(band_share.index.astype(str), band_share.to_numpy(), color="tab:blue")
-ax.set_xlabel(bands["column"])
+ax.set_xlabel(band_spec["column"])
 ax.set_ylabel("% of rows")
-ax.set_title(f"{bands['column']} bands in {bands['sheet']}")
+ax.set_title(f"{band_spec['column']} bands in {band_spec['sheet']}")
 plt.tight_layout()
 plt.show()

@@ -108,6 +108,7 @@ if CONFIG["ROWS"]:
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.reset_index(drop=True)
+
 features = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number").dropna(axis=1)
 labels = None
 if CONFIG["CHECK_COLUMN"]:
@@ -144,21 +145,21 @@ plt.show()
 
 # %%
 pca = fit_pca(X, CONFIG["PCA_VARIANCE"])
+pca_rebuilt = pca.inverse_transform(pca.transform(X))
 scores = {
     "autoencoder": rebuild_error(X, model.predict(X, verbose=0)),
-    f"PCA ({pca.n_components_} directions)": rebuild_error(
-        X, pca.inverse_transform(pca.transform(X))
-    ),
+    f"PCA ({pca.n_components_} directions)": rebuild_error(X, pca_rebuilt),
     "isolation forest": forest_scores(X),
 }
 print(f"autoencoder middle layer: {CONFIG['BOTTLENECK']} numbers per row")
 print(f"PCA keeps {pca.n_components_} directions for {CONFIG['PCA_VARIANCE']:.0%} of the spread")
 
 fig, axes = plt.subplots(1, 3, figsize=(15, 3.6))
-for ax, (name, s) in zip(axes, scores.items(), strict=True):
-    ax.hist(s, bins=60, color="tab:blue")
-    ax.axvline(flag_top(s, CONFIG["FLAG_SHARE"])[1], color="tab:red", linestyle="--")
-    ax.set_title(name)
+for ax, (method, row_scores) in zip(axes, scores.items(), strict=True):
+    _, cutoff = flag_top(row_scores, CONFIG["FLAG_SHARE"])
+    ax.hist(row_scores, bins=60, color="tab:blue")
+    ax.axvline(cutoff, color="tab:red", linestyle="--")
+    ax.set_title(method)
     ax.set_xlabel("score (dashed: flag cutoff)")
 axes[0].set_ylabel("Rows")
 plt.tight_layout()
@@ -172,10 +173,17 @@ plt.show()
 # overlap means the methods see different kinds of "unusual", not that one is wrong.
 
 # %%
-flags = {name: flag_top(s, CONFIG["FLAG_SHARE"])[0] for name, s in scores.items()}
-overlap = pd.DataFrame(
-    {a: {b: int((fa & fb).sum()) for b, fb in flags.items()} for a, fa in flags.items()}
-)
+flags = {
+    method: flag_top(row_scores, CONFIG["FLAG_SHARE"])[0] for method, row_scores in scores.items()
+}
+
+both_flagged = {}
+for method, flagged in flags.items():
+    both_flagged[method] = {
+        other: int((flagged & other_flagged).sum()) for other, other_flagged in flags.items()
+    }
+overlap = pd.DataFrame(both_flagged)
+
 all_three = np.logical_and.reduce(list(flags.values()))
 print(f"rows flagged by all three: {all_three.sum():,}")
 overlap
@@ -193,7 +201,7 @@ overlap
 # %%
 if labels is None:
     print("no labels: check the flagged rows by hand instead")
-    table = None
+    found = None
 else:
-    table = check_methods(labels, scores)
-table
+    found = check_methods(labels, scores)
+found

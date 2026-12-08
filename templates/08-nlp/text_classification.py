@@ -100,21 +100,28 @@ from dskit.eda.plots import confusion_heatmap
 df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TEXT"], CONFIG["LABEL"]])
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
-split_col = CONFIG["SPLIT_COLUMN"]
-if split_col and split_col in df and df[split_col].nunique() >= 2:
-    train, test = df[df[split_col] == "train"], df[df[split_col] != "train"]
+
+split_column = CONFIG["SPLIT_COLUMN"]
+if split_column and split_column in df and df[split_column].nunique() >= 2:
+    train_rows = df[df[split_column] == "train"]
+    test_rows = df[df[split_column] != "train"]
 else:
-    train, test = train_test_split(df, test_size=CONFIG["TEST_SIZE"],
-                                   stratify=df[CONFIG["LABEL"]], random_state=settings.SEED)  # fmt: skip
-X_train, X_test = train[CONFIG["TEXT"]].astype(str), test[CONFIG["TEXT"]].astype(str)
-y_train, y_test = train[CONFIG["LABEL"]].to_numpy(), test[CONFIG["LABEL"]].to_numpy()
-print(f"{len(df):,} texts; train {len(train):,}, test {len(test):,}")
+    train_rows, test_rows = train_test_split(df, test_size=CONFIG["TEST_SIZE"],
+                                             stratify=df[CONFIG["LABEL"]],
+                                             random_state=settings.SEED)  # fmt: skip
+
+X_train = train_rows[CONFIG["TEXT"]].astype(str)
+X_test = test_rows[CONFIG["TEXT"]].astype(str)
+y_train = train_rows[CONFIG["LABEL"]].to_numpy()
+y_test = test_rows[CONFIG["LABEL"]].to_numpy()
+print(f"{len(df):,} texts; train {len(train_rows):,}, test {len(test_rows):,}")
 
 # %% [markdown]
 # ## Labels and text lengths
 
 # %%
 print(pd.Series(y_train).value_counts().rename("training texts"))
+
 lengths = X_train.str.split().str.len()
 lengths.hist(bins=50)
 plt.xlabel("Words per text")
@@ -137,12 +144,16 @@ SKLEARN = {
         TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True), LinearSVC()
     ),
 }
-results, fitted = {}, {}
-for name in CONFIG["MODELS"]:
-    results[name] = cross_val_score(SKLEARN[name](), X_train, y_train,
-                                    cv=settings.CV_FOLDS, scoring="f1_macro").mean()  # fmt: skip
-    fitted[name] = SKLEARN[name]().fit(X_train, y_train)
-comparison = pd.Series(results, name="CV macro F1").sort_values(ascending=False).to_frame()
+
+cv_scores, fitted = {}, {}
+for model_name in CONFIG["MODELS"]:
+    fold_scores = cross_val_score(
+        SKLEARN[model_name](), X_train, y_train, cv=settings.CV_FOLDS, scoring="f1_macro"
+    )
+    cv_scores[model_name] = fold_scores.mean()
+    fitted[model_name] = SKLEARN[model_name]().fit(X_train, y_train)
+
+comparison = pd.Series(cv_scores, name="CV macro F1").sort_values(ascending=False).to_frame()
 comparison
 
 # %% [markdown]
@@ -152,27 +163,37 @@ comparison
 # model, once, so its score is a fair guess for new texts.
 
 # %%
-best = comparison.index[0]
-predicted = fitted[best].predict(X_test)
-print(f"{best} on the test set: accuracy {accuracy_score(y_test, predicted):.3f}, "
+best_name = comparison.index[0]
+predicted = fitted[best_name].predict(X_test)
+print(f"{best_name} on the test set: accuracy {accuracy_score(y_test, predicted):.3f}, "
       f"macro F1 {f1_score(y_test, predicted, average='macro'):.3f}")  # fmt: skip
+
 labels = sorted(set(y_test))
 confusion_heatmap(confusion_matrix(y_test, predicted, labels=labels), labels=labels,
-                  title=f"Confusion matrix: {best}")  # fmt: skip
+                  title=f"Confusion matrix: {best_name}")  # fmt: skip
 plt.show()
 
 # %%
 # The words with the largest weights for each label, in the best linear model.
 top_words = None
-linear = [m for m in comparison.index if m.startswith("tfidf")]  # the linear models
-if linear:
-    terms, clf = fitted[linear[0]][0].get_feature_names_out(), fitted[linear[0]][-1]
+linear_models = [name for name in comparison.index if name.startswith("tfidf")]
+if linear_models:
+    pipeline = fitted[linear_models[0]]
+    vocabulary = pipeline[0].get_feature_names_out()
+    classifier = pipeline[-1]
+
     # With two labels there is one row of weights: above 0 leans to the second label
-    weights = clf.coef_ if len(clf.classes_) > 2 else [-clf.coef_[0], clf.coef_[0]]
-    top_words = pd.DataFrame(
-        {str(c): terms[np.argsort(w)[::-1][:10]] for c, w in zip(clf.classes_, weights)}
-    )
-    print(f"Top words per label: {linear[0]}")
+    if len(classifier.classes_) > 2:
+        weights = classifier.coef_
+    else:
+        weights = [-classifier.coef_[0], classifier.coef_[0]]
+
+    top_by_label = {}
+    for label, label_weights in zip(classifier.classes_, weights):
+        largest_first = np.argsort(label_weights)[::-1]
+        top_by_label[str(label)] = vocabulary[largest_first[:10]]
+    top_words = pd.DataFrame(top_by_label)
+    print(f"Top words per label: {linear_models[0]}")
 top_words
 
 # %% [markdown]
@@ -210,25 +231,27 @@ if CONFIG["EXPLAIN"]:
 
     from dskit.explain import lime_stability, lime_text, lime_weight_spread
 
-    usable = [m for m in comparison.index
-              if m in fitted and m != "majority" and hasattr(fitted[m], "predict_proba")]  # fmt: skip
-    explained = usable[0] if usable else None
+    with_probabilities = [name for name in comparison.index
+                          if name in fitted and name != "majority"
+                          and hasattr(fitted[name], "predict_proba")]  # fmt: skip
+    explained = with_probabilities[0] if with_probabilities else None
     if explained is None:
         print("No model with probabilities in MODELS. Add tfidf_logreg or count_nb.")
     else:
         model = fitted[explained]
         texts = X_test.reset_index(drop=True)
-        proba = model.predict_proba(texts)
-        pred = model.classes_[proba.argmax(axis=1)]
-        confidence = pd.Series(proba.max(axis=1))
-        wrong = pred != y_test
-        short = (texts.str.split().str.len() <= LIME_MAX_WORDS).to_numpy()
+        probabilities = model.predict_proba(texts)
+        predicted_labels = model.classes_[probabilities.argmax(axis=1)]
+        confidence = pd.Series(probabilities.max(axis=1))
+        wrong = predicted_labels != y_test
+        is_short = (texts.str.split().str.len() <= LIME_MAX_WORDS).to_numpy()
 
         def pick_row(mask, most=True):
             """Most (or least) confident text in ``mask``, short texts first."""
-            mask = mask & short if (mask & short).any() else mask
-            return int(confidence.where(mask, -1).idxmax() if most
-                       else confidence.where(mask, np.inf).idxmin())  # fmt: skip
+            mask = mask & is_short if (mask & is_short).any() else mask
+            if most:
+                return int(confidence.where(mask, -1).idxmax())
+            return int(confidence.where(mask, np.inf).idxmin())
 
         everything = np.ones(len(texts), dtype=bool)
         picks = {"most confident": pick_row(~wrong),
@@ -237,37 +260,40 @@ if CONFIG["EXPLAIN"]:
             picks["confident but wrong"] = pick_row(wrong)
         lime_samples = settings.pick(300, 1000)
 
-        def lime_for(i, seed):
+        def lime_for(row, seed):
             # LIME explains the predicted label. Lowercase to match the vectorizer.
-            return lime_text(model.predict_proba, texts[i].lower(), num_features=8,
-                             class_index=int(proba[i].argmax()), num_samples=lime_samples,
-                             seed=seed)  # fmt: skip
+            return lime_text(model.predict_proba, texts[row].lower(), num_features=8,
+                             class_index=int(probabilities[row].argmax()),
+                             num_samples=lime_samples, seed=seed)  # fmt: skip
 
         lime_tables, summary = {}, []
-        for label, i in picks.items():
-            runs = {seed: lime_for(i, seed) for seed in range(5)}
+        for case, row in picks.items():
+            runs = {seed: lime_for(row, seed) for seed in range(5)}
             agreement = lime_stability(runs.get, runs, top=5)["agreement"]
-            lime_tables[label] = lime_weight_spread(runs.get, runs)
-            top = lime_tables[label].head(8)
-            noisy = top.loc[(top["low"] <= 0) & (top["high"] >= 0), "word"]
-            summary.append({"text": label, "true": y_test[i], "predicted": pred[i],
-                            "probability": proba[i].max(), "words": len(texts[i].split()),
+            lime_tables[case] = lime_weight_spread(runs.get, runs)
+
+            top_eight = lime_tables[case].head(8)
+            range_touches_zero = (top_eight["low"] <= 0) & (top_eight["high"] >= 0)
+            noisy_words = top_eight.loc[range_touches_zero, "word"]
+            summary.append({"text": case, "true": y_test[row], "predicted": predicted_labels[row],
+                            "probability": probabilities[row].max(),
+                            "words": len(texts[row].split()),
                             "stability mean": agreement.mean(),
                             "stability worst pair": agreement.min(),
                             "stable": agreement.mean() >= 0.7})  # fmt: skip
-            print(f"{label}: {texts[i][:200]}...")
-            print(f"  words whose weight range touches zero: {', '.join(noisy) or 'none'}")
+            print(f"{case}: {texts[row][:200]}...")
+            print(f"  words whose weight range touches zero: {', '.join(noisy_words) or 'none'}")
         print(f"Explained model: {explained}")
         display(pd.DataFrame(summary).set_index("text").round(3))
 
         fig, axes = plt.subplots(1, len(lime_tables), figsize=(4.6 * len(lime_tables), 3.8))
-        for ax, (label, table) in zip(np.atleast_1d(axes), lime_tables.items()):
+        for ax, (case, table) in zip(np.atleast_1d(axes), lime_tables.items()):
             table = table.head(8).iloc[::-1]
             spread = [table["mean"] - table["low"], table["high"] - table["mean"]]
             ax.barh(table["word"], table["mean"], xerr=spread, capsize=2,
                     color=np.where(table["mean"] > 0, "tab:red", "tab:blue"))  # fmt: skip
             ax.axvline(0, color="black", linewidth=0.8)
-            ax.set_title(label, fontweight="bold")
+            ax.set_title(case, fontweight="bold")
             ax.set_xlabel("LIME weight (towards the predicted label)")
         fig.suptitle("LIME: mean weight and range over 5 seeds", fontweight="bold")
         plt.tight_layout()

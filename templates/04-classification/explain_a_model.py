@@ -94,17 +94,20 @@ from dskit.tabular.thresholds import ranking_scores
 
 # SHAP imports tqdm's notebook progress bars, which warn when ipywidgets is missing.
 plain_progress_bars()
+
 df = load_table(CONFIG["DATA"])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 df = df.dropna(subset=[CONFIG["TARGET"]])
+
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
 X = df[features]
 y = to_binary(df[CONFIG["TARGET"]], CONFIG["POSITIVE_LABEL"])
 if y.min() == y.max():  # a wrong POSITIVE_LABEL makes every row "no"
-    values = df[CONFIG["TARGET"]].unique()[:10].tolist()
-    raise ValueError(f"Every row has the same answer. Set POSITIVE_LABEL to one of {values}.")
+    answers = df[CONFIG["TARGET"]].unique()[:10].tolist()
+    raise ValueError(f"Every row has the same answer. Set POSITIVE_LABEL to one of {answers}.")
+
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=CONFIG["TEST_SIZE"], stratify=y, random_state=settings.SEED
 )
@@ -142,12 +145,12 @@ print(f"test ROC AUC {test_scores['roc_auc']:.3f}")
 n_shap = min(settings.pick(40, CONFIG["SHAP_ROWS"]), len(X_test))
 shap_result = explain.shap_values_for(pipeline, X_test.head(n_shap), background=X_train,
                                       seed=settings.SEED)  # fmt: skip
-gap = explain.additivity_gap(shap_result)
+largest_gap = explain.additivity_gap(shap_result)
 # The average prediction is taken over a sample of training rows (the background).
 n_background = min(len(X_train), explain.BACKGROUND_ROWS)
 print(f"explained {n_shap} test rows; average prediction over {n_background} sampled "
       f"training rows {shap_result.base_value:.3f} ({shap_result.output}); "
-      f"largest additivity gap {gap:.2g}")  # fmt: skip
+      f"largest additivity gap {largest_gap:.2g}")  # fmt: skip
 
 importance = explain.shap_importance(shap_result)
 fig, ax = plt.subplots(figsize=(7, 0.4 * len(importance) + 1))
@@ -176,29 +179,31 @@ importance.round(3)
 # (perfect link).
 
 # %%
-perm = permutation_importance(
+shuffled = permutation_importance(
     pipeline, X_test, y_test, scoring="roc_auc", n_repeats=settings.pick(3, 10),
     random_state=settings.SEED,
 )  # fmt: skip
-perm_table = pd.DataFrame(
+permutation_table = pd.DataFrame(
     {
         "feature": features,
-        "auc_drop": perm.importances_mean,
-        "auc_drop_spread": perm.importances_std,
+        "auc_drop": shuffled.importances_mean,
+        "auc_drop_spread": shuffled.importances_std,
     }
 ).sort_values("auc_drop", ascending=False, ignore_index=True)
 ranks = pd.DataFrame(
     {
         "shap_rank": pd.Series(importance.index + 1, index=importance["feature"]),
-        "permutation_rank": pd.Series(perm_table.index + 1, index=perm_table["feature"]),
-        "auc_drop": perm_table.set_index("feature")["auc_drop"],
-        "auc_drop_spread": perm_table.set_index("feature")["auc_drop_spread"],
+        "permutation_rank": pd.Series(
+            permutation_table.index + 1, index=permutation_table["feature"]
+        ),
+        "auc_drop": permutation_table.set_index("feature")["auc_drop"],
+        "auc_drop_spread": permutation_table.set_index("feature")["auc_drop_spread"],
     }
 )
 ranks["moved"] = (ranks["shap_rank"] - ranks["permutation_rank"]).abs()
 ranks["within_noise"] = ranks["auc_drop"] < 2 * ranks["auc_drop_spread"]
-agree = explain.top_inputs_agree(importance, perm_table, top=3)
-print(f"top 3 inputs shared by SHAP and permutation importance: {agree:.0%}")
+top_agreement = explain.top_inputs_agree(importance, permutation_table, top=3)
+print(f"top 3 inputs shared by SHAP and permutation importance: {top_agreement:.0%}")
 moved = ranks[ranks["moved"] >= 2].index.tolist()
 print("inputs ranked 2 or more places apart:", ", ".join(moved) if moved else "none")
 noisy = ranks[ranks["within_noise"]].index.tolist()
@@ -207,17 +212,21 @@ display(ranks.sort_values("shap_rank").round(3))
 
 # Inputs that move together share credit, so neither ranking is the full story.
 binned = X_train.copy()
-for col in CONFIG["NUMERIC"]:
-    binned[col] = pd.qcut(X_train[col], 5, labels=False, duplicates="drop")
-links = []
-for i, a in enumerate(features):
-    for b in features[i + 1 :]:
-        if a in CONFIG["NUMERIC"] and b in CONFIG["NUMERIC"]:
-            method, link = "Spearman", abs(X_train[a].corr(X_train[b], method="spearman"))
+for column in CONFIG["NUMERIC"]:
+    binned[column] = pd.qcut(X_train[column], 5, labels=False, duplicates="drop")
+
+pair_links = []
+for i, first in enumerate(features):
+    for second in features[i + 1 :]:
+        if first in CONFIG["NUMERIC"] and second in CONFIG["NUMERIC"]:
+            method = "Spearman"
+            link = abs(X_train[first].corr(X_train[second], method="spearman"))
         else:
-            method, link = "Cramer's V", cramers_v(pd.crosstab(binned[a], binned[b]))
-        links.append({"pair": f"{a} and {b}", "method": method, "link": link})
-links = pd.DataFrame(links, columns=["pair", "method", "link"])  # empty with one input
+            method = "Cramer's V"
+            link = cramers_v(pd.crosstab(binned[first], binned[second]))
+        pair_links.append({"pair": f"{first} and {second}", "method": method, "link": link})
+
+links = pd.DataFrame(pair_links, columns=["pair", "method", "link"])  # empty with one input
 links = links.sort_values("link", ascending=False, ignore_index=True)
 strong = links[links["link"] >= 0.5]
 print("inputs that move together (link >= 0.5):", "; ".join(strong["pair"]) or "none")
@@ -233,10 +242,12 @@ links.head(5).round(2)
 # %%
 top_feature = importance["feature"].iloc[0]
 dependence = explain.dependence_table(shap_result, top_feature)
+input_values = dependence[top_feature]
+if top_feature in CONFIG["CATEGORICAL"]:
+    input_values = input_values.fillna("(missing)").astype(str)
+
 fig, ax = plt.subplots(figsize=(7, 4))
-ax.scatter(dependence[top_feature].fillna("(missing)").astype(str)
-           if top_feature in CONFIG["CATEGORICAL"]
-           else dependence[top_feature], dependence["contribution"], alpha=0.6)  # fmt: skip
+ax.scatter(input_values, dependence["contribution"], alpha=0.6)
 ax.axhline(0, color="grey", linewidth=0.8)
 ax.set(xlabel=top_feature, ylabel="SHAP contribution (probability points)",
        title=f"SHAP dependence: {top_feature}")  # fmt: skip
@@ -260,14 +271,15 @@ for position in CONFIG["ROWS_TO_EXPLAIN"]:
                                           num_samples=lime_samples, seed=settings.SEED)  # fmt: skip
     row_agreement[position] = explain.top_inputs_agree(shap_table, lime_table, top=3)
     fig, axes = plt.subplots(1, 2, figsize=(13, 0.4 * len(features) + 1.5))
-    for ax, table, label, value in [
+    for ax, table, label_column, value_column in [
         (axes[0], shap_table, "feature", "contribution"),
         (axes[1], lime_table, "rule", "weight"),
     ]:
         shown = table.iloc[::-1]
-        colors = np.where(shown[value] > 0, "tab:red", "tab:blue")
-        ax.barh(shown[label].astype(str), shown[value], color=colors)
+        colors = np.where(shown[value_column] > 0, "tab:red", "tab:blue")
+        ax.barh(shown[label_column].astype(str), shown[value_column], color=colors)
         ax.axvline(0, color="grey", linewidth=0.8)
+
     prediction = shap_result.model_output[position]
     axes[0].set(title=f"SHAP, test row {position}: {shap_result.base_value:.2f} average "
                       f"-> {prediction:.2f} predicted", xlabel="contribution")  # fmt: skip
@@ -292,15 +304,15 @@ for position in CONFIG["ROWS_TO_EXPLAIN"]:
 # %%
 stability_rows = []
 for position in CONFIG["ROWS_TO_EXPLAIN"]:
-    pairs = explain.lime_stability(
+    seed_pairs = explain.lime_stability(
         lambda seed, position=position: explain.lime_tabular_row(
             pipeline, X_train, X_test.iloc[position], num_samples=lime_samples, seed=seed
         ),
         seeds=range(settings.pick(3, CONFIG["LIME_SEEDS"])),
         top=3,
     )
-    stability_rows.append({"test_row": position, "mean_agreement": pairs["agreement"].mean(),
-                           "lowest_agreement": pairs["agreement"].min()})  # fmt: skip
+    stability_rows.append({"test_row": position, "mean_agreement": seed_pairs["agreement"].mean(),
+                           "lowest_agreement": seed_pairs["agreement"].min()})  # fmt: skip
 stability = pd.DataFrame(stability_rows).set_index("test_row")
 stability["verdict"] = np.where(stability["mean_agreement"] >= 0.7, "stable", "unstable")
 stability.round(2)

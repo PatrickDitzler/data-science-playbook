@@ -109,13 +109,14 @@ from dskit.tabular.thresholds import roc_plot, upsample_minority
 
 df = load_table(CONFIG["DATA"])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
-ordinal_cols = list(CONFIG["ORDINAL"])
-features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_cols
+
+ordinal_columns = list(CONFIG["ORDINAL"])
+features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
 X = df[features]
 y = pd.Series(to_binary(df[CONFIG["TARGET"]], CONFIG["POSITIVE_LABEL"]), index=df.index)
 
@@ -141,10 +142,10 @@ print(f"positive rate: {y_train.mean():.3f}")
 preprocessor = build_preprocessor(
     CONFIG["NUMERIC"],
     CONFIG["CATEGORICAL"],
-    ordinal_cols,
-    ordinal_categories=[CONFIG["ORDINAL"][c] for c in ordinal_cols] or "auto",
+    ordinal_columns,
+    ordinal_categories=[CONFIG["ORDINAL"][column] for column in ordinal_columns] or "auto",
 )
-X_up, y_up = upsample_minority(X_train, y_train, random_state=settings.SEED)
+X_oversampled, y_oversampled = upsample_minority(X_train, y_train, random_state=settings.SEED)
 positive_rate = float(y_train.mean())
 
 
@@ -153,37 +154,38 @@ def fit_strategy(model, strategy):
     model = clone(model)
     if strategy == "class weights":
         model.set_params(class_weight="balanced")
-    pipe = make_pipeline(clone(preprocessor), model)
+    pipeline = make_pipeline(clone(preprocessor), model)
     if strategy == "oversample":
-        pipe.fit(X_up, y_up)
+        pipeline.fit(X_oversampled, y_oversampled)
     else:
-        pipe.fit(X_train, y_train)
+        pipeline.fit(X_train, y_train)
     threshold = positive_rate if strategy == "lower threshold" else 0.5
-    return pipe, threshold
+    return pipeline, threshold
 
 
 strategies = ["none", "lower threshold", "oversample", "class weights"]
-fitted, rows, val_curves = {}, {}, {}
-for name, model in classifiers(CONFIG["MODELS"]).items():
+fitted, validation_scores, val_curves = {}, {}, {}
+for model_name, model in classifiers(CONFIG["MODELS"]).items():
     for strategy in strategies:
-        pipe, threshold = fit_strategy(model, strategy)
-        fitted[name, strategy] = (pipe, threshold)
-        proba = pipe.predict_proba(X_val)[:, 1]
-        val_curves[f"{name}, {strategy}"] = proba
-        rows[f"{name}, {strategy} (t = {threshold:.2f})"] = {
-            **classification_summary(y_val, apply_threshold(proba, threshold)),
-            "AUC": roc_auc_score(y_val, proba),
-            "AP": average_precision_score(y_val, proba),
+        pipeline, threshold = fit_strategy(model, strategy)
+        fitted[model_name, strategy] = (pipeline, threshold)
+        probabilities = pipeline.predict_proba(X_val)[:, 1]
+        val_curves[f"{model_name}, {strategy}"] = probabilities
+        validation_scores[f"{model_name}, {strategy} (t = {threshold:.2f})"] = {
+            **classification_summary(y_val, apply_threshold(probabilities, threshold)),
+            "AUC": roc_auc_score(y_val, probabilities),
+            "AP": average_precision_score(y_val, probabilities),
         }
 
 baseline = {**classification_summary(y_val, np.zeros(len(y_val), dtype=int)), "AUC": 0.5,
             "AP": float(y_val.mean())}  # fmt: skip
-comparison = pd.DataFrame({"always negative": baseline, **rows}).T
+comparison = pd.DataFrame({"always negative": baseline, **validation_scores}).T
 comparison[["accuracy", "sensitivity", "specificity", "precision", "AUC", "AP"]]
 
 # %%
-roc_plot({k: v for k, v in val_curves.items() if "threshold" not in k}, y_true=y_val,
-         title="ROC on the validation set")  # fmt: skip
+# A lowered threshold does not change the ranking, so its curve would repeat "none".
+ranked_curves = {label: curve for label, curve in val_curves.items() if "threshold" not in label}
+roc_plot(ranked_curves, y_true=y_val, title="ROC on the validation set")
 plt.show()
 
 # %% [markdown]
@@ -194,16 +196,16 @@ plt.show()
 # wrongly flagged.
 
 # %%
-pipe, threshold = fitted[CONFIG["FINAL"]]
-test_proba = pipe.predict_proba(X_test)[:, 1]
-test_pred = apply_threshold(test_proba, threshold)
-confusion_heatmap(confusion_array(y_test, test_pred), labels=["negative", "positive"],
+pipeline, threshold = fitted[CONFIG["FINAL"]]
+test_probabilities = pipeline.predict_proba(X_test)[:, 1]
+test_predicted = apply_threshold(test_probabilities, threshold)
+confusion_heatmap(confusion_array(y_test, test_predicted), labels=["negative", "positive"],
                   title=f"Test: {', '.join(CONFIG['FINAL'])}")  # fmt: skip
 plt.show()
 pd.Series(
     {
-        **classification_summary(y_test, test_pred),
-        "AUC": roc_auc_score(y_test, test_proba),
-        "AP": average_precision_score(y_test, test_proba),
+        **classification_summary(y_test, test_predicted),
+        "AUC": roc_auc_score(y_test, test_probabilities),
+        "AP": average_precision_score(y_test, test_probabilities),
     }
 ).to_frame("test").T

@@ -98,59 +98,72 @@ from dskit.tabular.metrics import regression_report
 df = load_table(CONFIG["DATA"])
 columns = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + [CONFIG["TARGET"]]
 df = df[columns].dropna()
-for col in CONFIG["CATEGORICAL"]:
-    df[col] = df[col].astype(str).str.strip()
-train, test = train_test_split(df, test_size=CONFIG["TEST_SIZE"], random_state=settings.SEED)
-print(f"{len(df):,} rows; train {len(train):,}, test {len(test):,}")
+for column in CONFIG["CATEGORICAL"]:
+    df[column] = df[column].astype(str).str.strip()
+
+train_rows, test_rows = train_test_split(
+    df, test_size=CONFIG["TEST_SIZE"], random_state=settings.SEED
+)
+print(f"{len(df):,} rows; train {len(train_rows):,}, test {len(test_rows):,}")
 
 
 def formula(numeric, categorical):
-    terms = list(numeric) + [f"C({c})" for c in categorical]
+    """A statsmodels formula such as 'Balance ~ Income + C(Student)'."""
+    terms = list(numeric) + [f"C({column})" for column in categorical]
     return f"{CONFIG['TARGET']} ~ " + " + ".join(terms)
 
 
 # %%
-correlation_heatmap(train[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
+correlation_heatmap(train_rows[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
 plt.show()
 
 # %% [markdown]
 # ## Full model and overlapping inputs (multicollinearity)
 
 # %%
-full = smf.ols(formula(CONFIG["NUMERIC"], CONFIG["CATEGORICAL"]), data=train).fit()
-print(full.summary().tables[1])
-vif_table(full)
+full_model = smf.ols(formula(CONFIG["NUMERIC"], CONFIG["CATEGORICAL"]), data=train_rows).fit()
+print(full_model.summary().tables[1])
+vif_table(full_model)
 
 
 # %%
-def cv_rmse(numeric, folds=5):
+def cv_rmse(numeric, n_folds=5):
     """Typical error (RMSE, in the target's units) over 5 training slices for these inputs."""
     errors = []
-    splitter = KFold(n_splits=folds, shuffle=True, random_state=settings.SEED)
-    for fit_rows, check_rows in splitter.split(train):
-        fitted = smf.ols(formula(numeric, CONFIG["CATEGORICAL"]), data=train.iloc[fit_rows]).fit()
-        check = train.iloc[check_rows]
-        errors.append(np.sqrt(np.mean((check[CONFIG["TARGET"]] - fitted.predict(check)) ** 2)))
+    splitter = KFold(n_splits=n_folds, shuffle=True, random_state=settings.SEED)
+    for fit_rows, check_rows in splitter.split(train_rows):
+        fit_part = train_rows.iloc[fit_rows]
+        check_part = train_rows.iloc[check_rows]
+        fitted = smf.ols(formula(numeric, CONFIG["CATEGORICAL"]), data=fit_part).fit()
+        misses = check_part[CONFIG["TARGET"]] - fitted.predict(check_part)
+        errors.append(np.sqrt(np.mean(misses**2)))
     return float(np.mean(errors))
 
 
-numeric = list(CONFIG["NUMERIC"])
-model = full
+kept_inputs = list(CONFIG["NUMERIC"])
+model = full_model
 while True:
     vifs = vif_table(model)["VIF"]
-    over = [c for c in vifs.index if c in numeric and vifs[c] > CONFIG["VIF_LIMIT"]]
-    if not over:
+    too_high = [
+        name for name in vifs.index if name in kept_inputs and vifs[name] > CONFIG["VIF_LIMIT"]
+    ]
+    if not too_high:
         break
+
     # The two highest often carry the same information. Drop the one that costs least.
-    costs = {c: cv_rmse([n for n in numeric if n != c]) for c in over[:2]}
-    for c, cost in costs.items():
-        print(f"drop {c} (VIF {vifs[c]:.1f}): CV RMSE {cost:.2f}")
-    dropped = min(costs, key=costs.get)
+    rmse_without = {}
+    for name in too_high[:2]:
+        rmse_without[name] = cv_rmse([other for other in kept_inputs if other != name])
+    for name, rmse in rmse_without.items():
+        print(f"drop {name} (VIF {vifs[name]:.1f}): CV RMSE {rmse:.2f}")
+
+    dropped = min(rmse_without, key=rmse_without.get)
     print(f"dropping {dropped}")
-    numeric.remove(dropped)
-    model = smf.ols(formula(numeric, CONFIG["CATEGORICAL"]), data=train).fit()
+    kept_inputs.remove(dropped)
+    model = smf.ols(formula(kept_inputs, CONFIG["CATEGORICAL"]), data=train_rows).fit()
+
 print(model.summary().tables[1])
-print(f"adjusted R-squared: full {full.rsquared_adj:.3f}, reduced {model.rsquared_adj:.3f}")
+print(f"adjusted R-squared: full {full_model.rsquared_adj:.3f}, reduced {model.rsquared_adj:.3f}")
 vif_table(model)
 
 # %% [markdown]
@@ -174,9 +187,8 @@ vif_table(model)
 residual_diagnostic_plots(model)
 plt.tight_layout()
 plt.show()
-print(
-    f"standardised residuals outside the IQR fences: {iqr_outliers(standardized_residuals(model)).sum()}"
-)
+n_outside = iqr_outliers(standardized_residuals(model)).sum()
+print(f"standardised residuals outside the IQR fences: {n_outside}")
 
 # %%
 standardized_coefficients(model).sort_values(key=abs, ascending=False).to_frame()
@@ -191,13 +203,15 @@ standardized_coefficients(model).sort_values(key=abs, ascending=False).to_frame(
 # training average, so the model must beat it.
 
 # %%
-baseline = np.full(len(test), train[CONFIG["TARGET"]].mean())
+actual = test_rows[CONFIG["TARGET"]]
+baseline = np.full(len(test_rows), train_rows[CONFIG["TARGET"]].mean())
 pd.DataFrame(
     {
-        "model": regression_report(test[CONFIG["TARGET"]], model.predict(test)),
-        "baseline (training mean)": regression_report(test[CONFIG["TARGET"]], baseline),
+        "model": regression_report(actual, model.predict(test_rows)),
+        "baseline (training mean)": regression_report(actual, baseline),
     }
 ).T
 
 # %%
-prediction_table(model, test.head(5), level=CONFIG["LEVEL"]).join(test[CONFIG["TARGET"]].head(5))
+first_five = test_rows.head(5)
+prediction_table(model, first_five, level=CONFIG["LEVEL"]).join(first_five[CONFIG["TARGET"]])
