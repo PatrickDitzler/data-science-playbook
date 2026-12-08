@@ -118,23 +118,24 @@ missing_table(df).head(10)
 df = clean_column_names(df, CONFIG["COLUMN_FIXES"])
 
 for column, groups in CONFIG["CONSOLIDATE"].items():
-    before = df[column].nunique()
+    n_before = df[column].nunique()
     df[column] = consolidate_categories(
         df[column], groups, other=CONFIG["OTHER"], missing=CONFIG["OTHER"]
     )
-    print(f"{column}: {before} distinct answers -> {df[column].nunique()}")
+    print(f"{column}: {n_before} distinct answers -> {df[column].nunique()}")
 
 for column, rule in CONFIG["NUMERIC"].items():
     values = coerce_numeric(df[column], rule.get("lower"), rule.get("upper"))
     print(f"{column}: {int(values.isna().sum())} unusable answers go to 'unknown'")
     df[column] = bin_with_unknown(values, rule["bins"], rule["labels"], unknown_first=False)
+
 quality_log["typed answers tidied"] = data_quality(df)
 
 # %%
 if CONFIG["KEYS"]:
     print("repeated keys:", int(df.duplicated(subset=CONFIG["KEYS"]).sum()))
     df = dedupe_by_keys(df, CONFIG["KEYS"])
-df = df.drop(columns=[c for c in CONFIG["DROP"] if c in df.columns])
+df = df.drop(columns=[column for column in CONFIG["DROP"] if column in df.columns])
 quality_log["one row per person"] = data_quality(df)
 
 # %%
@@ -143,12 +144,13 @@ for column, allowed in CONFIG["KEEP_VALUES"].items():
     df = df[df[column].isin(allowed)]
 quality_log["required answers"] = data_quality(df)
 
-for key, value in CONFIG["FILL"].items():
-    if key.endswith("*"):
-        columns = [c for c in df.columns if c.startswith(key[:-1])]
+for name, fill_value in CONFIG["FILL"].items():
+    if name.endswith("*"):
+        prefix = name[:-1]
+        columns = [column for column in df.columns if column.startswith(prefix)]
     else:
-        columns = [key]
-    df[columns] = df[columns].fillna(value)
+        columns = [name]
+    df[columns] = df[columns].fillna(fill_value)
 
 df = df.reset_index(drop=True)
 quality_log["clean"] = data_quality(df)

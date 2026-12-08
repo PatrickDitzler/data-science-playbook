@@ -67,17 +67,17 @@ CONFIG = {
         "FRUIT2": {
             "map": {555: 0, 300: 1 / 60},
             "ranges": [
-                (101, 199, lambda v: v - 100),
-                (201, 299, lambda v: (v - 200) / 7),
-                (301, 399, lambda v: (v - 300) / 30),
+                (101, 199, lambda code: code - 100),
+                (201, 299, lambda code: (code - 200) / 7),
+                (301, 399, lambda code: (code - 300) / 30),
             ],
             "missing": [777, 999],
         },
         # Weight in pounds, or 9000 + kilograms. Kilograms are turned into pounds.
         "WEIGHT2": {
             "ranges": [
-                (50, 776, lambda v: v),
-                (9023, 9352, lambda v: ((v - 9000) * 2.20462).round()),
+                (50, 776, lambda code: code),
+                (9023, 9352, lambda code: ((code - 9000) * 2.20462).round()),
             ],
             "missing": [7777, 9999],
         },
@@ -148,26 +148,28 @@ for column, rule in CONFIG["OUTLIERS"].items():
         low, high = rule
         print(f"{column}: fixed range {low} to {high}")
     df = df[df[column].between(low, high)]
+
 print(f"rows removed as outliers: {rows_before - len(df):,} ({1 - len(df) / rows_before:.1%})")
 
 # %% [markdown]
 # ## Summaries
 
 # %%
-numeric = df.select_dtypes("number").columns.tolist()
-categorical = [c for c in df.columns if c not in numeric]
-describe_numeric(df[numeric])
+numeric_columns = df.select_dtypes("number").columns.tolist()
+category_columns = [column for column in df.columns if column not in numeric_columns]
+describe_numeric(df[numeric_columns])
 
 # %%
-fig, axes = plt.subplots(1, len(numeric), figsize=(6 * len(numeric), 4), squeeze=False)
-for ax, column in zip(axes[0], numeric, strict=True):
+n_plots = len(numeric_columns)
+fig, axes = plt.subplots(1, n_plots, figsize=(6 * n_plots, 4), squeeze=False)
+for ax, column in zip(axes[0], numeric_columns, strict=True):
     sns.histplot(df[column], bins=40, ax=ax)
     ax.set_title(column, fontsize=13, fontweight="bold")
 plt.tight_layout()
 plt.show()
 
 # %%
-for column in categorical:
+for column in category_columns:
     shares = df[column].value_counts(normalize=True).sort_index().rename("share")
     print(shares.round(3).to_frame(), end="\n\n")
 
@@ -183,14 +185,19 @@ for column in categorical:
 # %%
 if CONFIG["WEIGHT"]:
     weights = raw.loc[df.index, CONFIG["WEIGHT"]]
-    rows = {}
-    for column in numeric:
-        rows[f"mean {column}"] = (df[column].mean(), np.average(df[column], weights=weights))
-    for column in categorical:
-        top = df[column].value_counts().index[0]
-        is_top = (df[column] == top).astype(float)
-        rows[f"share {column} = {top}"] = (is_top.mean(), np.average(is_top, weights=weights))
-    display_table = pd.DataFrame(rows, index=["unweighted", "weighted"]).T
+    estimates = {}
+    for column in numeric_columns:
+        estimates[f"mean {column}"] = (df[column].mean(), np.average(df[column], weights=weights))
+
+    # For a category column, compare the share giving its most common answer.
+    for column in category_columns:
+        top_answer = df[column].value_counts().index[0]
+        is_top = (df[column] == top_answer).astype(float)
+        estimates[f"share {column} = {top_answer}"] = (
+            is_top.mean(),
+            np.average(is_top, weights=weights),
+        )
+    display_table = pd.DataFrame(estimates, index=["unweighted", "weighted"]).T
 else:
     display_table = pd.DataFrame()
 display_table

@@ -85,11 +85,12 @@ series = df.sort_values(CONFIG["TIME"]).set_index(CONFIG["TIME"])[CONFIG["VALUE"
 series = series.asfreq(CONFIG["FREQ"])
 print(f"{len(series)} periods, {series.index[0]:%Y-%m-%d} to {series.index[-1]:%Y-%m-%d}; "
       f"gaps: {series.isna().sum()}")  # fmt: skip
-options = {"horizon": CONFIG["HORIZON"], "period": CONFIG["PERIOD"], "n_lags": CONFIG["N_LAGS"],
-           "calendar": CONFIG["CALENDAR"]}  # fmt: skip
+feature_options = {"horizon": CONFIG["HORIZON"], "period": CONFIG["PERIOD"],
+                   "n_lags": CONFIG["N_LAGS"], "calendar": CONFIG["CALENDAR"]}  # fmt: skip
 
 
 def make_model():
+    """A fresh, untrained model. The backtest needs a new one at every origin."""
     return HistGradientBoostingRegressor(
         learning_rate=CONFIG["LEARNING_RATE"], min_samples_leaf=CONFIG["MIN_SAMPLES_LEAF"],
         max_iter=CONFIG["MAX_ITER"], random_state=settings.SEED,
@@ -110,7 +111,7 @@ plt.show()
 # training.
 
 # %%
-feature_table(series, **options).tail()
+feature_table(series, **feature_options).tail()
 
 # %% [markdown]
 # ## Rolling backtest
@@ -122,19 +123,20 @@ feature_table(series, **options).tail()
 # %%
 n_origins = settings.pick(2, CONFIG["N_ORIGINS"])
 scores, forecasts = backtest(
-    series, make_model, n_origins=n_origins, step=CONFIG["STEP"], **options
+    series, make_model, n_origins=n_origins, step=CONFIG["STEP"], **feature_options
 )
+
 wins = (scores["model"] < scores["seasonal naive"]).sum()
 print(f"model beats the seasonal naive forecast at {wins} of {len(scores)} origins")
 print(scores.mean().rename("average MAE").to_string())
 scores
 
 # %%
-last = forecasts[forecasts["origin"] == forecasts["origin"].max()]
+last_origin = forecasts[forecasts["origin"] == forecasts["origin"].max()]
 fig, ax = plt.subplots(figsize=(10, 4))
 series.iloc[-4 * CONFIG["PERIOD"] :].plot(ax=ax, color="black", label="actual")
-last["model"].plot(ax=ax, label="model")
-last["seasonal naive"].plot(ax=ax, linestyle="--", label="seasonal naive")
+last_origin["model"].plot(ax=ax, label="model")
+last_origin["seasonal naive"].plot(ax=ax, linestyle="--", label="seasonal naive")
 ax.set_title("The last backtest origin")
 ax.legend()
 plt.show()
@@ -147,9 +149,10 @@ plt.show()
 # Otherwise, use the seasonal naive forecast: it is simpler and was better.
 
 # %%
-ahead = forecast_ahead(series, make_model(), **options).to_frame("model")
-start = len(series) - CONFIG["PERIOD"]
-ahead["seasonal naive"] = series.iloc[start : start + CONFIG["HORIZON"]].to_numpy()
+# The seasonal naive forecast repeats the last season seen.
+ahead = forecast_ahead(series, make_model(), **feature_options).to_frame("model")
+season_start = len(series) - CONFIG["PERIOD"]
+ahead["seasonal naive"] = series.iloc[season_start : season_start + CONFIG["HORIZON"]].to_numpy()
 if wins > len(scores) / 2 and scores["model"].mean() < scores["seasonal naive"].mean():
     print("use the model's forecast")
 else:

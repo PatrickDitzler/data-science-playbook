@@ -56,7 +56,9 @@ from dskit.data import load_table
 
 df = load_table(CONFIG["DATA"])
 df = df.dropna(subset=[CONFIG["COLUMN"]]).reset_index(drop=True)
-col, bins, labels = CONFIG["COLUMN"], CONFIG["BINS"], CONFIG["LABELS"]
+column = CONFIG["COLUMN"]
+bins = CONFIG["BINS"]
+labels = CONFIG["LABELS"]
 print(f"{len(df):,} rows")
 
 
@@ -76,34 +78,34 @@ def label_one(value):
 
 # %%
 def with_loop(frame):
-    out = []
-    for value in frame[col]:
-        out.append(label_one(value))
-    return pd.Series(out, index=frame.index)
+    band_labels = []
+    for value in frame[column]:
+        band_labels.append(label_one(value))
+    return pd.Series(band_labels, index=frame.index)
 
 
 def with_iterrows(frame):
     # iterrows builds a new pandas Series for every row. That is why it is so slow.
-    return pd.Series([label_one(row[col]) for _, row in frame.iterrows()], index=frame.index)
+    return pd.Series([label_one(row[column]) for _, row in frame.iterrows()], index=frame.index)
 
 
 def with_itertuples(frame):
-    position = frame.columns.get_loc(col) + 1  # Position 0 holds the row index.
+    position = frame.columns.get_loc(column) + 1  # Position 0 holds the row index.
     return pd.Series([label_one(row[position]) for row in frame.itertuples()], index=frame.index)
 
 
 def with_apply(frame):
-    return frame[col].apply(label_one)
+    return frame[column].apply(label_one)
 
 
 def with_np_select(frame):
-    values = frame[col].to_numpy()
-    conditions = [(values > lo) & (values <= hi) for lo, hi in pairwise(bins)]
+    values = frame[column].to_numpy()
+    conditions = [(values > low) & (values <= high) for low, high in pairwise(bins)]
     return pd.Series(np.select(conditions, labels, default=None), index=frame.index)
 
 
 def with_pd_cut(frame):
-    return pd.cut(frame[col], bins=bins, labels=labels).astype(object)
+    return pd.cut(frame[column], bins=bins, labels=labels).astype(object)
 
 
 methods = {
@@ -120,30 +122,32 @@ methods = {
 
 # %%
 reference = with_pd_cut(df)
-for name, func in methods.items():
+for name, method in methods.items():
     # Compare as text, because the versions return slightly different text types.
-    same = func(df).astype("string").equals(reference.astype("string"))
+    same = method(df).astype("string").equals(reference.astype("string"))
     assert same, f"{name} gives different labels"
 print("all six versions give identical labels")
 
 repeats = settings.pick(1, CONFIG["REPEATS"])
 timings = {}
-for name, func in methods.items():
+for name, method in methods.items():
     runs = []
     for _ in range(repeats):
         start = time.perf_counter()
-        func(df)
+        method(df)
         runs.append(time.perf_counter() - start)
     timings[name] = min(runs)
 
-results = pd.Series(timings, name="seconds").sort_values().to_frame()
-results["times slower than fastest"] = (results["seconds"] / results["seconds"].min()).round(1)
-results["rows per second"] = (len(df) / results["seconds"]).round(-3)
-results
+timing_table = pd.Series(timings, name="seconds").sort_values().to_frame()
+timing_table["times slower than fastest"] = (
+    timing_table["seconds"] / timing_table["seconds"].min()
+).round(1)
+timing_table["rows per second"] = (len(df) / timing_table["seconds"]).round(-3)
+timing_table
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4.5))
-results["seconds"].sort_values().plot.barh(ax=ax, logx=True)
+timing_table["seconds"].sort_values().plot.barh(ax=ax, logx=True)
 ax.set_xlabel("Seconds (log scale, fastest of the repeats)")
 ax.set_title(f"Labelling {len(df):,} rows six ways", fontsize=14, fontweight="bold")
 plt.tight_layout()

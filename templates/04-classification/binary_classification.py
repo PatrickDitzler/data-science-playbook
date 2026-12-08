@@ -106,13 +106,14 @@ from dskit.tabular.thresholds import (
 
 df = load_table(CONFIG["DATA"])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
-ordinal_cols = list(CONFIG["ORDINAL"])
-features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_cols
+
+ordinal_columns = list(CONFIG["ORDINAL"])
+features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
 X = df[features]
 y = to_binary(df[CONFIG["TARGET"]], CONFIG["POSITIVE_LABEL"])
 X_train, X_test, y_train, y_test = train_test_split(
@@ -125,13 +126,13 @@ print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}; "
 # ## Explore the training set
 
 # %%
-train = X_train.assign(target=y_train)
-train.describe(include="all").T
+train_rows = X_train.assign(target=y_train)
+train_rows.describe(include="all").T
 
 # %%
 # Share of "yes" cases for each value of each text column.
-for col in CONFIG["CATEGORICAL"] + ordinal_cols:
-    display(train.groupby(col, observed=True)["target"].agg(["mean", "size"]).round(3))
+for column in CONFIG["CATEGORICAL"] + ordinal_columns:
+    display(train_rows.groupby(column, observed=True)["target"].agg(["mean", "size"]).round(3))
 
 # %% [markdown]
 # ## Compare models
@@ -145,8 +146,8 @@ for col in CONFIG["CATEGORICAL"] + ordinal_cols:
 preprocessor = build_preprocessor(
     CONFIG["NUMERIC"],
     CONFIG["CATEGORICAL"],
-    ordinal_cols,
-    ordinal_categories=[CONFIG["ORDINAL"][c] for c in ordinal_cols] or "auto",
+    ordinal_columns,
+    ordinal_categories=[CONFIG["ORDINAL"][column] for column in ordinal_columns] or "auto",
 )
 models = classifiers(CONFIG["MODELS"])
 comparison = compare_models(models, X_train, y_train, preprocessor, scoring="roc_auc")
@@ -162,13 +163,16 @@ comparison
 # %%
 best_name = next(name for name in comparison.index if name != "dummy")
 pipeline = make_pipeline(preprocessor, models[best_name])
-oof_proba = cross_val_predict(
+out_of_fold = cross_val_predict(
     pipeline, X_train, y_train, cv=settings.CV_FOLDS, method="predict_proba"
 )[:, 1]
 
-sweep = threshold_table(y_train, oof_proba)
-rule, target = CONFIG["THRESHOLD_RULE"]
-chosen = best_threshold(sweep, "f1") if rule == "f1" else threshold_for_recall(sweep, target)
+sweep = threshold_table(y_train, out_of_fold)
+rule, recall_target = CONFIG["THRESHOLD_RULE"]
+if rule == "f1":
+    chosen = best_threshold(sweep, "f1")
+else:
+    chosen = threshold_for_recall(sweep, recall_target)
 threshold = float(chosen["threshold"])
 print(f"model: {best_name}; chosen threshold {threshold:.2f} by rule {rule!r}")
 
@@ -191,25 +195,25 @@ sweep.set_index("threshold")[["precision", "recall", "f1", "fpr", "accuracy"]].r
 
 # %%
 pipeline.fit(X_train, y_train)
-test_proba = pipeline.predict_proba(X_test)[:, 1]
+test_probabilities = pipeline.predict_proba(X_test)[:, 1]
 
-results = pd.DataFrame(
+test_scores = pd.DataFrame(
     {
-        "t = 0.50": classification_summary(y_test, apply_threshold(test_proba, 0.5)),
+        "t = 0.50": classification_summary(y_test, apply_threshold(test_probabilities, 0.5)),
         f"t = {threshold:.2f} (chosen)": classification_summary(
-            y_test, apply_threshold(test_proba, threshold)
+            y_test, apply_threshold(test_probabilities, threshold)
         ),
     }
 ).T
-print(ranking_scores(y_test, test_proba))
-results
+print(ranking_scores(y_test, test_probabilities))
+test_scores
 
 # %%
 fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
-roc_plot({best_name: test_proba}, y_true=y_test, title="ROC (test)", ax=axes[0])
-precision_recall_plot({best_name: test_proba}, y_true=y_test, title="Precision-recall (test)",
-                      ax=axes[1])  # fmt: skip
-confusion_heatmap(confusion_array(y_test, apply_threshold(test_proba, threshold)),
+roc_plot({best_name: test_probabilities}, y_true=y_test, title="ROC (test)", ax=axes[0])
+precision_recall_plot({best_name: test_probabilities}, y_true=y_test,
+                      title="Precision-recall (test)", ax=axes[1])  # fmt: skip
+confusion_heatmap(confusion_array(y_test, apply_threshold(test_probabilities, threshold)),
                   title=f"Test, t = {threshold:.2f}", ax=axes[2])  # fmt: skip
 plt.tight_layout()
 plt.show()

@@ -60,8 +60,8 @@ missing_table(df)
 # those rows would then tilt the data toward some groups.
 
 # %%
-cols = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
-df[cols].isna().groupby(df[CONFIG["GROUP"]]).mean().round(3)
+checked_columns = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
+df[checked_columns].isna().groupby(df[CONFIG["GROUP"]]).mean().round(3)
 
 # %% [markdown]
 # ## 3. Drop: rows missing a key column, columns missing too much
@@ -82,29 +82,31 @@ print("rows at least 90% complete:", len(df.dropna(thresh=int(0.9 * df.shape[1])
 
 # %%
 filled = df.copy()
-for col in CONFIG["NUMERIC"]:
-    filled[f"{col}_was_missing"] = filled[col].isna()
-    group_median = filled.groupby(CONFIG["GROUP"])[col].transform("median")
-    filled[col] = filled[col].fillna(group_median).fillna(filled[col].median())
+for column in CONFIG["NUMERIC"]:
+    filled[f"{column}_was_missing"] = filled[column].isna()
+    group_median = filled.groupby(CONFIG["GROUP"])[column].transform("median")
+    # A group with no values at all falls back to the overall median.
+    filled[column] = filled[column].fillna(group_median).fillna(filled[column].median())
 
-for col in CONFIG["CATEGORICAL"]:
-    if isinstance(filled[col].dtype, pd.CategoricalDtype):
-        filled[col] = filled[col].cat.add_categories("Unknown")
-    filled[col] = filled[col].fillna("Unknown")
+for column in CONFIG["CATEGORICAL"]:
+    if isinstance(filled[column].dtype, pd.CategoricalDtype):
+        filled[column] = filled[column].cat.add_categories("Unknown")
+    filled[column] = filled[column].fillna("Unknown")
 
-print("missing cells left in the handled columns:", int(filled[cols].isna().sum().sum()))
-filled[[f"{c}_was_missing" for c in CONFIG["NUMERIC"]]].mean().rename("share imputed")
+cells_left = int(filled[checked_columns].isna().sum().sum())
+print("missing cells left in the handled columns:", cells_left)
+flag_columns = [f"{column}_was_missing" for column in CONFIG["NUMERIC"]]
+filled[flag_columns].mean().rename("share imputed")
 
 # %%
 # Filling with each group's median keeps the gaps between groups. One overall median
 # would erase them.
+column = CONFIG["NUMERIC"][0]
+overall_fill = df[column].fillna(df[column].median())
 pd.DataFrame(
     {
-        "overall median fill": df[CONFIG["NUMERIC"][0]]
-        .fillna(df[CONFIG["NUMERIC"][0]].median())
-        .groupby(df[CONFIG["GROUP"]])
-        .mean(),
-        "group median fill": filled.groupby(CONFIG["GROUP"])[CONFIG["NUMERIC"][0]].mean(),
+        "overall median fill": overall_fill.groupby(df[CONFIG["GROUP"]]).mean(),
+        "group median fill": filled.groupby(CONFIG["GROUP"])[column].mean(),
     }
 ).round(2)
 
@@ -129,9 +131,9 @@ pd.DataFrame(
 # before you drop anyone.
 
 # %%
-for col in CONFIG["NUMERIC"]:
-    print(col, "->", choose_outlier_rule(filled[col]))
-    print(compare_outlier_rules(filled[col]).round(3), end="\n\n")
+for column in CONFIG["NUMERIC"]:
+    print(column, "->", choose_outlier_rule(filled[column]))
+    print(compare_outlier_rules(filled[column]).round(3), end="\n\n")
 
 # %% [markdown]
 # ## 6. Three ways to treat outliers
@@ -143,24 +145,24 @@ for col in CONFIG["NUMERIC"]:
 # Clipping keeps every row. Dropping changes who is in the data.
 
 # %%
-col = CONFIG["NUMERIC"][-1]
-low, high = outlier_bounds(filled[col], choose_outlier_rule(filled[col]))
+column = CONFIG["NUMERIC"][-1]
+values = filled[column]
+low, high = outlier_bounds(values, choose_outlier_rule(values))
+inside_fence = values.between(low, high)
 treated = pd.DataFrame(
     {
-        "original": filled[col],
-        "clipped": filled[col].clip(low, high),
-        "dropped": filled[col].where(filled[col].between(low, high)),
+        "original": values,
+        "clipped": values.clip(low, high),
+        "dropped": values.where(inside_fence),
     }
 )
-print(
-    f"{col}: fence {low:.3g} to {high:.3g}; flagged rows: {(~filled[col].between(low, high)).sum()}"
-)
+print(f"{column}: fence {low:.3g} to {high:.3g}; flagged rows: {(~inside_fence).sum()}")
 treated.describe().round(2)
 
 # %%
 fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True)
-for ax, name in zip(axes, treated.columns, strict=True):
-    ax.hist(treated[name].dropna(), bins=40)
-    ax.set_title(f"{col}: {name}", fontsize=13, fontweight="bold")
+for ax, treatment in zip(axes, treated.columns, strict=True):
+    ax.hist(treated[treatment].dropna(), bins=40)
+    ax.set_title(f"{column}: {treatment}", fontsize=13, fontweight="bold")
 plt.tight_layout()
 plt.show()

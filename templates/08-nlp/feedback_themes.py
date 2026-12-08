@@ -81,12 +81,14 @@ pd.set_option("display.max_colwidth", 200)
 df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TEXT_COLUMN"]]).reset_index(drop=True)
 texts = df[CONFIG["TEXT_COLUMN"]].astype(str)
 print(f"{len(df):,} messages")
-keep = pd.Series(True, index=df.index)
+
+kept = pd.Series(True, index=df.index)
 for pattern in CONFIG["SET_ASIDE"]:
-    hits = texts.str.contains(pattern, case=False, regex=True)
-    print(f"{hits.sum():,} set aside for {pattern!r}")
-    keep &= ~hits
-df, texts = df[keep].reset_index(drop=True), texts[keep].reset_index(drop=True)
+    matches = texts.str.contains(pattern, case=False, regex=True)
+    print(f"{matches.sum():,} set aside for {pattern!r}")
+    kept &= ~matches
+df = df[kept].reset_index(drop=True)
+texts = texts[kept].reset_index(drop=True)
 print(f"{len(df):,} messages are analysed")
 
 # %% [markdown]
@@ -105,15 +107,15 @@ themes.choose_n_themes(texts, candidates=(4, 6, 8, 10), method=CONFIG["METHOD"])
 
 # %%
 found = themes.find_themes(texts, CONFIG["N_THEMES"], method=CONFIG["METHOD"], seed=settings.SEED)
-table = themes.label_themes(found)
-table
+theme_table = themes.label_themes(found)
+theme_table
 
 # %% [markdown]
 # These are real people's words. Keep them out of anything you publish.
 
 # %%
 examples = themes.example_texts(texts, found, n=3, max_chars=250)
-examples["theme"] = examples["theme"].map(table["name"])
+examples["theme"] = examples["theme"].map(theme_table["name"])
 examples
 
 # %% [markdown]
@@ -129,14 +131,14 @@ examples
 # worked example shows how to test that a theme is stable and beats shuffled words.
 
 # %%
-column = CONFIG["DATE_COLUMN"]
-if column and column not in df.columns:
-    print(f"There is no column called {column!r}, so there is no trend to show.")
-elif column:
-    dates = pd.to_datetime(df[column], errors="coerce", format="mixed")
+date_column = CONFIG["DATE_COLUMN"]
+if date_column and date_column not in df.columns:
+    print(f"There is no column called {date_column!r}, so there is no trend to show.")
+elif date_column:
+    dates = pd.to_datetime(df[date_column], errors="coerce", format="mixed")
     has_dates = dates.notna().all()
-    shares = themes.theme_trends(found.labels, dates if has_dates else df[column], freq="M")
-    shares.columns = shares.columns.map(table["name"])
+    shares = themes.theme_trends(found.labels, dates if has_dates else df[date_column], freq="M")
+    shares.columns = shares.columns.map(theme_table["name"])
     if has_dates:
         ax = shares.plot(figsize=(11, 4.5), marker="o", ms=3)
         ax.set_ylabel("share of messages (%)")
@@ -146,6 +148,8 @@ elif column:
     ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(1, 0.5))
     plt.tight_layout()
     plt.show()
+
+    # Compare the first and last three months, or the first and last label.
     window = 3 if has_dates else 1
     display(themes.growth_table(shares, first=window, last=window))
 else:

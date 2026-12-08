@@ -95,8 +95,9 @@ df = load_table(CONFIG["DATA"])
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
-ordinal_cols = list(CONFIG["ORDINAL"])
-features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_cols
+
+ordinal_columns = list(CONFIG["ORDINAL"])
+features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
 X, y = df[features], df[CONFIG["TARGET"]]
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=CONFIG["TEST_SIZE"], random_state=settings.SEED
@@ -110,19 +111,18 @@ print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}")
 # 0 mm.
 
 # %%
-train = X_train.join(y_train)
-train.describe(include="all").T
+train_rows = X_train.join(y_train)
+train_rows.describe(include="all").T
 
 # %%
-correlation_heatmap(train[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
+correlation_heatmap(train_rows[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
 plt.show()
 
 # %%
-target_vs_feature_grid(CONFIG["TARGET"], train, CONFIG["NUMERIC"], "numeric", num_cols=3)
-if CONFIG["CATEGORICAL"] + ordinal_cols:
-    target_vs_feature_grid(
-        CONFIG["TARGET"], train, CONFIG["CATEGORICAL"] + ordinal_cols, "categorical", num_cols=3
-    )
+target_vs_feature_grid(CONFIG["TARGET"], train_rows, CONFIG["NUMERIC"], "numeric", num_cols=3)
+text_columns = CONFIG["CATEGORICAL"] + ordinal_columns
+if text_columns:
+    target_vs_feature_grid(CONFIG["TARGET"], train_rows, text_columns, "categorical", num_cols=3)
 
 # %% [markdown]
 # ## Compare models
@@ -140,8 +140,8 @@ if CONFIG["CATEGORICAL"] + ordinal_cols:
 preprocessor = build_preprocessor(
     CONFIG["NUMERIC"],
     CONFIG["CATEGORICAL"],
-    ordinal_cols,
-    ordinal_categories=[CONFIG["ORDINAL"][c] for c in ordinal_cols] or "auto",
+    ordinal_columns,
+    ordinal_categories=[CONFIG["ORDINAL"][column] for column in ordinal_columns] or "auto",
 )
 comparison = compare_models(regressors(CONFIG["MODELS"]), X_train, y_train, preprocessor)
 comparison
@@ -157,16 +157,21 @@ comparison
 # funnel means the model misses a pattern.
 
 # %%
-name, grid = CONFIG["TUNE"]
-grid = {f"model__{k}": (v[:1] if settings.FAST else v) for k, v in grid.items()}
-search = tune(make_pipeline(preprocessor, regressors([name])[name]), grid, X_train, y_train)
+model_name, search_space = CONFIG["TUNE"]
+# The pipeline names its model step "model". FAST mode tries only the first value.
+grid = {}
+for setting, values in search_space.items():
+    grid[f"model__{setting}"] = values[:1] if settings.FAST else values
+
+pipeline = make_pipeline(preprocessor, regressors([model_name])[model_name])
+search = tune(pipeline, grid, X_train, y_train)
 print("best parameters:", search.best_params_)
 
 y_pred = search.best_estimator_.predict(X_test)
 pd.DataFrame({"test": regression_report(y_test, y_pred)}).T
 
 # %%
-residual_plot(y_test, y_pred, title=f"Residuals: tuned {name}")
+residual_plot(y_test, y_pred, title=f"Residuals: tuned {model_name}")
 plt.show()
 
 # %% [markdown]
@@ -211,13 +216,13 @@ if CONFIG["EXPLAIN"]:
     model = search.best_estimator_
     # SHAP on 100 test rows (30 in FAST mode) keeps the run short. The training rows
     # (the background) set the average prediction that each explanation starts from.
-    explain_X = X_test.sample(n=min(len(X_test), settings.pick(30, 100)),
-                              random_state=settings.SEED)  # fmt: skip
-    shap_result = shap_values_for(model, explain_X, background=X_train)
-    gap = additivity_gap(shap_result)
-    print(f"SHAP explains the tuned {name} for {len(explain_X)} test rows.")
+    explain_rows = X_test.sample(n=min(len(X_test), settings.pick(30, 100)),
+                                 random_state=settings.SEED)  # fmt: skip
+    shap_result = shap_values_for(model, explain_rows, background=X_train)
+    largest_gap = additivity_gap(shap_result)
+    print(f"SHAP explains the tuned {model_name} for {len(explain_rows)} test rows.")
     print(f"base value (average prediction): {shap_result.base_value:,.2f}")
-    print(f"additivity check, largest gap: {gap:.1e} (about 0 means the parts add up)")
+    print(f"additivity check, largest gap: {largest_gap:.1e} (about 0 means the parts add up)")
 
 # %% [markdown]
 # ### Which inputs matter most, by two methods
@@ -234,31 +239,35 @@ if CONFIG["EXPLAIN"]:
 # %%
 if CONFIG["EXPLAIN"]:
     shap_rank = shap_importance(shap_result)
-    perm = permutation_importance(model, X_test, y_test, scoring="neg_root_mean_squared_error",
-                                  n_repeats=settings.pick(2, 5),
-                                  random_state=settings.SEED)  # fmt: skip
-    perm_rank = pd.DataFrame(
-        {"feature": X_test.columns, "rmse_rise": perm.importances_mean,
-         "rmse_rise_spread": perm.importances_std}
+    shuffled = permutation_importance(model, X_test, y_test,
+                                      scoring="neg_root_mean_squared_error",
+                                      n_repeats=settings.pick(2, 5),
+                                      random_state=settings.SEED)  # fmt: skip
+    permutation_rank = pd.DataFrame(
+        {"feature": X_test.columns, "rmse_rise": shuffled.importances_mean,
+         "rmse_rise_spread": shuffled.importances_std}
     ).sort_values("rmse_rise", ascending=False, ignore_index=True)  # fmt: skip
-    perm_rank["within_noise"] = perm_rank["rmse_rise"] < 2 * perm_rank["rmse_rise_spread"]
+    permutation_rank["within_noise"] = (
+        permutation_rank["rmse_rise"] < 2 * permutation_rank["rmse_rise_spread"]
+    )
+
     ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
-        perm_rank.assign(perm_rank=perm_rank.index + 1), on="feature"
+        permutation_rank.assign(perm_rank=permutation_rank.index + 1), on="feature"
     )
     display(ranks.set_index("feature").round(3))
-    print(
-        f"top 3 inputs shared by SHAP and permutation: {top_inputs_agree(shap_rank, perm_rank):.2f}"
-    )
+
+    shared_top = top_inputs_agree(shap_rank, permutation_rank)
+    print(f"top 3 inputs shared by SHAP and permutation: {shared_top:.2f}")
     print("top 5 by SHAP:", ", ".join(shap_rank["feature"].head(5)))
-    print("top 5 by permutation:", ", ".join(perm_rank["feature"].head(5)))
+    print("top 5 by permutation:", ", ".join(permutation_rank["feature"].head(5)))
     moved = ranks.loc[ranks["shap_rank"] != ranks["perm_rank"], "feature"]
     print("inputs ranked differently (1 place or more):", ", ".join(moved) or "none")
-    noisy = perm_rank.loc[perm_rank["within_noise"], "feature"]
+    noisy = permutation_rank.loc[permutation_rank["within_noise"], "feature"]
     print("rise under twice its spread (do not rank these):", ", ".join(noisy) or "none")
 
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
     push_plot(shap_rank, "mean_abs_shap", "feature", "SHAP: mean size of contribution", axes[0])
-    push_plot(perm_rank, "rmse_rise", "feature", "Permutation: RMSE rise (test)", axes[1])
+    push_plot(permutation_rank, "rmse_rise", "feature", "Permutation: RMSE rise (test)", axes[1])
     plt.tight_layout()
     plt.show()
 
@@ -271,18 +280,19 @@ if CONFIG["EXPLAIN"]:
 
 # %%
 if CONFIG["EXPLAIN"]:
-    top = shap_rank["feature"].iloc[0]
-    dep = dependence_table(shap_result, top)
+    top_input = shap_rank["feature"].iloc[0]
+    dependence = dependence_table(shap_result, top_input)
     fig, ax = plt.subplots(figsize=(7, 4))
-    if pd.api.types.is_numeric_dtype(dep[top]):
-        ax.scatter(dep[top], dep["contribution"], alpha=0.5, color="tab:blue")
+    if pd.api.types.is_numeric_dtype(dependence[top_input]):
+        ax.scatter(dependence[top_input], dependence["contribution"], alpha=0.5, color="tab:blue")
         ax.axhline(0, color="black", linewidth=0.8)
-        ax.set_xlabel(top)
+        ax.set_xlabel(top_input)
         ax.set_ylabel(f"contribution to {CONFIG['TARGET']}")
     else:
-        means = dep.groupby(top)["contribution"].mean().sort_values(ascending=False)
-        push_plot(means.rename("contribution").reset_index(), "contribution", top, "", ax)
-    ax.set_title(f"SHAP dependence: {top}", fontweight="bold")
+        by_value = dependence.groupby(top_input)["contribution"].mean()
+        by_value = by_value.sort_values(ascending=False).rename("contribution").reset_index()
+        push_plot(by_value, "contribution", top_input, "", ax)
+    ax.set_title(f"SHAP dependence: {top_input}", fontweight="bold")
     plt.tight_layout()
     plt.show()
 
@@ -296,12 +306,15 @@ if CONFIG["EXPLAIN"]:
 
 # %%
 if CONFIG["EXPLAIN"]:
-    preds = pd.Series(shap_result.model_output)
-    picks = {"lowest prediction": int(preds.idxmin()), "highest prediction": int(preds.idxmax())}
+    predictions = pd.Series(shap_result.model_output)
+    picks = {
+        "lowest prediction": int(predictions.idxmin()),
+        "highest prediction": int(predictions.idxmax()),
+    }
     fig, axes = plt.subplots(1, len(picks), figsize=(13, 3.6))
-    for (label, i), ax in zip(picks.items(), axes, strict=True):
-        title = f"SHAP, {label} ({preds[i]:,.0f})"
-        push_plot(shap_row(shap_result, i), "contribution", "feature", title, ax)
+    for (label, row), ax in zip(picks.items(), axes, strict=True):
+        title = f"SHAP, {label} ({predictions[row]:,.0f})"
+        push_plot(shap_row(shap_result, row), "contribution", "feature", title, ax)
     plt.tight_layout()
     plt.show()
 

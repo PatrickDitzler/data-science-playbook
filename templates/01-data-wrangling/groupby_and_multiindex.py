@@ -86,7 +86,7 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
 # %%
 (
     df.query(CONFIG["ROW_FILTER"])
-    .assign(value_hours=lambda d: (d[value] / 60).round(2))
+    .assign(value_hours=lambda rows: (rows[value] / 60).round(2))
     .loc[:, [group, value, "value_hours"]]
     .head(4)
 )
@@ -102,7 +102,7 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
     df.groupby([group, subgroup])
     .agg(mean_value=(value, "mean"), median_value=(value, "median"))
     .round(1)
-    .assign(diff_value=lambda t: (t["mean_value"] - t["median_value"]).abs().round(1))
+    .assign(diff_value=lambda table: (table["mean_value"] - table["median_value"]).abs().round(1))
     .sort_values("diff_value", ascending=False)
     .head(5)
 )
@@ -119,7 +119,7 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
 (
     df.groupby(subgroup)[other_value]
     .agg(["mean", "median", "std"])
-    .assign(cv=lambda t: t["std"] / t["mean"])
+    .assign(cv=lambda table: table["std"] / table["mean"])
     .round({"mean": 1, "median": 1, "std": 1, "cv": 3})
     .sort_values("cv", ascending=False)
     .head(6)
@@ -166,8 +166,8 @@ print("rows kept:", len(kept), "of", len(df))
 # %%
 (
     df.assign(
-        group_mean=lambda d: d.groupby(group)[value].transform("mean"),
-        above_group_mean=lambda d: d[value] > d["group_mean"],
+        group_mean=lambda rows: rows.groupby(group)[value].transform("mean"),
+        above_group_mean=lambda rows: rows[value] > rows["group_mean"],
     )
     .groupby(group)["above_group_mean"]
     .mean()
@@ -232,9 +232,10 @@ by_two.reset_index().head()
 # ## 10. Pivot tables with totals, and cross-tabulations
 
 # %%
-pd.pivot_table(df, index=group, columns=subgroup, values=value, aggfunc="mean", margins=True).round(
-    1
+pivot = pd.pivot_table(
+    df, index=group, columns=subgroup, values=value, aggfunc="mean", margins=True
 )
+pivot.round(1)
 
 # %%
 # Share of rows in each subgroup, within each group. Each row adds up to 1.

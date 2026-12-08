@@ -81,6 +81,7 @@ if CONFIG["ROWS"]:
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.reset_index(drop=True)
+
 features = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number").dropna(axis=1)
 labels = None
 if CONFIG["CHECK_COLUMN"]:
@@ -136,11 +137,11 @@ flag_table(scores, [0.005, 0.01, 0.02, 0.05], labels)
 
 # %%
 top_rows = np.argsort(-scores)[: CONFIG["SHOW"]]
-check = unusual_columns(features, top_rows, features)
-check.insert(0, "score", scores[top_rows])
+hand_check = unusual_columns(features, top_rows, features)
+hand_check.insert(0, "score", scores[top_rows])
 if labels is not None:
-    check.insert(1, "known anomaly", labels[top_rows].astype(bool))
-check
+    hand_check.insert(1, "known anomaly", labels[top_rows].astype(bool))
+hand_check
 
 # %% [markdown]
 # ## How good are the flags?
@@ -153,7 +154,9 @@ check
 if labels is None:
     print("no labels: check the flagged rows by hand instead")
 else:
-    found = labels[flags].sum()
-    print(f"flags that are known anomalies: {found} of {flags.sum()} ({found / flags.sum():.1%})")
+    n_found = labels[flags].sum()
+    print(
+        f"flags that are known anomalies: {n_found} of {flags.sum()} ({n_found / flags.sum():.1%})"
+    )
     print(f"random picking would expect: {labels.mean():.1%}")
-    print(f"known anomalies flagged: {found} of {labels.sum()} ({found / labels.sum():.1%})")
+    print(f"known anomalies flagged: {n_found} of {labels.sum()} ({n_found / labels.sum():.1%})")

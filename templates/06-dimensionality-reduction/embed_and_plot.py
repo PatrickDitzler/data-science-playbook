@@ -82,9 +82,10 @@ if len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED).reset_index(drop=True)
 labels = df[CONFIG["LABEL"]].rename(CONFIG["LABEL"]) if CONFIG["LABEL"] else None
 
+
 preprocessor = build_preprocessor(CONFIG["NUMERIC"], CONFIG["CATEGORICAL"], [])
 X = preprocessor.fit_transform(df[columns])
-X = X.toarray() if hasattr(X, "toarray") else X
+X = X.toarray() if hasattr(X, "toarray") else X  # 0/1 columns can come back sparse
 feature_names = preprocessor.get_feature_names_out()
 print(f"{len(df):,} rows, {X.shape[1]} features after encoding")
 
@@ -132,5 +133,6 @@ plt.show()
 # The picture scores only say how separated each drawing looks.
 if labels is not None and labels.nunique() > 1:
     scores = {"original columns (the one that counts)": silhouette_score(X, labels)}
-    scores |= {f"{name} picture": silhouette_score(c, labels) for name, c in embeddings.items()}
+    for name, coords in embeddings.items():
+        scores[f"{name} picture"] = silhouette_score(coords, labels)
     print(pd.Series(scores, name=f"silhouette of {CONFIG['LABEL']}").to_string())

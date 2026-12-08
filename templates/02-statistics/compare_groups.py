@@ -78,18 +78,18 @@ plt.show()
 # ## Assumption checks and test
 
 # %%
-result = compare_groups(df, group, value, alpha=CONFIG["ALPHA"])
-result["normality"]
+test_results = compare_groups(df, group, value, alpha=CONFIG["ALPHA"])
+test_results["normality"]
 
 # %%
-print(result["equal_variance"])
+print(test_results["equal_variance"])
 print()
 print("Chosen test:")
-print(result["chosen"])
+print(test_results["chosen"])
 print()
 print("Alternative test, for comparison:")
-print(result["alternative"])
+print(test_results["alternative"])
 
 # %%
 # Pairwise comparisons, for three or more groups only.
-result.get("posthoc", "two groups: no pairwise follow-up needed")
+test_results.get("posthoc", "two groups: no pairwise follow-up needed")

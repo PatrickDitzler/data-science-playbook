@@ -62,11 +62,11 @@ CONFIG = {
 import matplotlib.pyplot as plt
 
 from dskit import settings
-from dskit.cluster import segmentation as seg
+from dskit.cluster import segmentation
 from dskit.data import load_table
 
 df = load_table(CONFIG["DATA"]).dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
-scaled = seg.scale_frame(df, CONFIG["FEATURES"])
+scaled = segmentation.scale_frame(df, CONFIG["FEATURES"])
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} columns")
 
 # %% [markdown]
@@ -78,19 +78,21 @@ print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} columns")
 # groups, reach 0.98 in `examples/05-clustering/workforce-segments/`.
 
 # %%
-labels, table = seg.compare_methods(
+labels_by_method, scores = segmentation.compare_methods(
     scaled,
     k=CONFIG["N_GROUPS"],
     methods=CONFIG["METHODS"],
     runs=settings.pick(3, 5),  # reruns per method for the stability score
     seed=settings.SEED,
 )
-table
+scores
 
 # %%
-fig, axes = plt.subplots(1, len(labels), figsize=(4 * len(labels), 4), squeeze=False)
-for ax, (method, groups) in zip(axes[0], labels.items(), strict=True):
-    seg.plot_groups(scaled, groups, ax=ax, title=method)
+fig, axes = plt.subplots(
+    1, len(labels_by_method), figsize=(4 * len(labels_by_method), 4), squeeze=False
+)
+for ax, (method, groups) in zip(axes[0], labels_by_method.items(), strict=True):
+    segmentation.plot_groups(scaled, groups, ax=ax, title=method)
 plt.tight_layout()
 plt.show()
 
@@ -105,4 +107,4 @@ plt.show()
 
 # %%
 print(f"Describing the groups from: {CONFIG['DESCRIBE']}")
-seg.cluster_profile(df[CONFIG["FEATURES"]], labels[CONFIG["DESCRIBE"]])
+segmentation.cluster_profile(df[CONFIG["FEATURES"]], labels_by_method[CONFIG["DESCRIBE"]])

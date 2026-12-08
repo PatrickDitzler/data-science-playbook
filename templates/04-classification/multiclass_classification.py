@@ -77,11 +77,12 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 pd.set_option("display.precision", 3)
 df = load_table(CONFIG["DATA"])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
+
 y = df[CONFIG["TARGET"]].astype(str)
 X = df[CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]]
 X_train, X_test, y_train, y_test = train_test_split(
@@ -97,7 +98,9 @@ print(f"{len(df):,} rows; train {len(X_train):,}, test {len(X_test):,}; {len(cla
 # well overall. The per-class scores below show whether it does.
 
 # %%
-y_train.value_counts().to_frame("rows").assign(share=lambda t: t["rows"] / t["rows"].sum())
+y_train.value_counts().to_frame("rows").assign(
+    share=lambda table: table["rows"] / table["rows"].sum()
+)
 
 # %% [markdown]
 # ## Compare models
@@ -142,9 +145,10 @@ per_class_table(y_test, predicted, labels=classes)
 # total, so the diagonal is the recall of each class.
 
 # %%
-counts = pd.crosstab(y_test, pd.Series(predicted, index=y_test.index)).reindex(
-    index=classes, columns=classes, fill_value=0
-)
+predicted_series = pd.Series(predicted, index=y_test.index)
+counts = pd.crosstab(y_test, predicted_series)
+counts = counts.reindex(index=classes, columns=classes, fill_value=0)
+
 fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
 confusion_heatmap(counts.to_numpy(), labels=classes, title="Counts (test)", ax=axes[0])
 shares = counts.div(counts.sum(axis=1), axis=0)

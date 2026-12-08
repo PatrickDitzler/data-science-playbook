@@ -84,7 +84,8 @@ df = load_table(CONFIG["DATA"])
 if not pd.api.types.is_numeric_dtype(df[CONFIG["TIME"]]):
     df[CONFIG["TIME"]] = pd.to_datetime(df[CONFIG["TIME"]])
 series = df.sort_values(CONFIG["TIME"]).set_index(CONFIG["TIME"])[CONFIG["VALUE"]].astype(float)
-trends = [t for t in CONFIG["TRENDS"] if t != "seasonal" or CONFIG["PERIOD"]]
+# The seasonal trend needs a PERIOD.
+trends = [kind for kind in CONFIG["TRENDS"] if kind != "seasonal" or CONFIG["PERIOD"]]
 print(f"{len(series)} periods, {series.index[0]} to {series.index[-1]}")
 
 ax = forecast_comparison_plot(series, {}, title=CONFIG["VALUE"])
@@ -92,40 +93,42 @@ plt.show()
 
 
 # %%
-def forecasts_for(train, index):
+def forecasts_for(history, index):
     """Every configured method's forecasts for the periods in ``index``."""
     # The naive forecast repeats the last value. Every other method has to beat it.
-    out = {"Naive (last value)": pd.Series(float(train.iloc[-1]), index=index)}
+    forecasts = {"Naive (last value)": pd.Series(float(history.iloc[-1]), index=index)}
     if CONFIG["PERIOD"]:
         # Seasonal naive: each period repeats the same period of the last season seen.
-        last_season = train.iloc[-CONFIG["PERIOD"] :].to_numpy()
-        out["Seasonal naive"] = pd.Series(
-            [last_season[i % CONFIG["PERIOD"]] for i in range(len(index))], index=index
-        )
-    out[f"Moving average (n={CONFIG['MA_N']})"] = flat_forecast(
-        moving_average(train, n=CONFIG["MA_N"]), index
+        last_season = history.iloc[-CONFIG["PERIOD"] :].to_numpy()
+        repeated = [last_season[i % CONFIG["PERIOD"]] for i in range(len(index))]
+        forecasts["Seasonal naive"] = pd.Series(repeated, index=index)
+
+    forecasts[f"Moving average (n={CONFIG['MA_N']})"] = flat_forecast(
+        moving_average(history, n=CONFIG["MA_N"]), index
     )
     for alpha in CONFIG["ALPHAS"]:
-        out[f"Exp. smoothing (alpha={alpha})"] = flat_forecast(
-            exponential_smoothing(train, alpha), index
+        forecasts[f"Exp. smoothing (alpha={alpha})"] = flat_forecast(
+            exponential_smoothing(history, alpha), index
         )
     for kind in trends:
-        out[f"{kind} trend"] = fit_trend(train, kind, period=CONFIG["PERIOD"]).forecast(len(index))
-    return out
+        trend = fit_trend(history, kind, period=CONFIG["PERIOD"])
+        forecasts[f"{kind} trend"] = trend.forecast(len(index))
+    return forecasts
 
 
 # %% [markdown]
 # ## Score on the holdout
 
 # %%
-train, test = series.iloc[: -CONFIG["HOLDOUT"]], series.iloc[-CONFIG["HOLDOUT"] :]
-holdout = forecasts_for(train, test.index)
-scores = accuracy_table(test, holdout).sort_values("RMSE")
+train_part = series.iloc[: -CONFIG["HOLDOUT"]]
+test_part = series.iloc[-CONFIG["HOLDOUT"] :]
+holdout = forecasts_for(train_part, test_part.index)
+scores = accuracy_table(test_part, holdout).sort_values("RMSE")
 scores
 
 # %%
 forecast_comparison_plot(
-    series, holdout, split_at=test.index[0], title="Holdout forecasts", ylabel=CONFIG["VALUE"]
+    series, holdout, split_at=test_part.index[0], title="Holdout forecasts", ylabel=CONFIG["VALUE"]
 )
 plt.show()
 
@@ -137,9 +140,9 @@ plt.show()
 # holdout at several end points, as the worked example does.
 
 # %%
-best = scores.index[0]
+best_method = scores.index[0]
 naive_rows = [name for name in scores.index if "naive" in name.lower()]
-ahead = forecasts_for(series, future_index(series.index, CONFIG["HORIZON"]))[best]
-print(f"best on the holdout: {best} (RMSE {scores.loc[best, 'RMSE']:.1f})")
+ahead = forecasts_for(series, future_index(series.index, CONFIG["HORIZON"]))[best_method]
+print(f"best on the holdout: {best_method} (RMSE {scores.loc[best_method, 'RMSE']:.1f})")
 print(f"best naive row: RMSE {scores.loc[naive_rows, 'RMSE'].min():.1f}")
-ahead.to_frame(f"forecast ({best})")
+ahead.to_frame(f"forecast ({best_method})")

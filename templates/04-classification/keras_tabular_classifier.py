@@ -138,11 +138,12 @@ from dskit.tabular.thresholds import threshold_table
 set_seed(settings.SEED)
 df = load_table(CONFIG["DATA"])
 # pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_cols = df.select_dtypes("string").columns
-df[text_cols] = df[text_cols].astype("str")
+text_columns = df.select_dtypes("string").columns
+df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
+
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
 X = df[features]
 y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
@@ -168,10 +169,10 @@ if CONFIG["PCA_VARIANCE"]:
     steps.append(("pca", PCA(n_components=CONFIG["PCA_VARIANCE"], random_state=settings.SEED)))
 preprocess = Pipeline(steps)
 
-X_train_t = to_dense(preprocess.fit_transform(X_train))
-X_val_t = to_dense(preprocess.transform(X_val))
-X_test_t = to_dense(preprocess.transform(X_test))
-print(f"{X.shape[1]} columns -> {X_train_t.shape[1]} model inputs")
+train_inputs = to_dense(preprocess.fit_transform(X_train))
+val_inputs = to_dense(preprocess.transform(X_val))
+test_inputs = to_dense(preprocess.transform(X_test))
+print(f"{X.shape[1]} columns -> {train_inputs.shape[1]} model inputs")
 
 # %% [markdown]
 # ## Train
@@ -182,13 +183,15 @@ print(f"{X.shape[1]} columns -> {X_train_t.shape[1]} model inputs")
 # training rows.
 
 # %%
-model = build_dense_classifier(X_train_t.shape[1], CONFIG["HIDDEN"], dropout=CONFIG["DROPOUT"])
-class_weight = balanced_class_weights(y_train) if CONFIG["CLASS_WEIGHTS"] == "balanced" else None
+model = build_dense_classifier(train_inputs.shape[1], CONFIG["HIDDEN"], dropout=CONFIG["DROPOUT"])
+class_weight = None
+if CONFIG["CLASS_WEIGHTS"] == "balanced":
+    class_weight = balanced_class_weights(y_train)
 print("class weights:", class_weight)
 
 history = model.fit(
-    X_train_t, y_train.to_numpy(),
-    validation_data=(X_val_t, y_val.to_numpy()),
+    train_inputs, y_train.to_numpy(),
+    validation_data=(val_inputs, y_val.to_numpy()),
     epochs=settings.pick(2, CONFIG["EPOCHS"]), batch_size=CONFIG["BATCH_SIZE"],
     class_weight=class_weight, callbacks=[early_stopping(patience=5)], verbose=0,
 )  # fmt: skip
@@ -209,9 +212,9 @@ plt.show()
 # validation rows, so the test rows stay unseen. Set `THRESHOLD` in `CONFIG` from it.
 
 # %%
-p_val = predict_proba(model, X_val_t)
-table = threshold_table(y_val, p_val, [0.1, 0.3, 0.5, 0.7, 0.9])
-table[["threshold", "fn", "fp", "precision", "recall"]].rename(
+val_probabilities = predict_proba(model, val_inputs)
+sweep = threshold_table(y_val, val_probabilities, [0.1, 0.3, 0.5, 0.7, 0.9])
+sweep[["threshold", "fn", "fp", "precision", "recall"]].rename(
     columns={"fn": "missed class 1", "fp": "false alarms"}
 )
 
@@ -224,10 +227,12 @@ table[["threshold", "fn", "fp", "precision", "recall"]].rename(
 # balances the two.
 
 # %%
-p_test = predict_proba(model, X_test_t)
-y_pred = (p_test >= CONFIG["THRESHOLD"]).astype(int)
+test_probabilities = predict_proba(model, test_inputs)
+y_pred = (test_probabilities >= CONFIG["THRESHOLD"]).astype(int)
 labels = [f"not {CONFIG['POSITIVE_LABEL']}", str(CONFIG["POSITIVE_LABEL"])]
-print(f"ROC AUC: {roc_auc_score(y_test, p_test):.4f}  (threshold {CONFIG['THRESHOLD']})")
+print(
+    f"ROC AUC: {roc_auc_score(y_test, test_probabilities):.4f}  (threshold {CONFIG['THRESHOLD']})"
+)
 print(classification_report(y_test, y_pred, target_names=labels, digits=4, zero_division=0))
 confusion_heatmap(confusion_matrix(y_test, y_pred), labels, title="Test set")
 plt.show()
@@ -240,5 +245,5 @@ plt.show()
 # model needs its inputs prepared the same way. Never commit model files.
 
 # %%
-_, max_difference = save_and_reload(model, X_test_t)
+_, max_difference = save_and_reload(model, test_inputs)
 print(f"largest prediction difference after reload: {max_difference:.2e}")

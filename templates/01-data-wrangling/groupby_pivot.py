@@ -93,6 +93,7 @@ from dskit.wrangle.aggregation import (
 df = normalise_text_columns(apply_dtypes(load_table(CONFIG["DATA"]), CONFIG["DTYPES"]))
 for name, expression in CONFIG["DERIVED"].items():
     df[name] = df.eval(expression)
+
 group, value = CONFIG["GROUP_BY"], CONFIG["VALUE"]
 min_rows = settings.pick(1, CONFIG["MIN_ROWS"])
 print(f"{len(df):,} rows")
@@ -105,8 +106,9 @@ df.dtypes.to_frame("dtype").T
 percent_of_total(df[group]).round(1).rename("% of rows").to_frame()
 
 # %%
-sizes = df.groupby(group).size()
-large = df[df[group].isin(sizes[sizes >= min_rows].index)]
+group_sizes = df.groupby(group).size()
+big_enough = group_sizes[group_sizes >= min_rows].index
+large = df[df[group].isin(big_enough)]
 top_groups(large, group, value, agg="median", n=10).to_frame(f"median {value}")
 
 # %% [markdown]

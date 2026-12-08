@@ -83,21 +83,23 @@ from dskit.nlp import themes
 
 DEVICE = device.pick(CONFIG["DEVICE"], "xgboost")
 
-needed = [CONFIG["TEXT_COLUMN"]] if CONFIG["TEXT_COLUMN"] else CONFIG["FEATURES"]
-df = load_table(CONFIG["DATA"]).dropna(subset=needed).reset_index(drop=True)
-train, new = train_test_split(df, test_size=0.2, random_state=settings.SEED)
+required_columns = [CONFIG["TEXT_COLUMN"]] if CONFIG["TEXT_COLUMN"] else CONFIG["FEATURES"]
+df = load_table(CONFIG["DATA"]).dropna(subset=required_columns).reset_index(drop=True)
+train_rows, new_rows = train_test_split(df, test_size=0.2, random_state=settings.SEED)
 
 if CONFIG["TEXT_COLUMN"]:
-    x_train, vectorizer = themes.tfidf_features(train[CONFIG["TEXT_COLUMN"]].astype(str))
-    x_new = vectorizer.transform(new[CONFIG["TEXT_COLUMN"]].astype(str))
-    names = vectorizer.get_feature_names_out()
+    x_train, vectorizer = themes.tfidf_features(train_rows[CONFIG["TEXT_COLUMN"]].astype(str))
+    x_new = vectorizer.transform(new_rows[CONFIG["TEXT_COLUMN"]].astype(str))
+    feature_names = vectorizer.get_feature_names_out()
 else:
-    x_train, x_new, names = train[CONFIG["FEATURES"]], new[CONFIG["FEATURES"]], CONFIG["FEATURES"]
+    x_train = train_rows[CONFIG["FEATURES"]]
+    x_new = new_rows[CONFIG["FEATURES"]]
+    feature_names = CONFIG["FEATURES"]
 
 if CONFIG["GROUP_COLUMN"]:
     encoder = LabelEncoder().fit(df[CONFIG["GROUP_COLUMN"]].astype(str))
-    y_train = encoder.transform(train[CONFIG["GROUP_COLUMN"]].astype(str))
-    y_new = encoder.transform(new[CONFIG["GROUP_COLUMN"]].astype(str))
+    y_train = encoder.transform(train_rows[CONFIG["GROUP_COLUMN"]].astype(str))
+    y_new = encoder.transform(new_rows[CONFIG["GROUP_COLUMN"]].astype(str))
     groups = list(encoder.classes_)
 else:
     # Groups are learned on the training rows only, so the new rows stay unseen.
@@ -105,8 +107,8 @@ else:
     kmeans = KMeans(n_clusters=CONFIG["N_GROUPS"], n_init=20, random_state=settings.SEED)
     y_train = kmeans.fit_predict(scaler.transform(x_train))
     y_new = kmeans.predict(scaler.transform(x_new))
-    groups = [f"group {k + 1}" for k in range(CONFIG["N_GROUPS"])]
-print(f"{len(train):,} rows to learn from, {len(new):,} new rows, {len(groups)} groups")
+    groups = [f"group {i + 1}" for i in range(CONFIG["N_GROUPS"])]
+print(f"{len(train_rows):,} rows to learn from, {len(new_rows):,} new rows, {len(groups)} groups")
 
 # %% [markdown]
 # ## How well can the groups be learned?
@@ -129,9 +131,11 @@ booster = XGBClassifier(
 booster.fit(x_train, y_train)
 booster.set_params(device="cpu")  # predicting is fast on the CPU, and a GPU would warn
 predicted = booster.predict(x_new)
+
 baseline = DummyClassifier(strategy="most_frequent").fit(x_train, y_train)
 print(f"accuracy on new rows: XGBoost {accuracy_score(y_new, predicted):.1%}, "
       f"baseline {accuracy_score(y_new, baseline.predict(x_new)):.1%}")  # fmt: skip
+
 pd.Series(recall_score(y_new, predicted, average=None, labels=range(len(groups))),
           index=groups, name="recall").round(2)  # fmt: skip
 
@@ -146,15 +150,17 @@ pd.Series(recall_score(y_new, predicted, average=None, labels=range(len(groups))
 # %%
 gain_table = None
 if CONFIG["TEXT_COLUMN"]:
-    top_n = min(5, len(names))
-    rows = {}
-    for k, group in enumerate(groups):
-        model = XGBClassifier(n_estimators=settings.pick(30, 100), max_depth=3, n_jobs=2,
-                              random_state=settings.SEED, device=DEVICE)  # fmt: skip
-        model.fit(x_train, (y_train == k).astype(int))
-        top = pd.Series(model.feature_importances_, index=names).nlargest(top_n)
-        rows[group] = [f"{name} ({value:.2f})" for name, value in top.items()]
-    gain_table = pd.DataFrame(rows, index=[f"#{i + 1}" for i in range(top_n)]).T
+    top_n = min(5, len(feature_names))
+    top_words_by_group = {}
+    for label, group in enumerate(groups):
+        one_vs_rest = XGBClassifier(n_estimators=settings.pick(30, 100), max_depth=3, n_jobs=2,
+                                    random_state=settings.SEED, device=DEVICE)  # fmt: skip
+        one_vs_rest.fit(x_train, (y_train == label).astype(int))
+        gains = pd.Series(one_vs_rest.feature_importances_, index=feature_names)
+        top_words = gains.nlargest(top_n)
+        top_words_by_group[group] = [f"{word} ({gain:.2f})" for word, gain in top_words.items()]
+    ranks = [f"#{i + 1}" for i in range(top_n)]
+    gain_table = pd.DataFrame(top_words_by_group, index=ranks).T
 gain_table
 
 # %% [markdown]
@@ -189,20 +195,25 @@ if explain_now:
 
     # SHAP imports tqdm.auto, which warns in Jupyter without widgets.
     plain_progress_bars()
+
     # A few hundred new rows are enough and keep the run short.
     explain_rows = x_new.reset_index(drop=True).head(settings.pick(100, 500))
     row_groups = np.asarray(y_new)[: len(explain_rows)]
-    results = [explain.shap_values_for(booster, explain_rows, background=x_train, class_index=k)
-               for k in range(len(groups))]  # fmt: skip
-    unit = results[0].output
-    gap = max(explain.additivity_gap(r) for r in results)
-    print(f"additivity check, largest gap over all groups: {gap:.1e} ({unit})")
+    shap_results = [
+        explain.shap_values_for(booster, explain_rows, background=x_train, class_index=label)
+        for label in range(len(groups))
+    ]
+    unit = shap_results[0].output
+    largest_gap = max(explain.additivity_gap(result) for result in shap_results)
+    print(f"additivity check, largest gap over all groups: {largest_gap:.1e} ({unit})")
+
     pushes = pd.DataFrame(
         {
-            group: explain.shap_by_group(results[k], row_groups).get(k, np.nan)
-            for k, group in enumerate(groups)
+            group: explain.shap_by_group(shap_results[label], row_groups).get(label, np.nan)
+            for label, group in enumerate(groups)
         }
     ).T
+
     fig, axes = plt.subplots(1, len(groups), figsize=(4 * len(groups), 3), sharex=True)
     for ax, (group, push) in zip(np.atleast_1d(axes), pushes.iterrows(), strict=True):
         ax.barh(push.index, push.to_numpy(), color=np.where(push > 0, "tab:red", "tab:blue"))
@@ -212,8 +223,9 @@ if explain_now:
     fig.suptitle(f"Mean push towards own group ({unit}, new rows)", fontweight="bold")
     plt.tight_layout()
     plt.show()
-    counts = pd.Series(row_groups).value_counts()
-    pushes["new_rows"] = [int(counts.get(k, 0)) for k in range(len(groups))]
+
+    group_sizes = pd.Series(row_groups).value_counts()
+    pushes["new_rows"] = [int(group_sizes.get(label, 0)) for label in range(len(groups))]
     display(pushes.round(2))
 
 # %% [markdown]
@@ -234,11 +246,14 @@ if explain_now:
     shuffled = permutation_importance(booster, explain_rows, row_groups, scoring="accuracy",
                                       n_repeats=settings.pick(2, 10),
                                       random_state=settings.SEED)  # fmt: skip
+
+    # The mean size of each feature's push, averaged over every group.
+    push_sizes = [np.abs(result.values).mean(axis=0) for result in shap_results]
     ranking = pd.DataFrame(
-        {"SHAP: mean |push|": np.mean([np.abs(r.values).mean(axis=0) for r in results], axis=0),
+        {"SHAP: mean |push|": np.mean(push_sizes, axis=0),
          "permutation: accuracy drop": shuffled.importances_mean,
          "permutation: spread": shuffled.importances_std},
-        index=names,
+        index=feature_names,
     ).sort_values("SHAP: mean |push|", ascending=False)  # fmt: skip
     ranking["within_noise"] = (
         ranking["permutation: accuracy drop"] < 2 * ranking["permutation: spread"]

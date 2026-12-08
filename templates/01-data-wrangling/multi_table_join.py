@@ -98,7 +98,10 @@ else:
 for name, query in CONFIG["FILTERS"].items():
     tables[name] = tables[name].query(query)
 
-pd.DataFrame({name: {"rows": len(df), "columns": len(df.columns)} for name, df in tables.items()}).T
+sizes = {
+    name: {"rows": len(table), "columns": len(table.columns)} for name, table in tables.items()
+}
+pd.DataFrame(sizes).T
 
 # %% [markdown]
 # ## Join
@@ -112,9 +115,9 @@ pd.DataFrame({name: {"rows": len(df), "columns": len(df.columns)} for name, df i
 # The sets step drops minifigure inventories, whose set_num is a fig- number.
 
 # %%
-joined, log = chain_merge(tables, CONFIG["START"], CONFIG["JOINS"])
+joined, join_log = chain_merge(tables, CONFIG["START"], CONFIG["JOINS"])
 print(f"{len(joined):,} rows, {len(joined.columns)} columns")
-log
+join_log
 
 # %%
 joined.head()
@@ -129,17 +132,18 @@ summary = (
     .sort_values(ascending=False)
 )
 summary_share = (summary / summary.sum() * 100).rename("share_%")
-result = pd.concat([summary, summary_share], axis=1).head(CONFIG["TOP"])
+top_groups = pd.concat([summary, summary_share], axis=1).head(CONFIG["TOP"])
 if settings.FAST:
     print("FAST mode: sample or synthetic data")
-result.round(2)
+top_groups.round(2)
 
 # %%
-fig, ax = plt.subplots(figsize=(8, 0.35 * len(result) + 1.5))
-labels = result.index.map(
+fig, ax = plt.subplots(figsize=(8, 0.35 * len(top_groups) + 1.5))
+# A group made of several columns shows as "first / second".
+labels = top_groups.index.map(
     lambda key: " / ".join(map(str, key)) if isinstance(key, tuple) else str(key)
 )
-ax.barh(labels[::-1], result["share_%"].iloc[::-1], color="tab:blue")
+ax.barh(labels[::-1], top_groups["share_%"].iloc[::-1], color="tab:blue")
 ax.set_xlabel(f"% of total {CONFIG['VALUE']}")
 ax.set_title(f"{CONFIG['AGG']} of {CONFIG['VALUE']} by {', '.join(CONFIG['GROUP_BY'])}")
 plt.tight_layout()

@@ -94,8 +94,9 @@ STEPS = settings.pick(300, 10_000)  # training steps (FAST mode uses 300)
 
 df = pinn.measurements() if CONFIG["DATA"] is None else load_table(CONFIG["DATA"])
 df = df.dropna(subset=[CONFIG["TIME"], CONFIG["VALUE"]]).sort_values(CONFIG["TIME"])
-t, u = df[CONFIG["TIME"]].to_numpy(), df[CONFIG["VALUE"]].to_numpy()
-print(f"{len(df)} measurements from {t.min():g} to {t.max():g}")
+times = df[CONFIG["TIME"]].to_numpy()
+values = df[CONFIG["VALUE"]].to_numpy()
+print(f"{len(df)} measurements from {times.min():g} to {times.max():g}")
 
 # Both models share these settings. Only the PINN gets the equation and the unknowns.
 plain_fit = partial(pinn.fit, t_max=CONFIG["T_MAX"], steps=STEPS, device=DEVICE)
@@ -116,30 +117,33 @@ pinn_fit = partial(
 # miss. Trust a PINN here only if it beats the plain network clearly.
 
 # %%
-keep = len(t) - CONFIG["HOLD_BACK"]
-check = {}
+n_seen = len(times) - CONFIG["HOLD_BACK"]
+held_back_errors = {}
 for name, fit in [("plain network", plain_fit), ("PINN", pinn_fit)]:
-    model = fit(t[:keep], u[:keep])
-    miss = model.predict(t[keep:]) - u[keep:]
-    check[name] = {"error on held-back measurements": np.sqrt(np.mean(miss**2))}
-pd.DataFrame(check).T.round(3)
+    model = fit(times[:n_seen], values[:n_seen])
+    misses = model.predict(times[n_seen:]) - values[n_seen:]
+    held_back_errors[name] = {"error on held-back measurements": np.sqrt(np.mean(misses**2))}
+pd.DataFrame(held_back_errors).T.round(3)
 
 # %% [markdown]
 # ## Train on all measurements and predict to T_MAX
 
 # %%
-plain, physics = plain_fit(t, u), pinn_fit(t, u)
-grid = np.linspace(t.min(), CONFIG["T_MAX"], 400)
+plain_model = plain_fit(times, values)
+pinn_model = pinn_fit(times, values)
+grid = np.linspace(times.min(), CONFIG["T_MAX"], 400)
+
 fig, ax = plt.subplots(figsize=(10, 4.5))
-ax.plot(grid, plain.predict(grid), "--", color="tab:orange", label="plain network")
-ax.plot(grid, physics.predict(grid), color="tab:blue", linewidth=2, label="PINN")
-ax.scatter(t, u, color="black", zorder=5, label="measurements")
-ax.axvspan(t.min(), t.max(), color="grey", alpha=0.15)
+ax.plot(grid, plain_model.predict(grid), "--", color="tab:orange", label="plain network")
+ax.plot(grid, pinn_model.predict(grid), color="tab:blue", linewidth=2, label="PINN")
+ax.scatter(times, values, color="black", zorder=5, label="measurements")
+ax.axvspan(times.min(), times.max(), color="grey", alpha=0.15)
 ax.set(xlabel=CONFIG["TIME"], ylabel=CONFIG["VALUE"])
 ax.set_title("Shaded: the measured range. To its right the models predict")
 ax.legend()
 plt.show()
-for name, value in physics.unknowns.items():
+
+for name, value in pinn_model.unknowns.items():
     print(f"learned {name}: {value:.3f} (rough: rerun with other seeds to see its spread)")
 
 # %% [markdown]
