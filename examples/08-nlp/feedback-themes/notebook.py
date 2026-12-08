@@ -119,7 +119,7 @@ if by_month and team_test.any():
     print(test_share.round(1).to_string())
 feedback = feedback[~team_test].reset_index(drop=True)
 when = when[~team_test].reset_index(drop=True)
-print(f"{len(feedback):,} messages are analysed")
+print(f"{len(feedback):,} messages are analyzed")
 
 # %% [markdown]
 # ## How many themes?

@@ -40,12 +40,12 @@ from scipy.stats import binomtest
 
 from dskit import settings
 from dskit.data import load_dataset
-from dskit.wrangle.merging import normalise_names, split_and_encode_letters
+from dskit.wrangle.merging import normalize_names, split_and_encode_letters
 
 # %% [markdown]
 # ## Load every sheet
 #
-# `load_dataset` returns one table per sheet, looked up by sheet name. `normalise_names`
+# `load_dataset` returns one table per sheet, looked up by sheet name. `normalize_names`
 # tidies the sheet and column names of *all* sheets: lower case, with underscores for spaces.
 # Then you can refer to every table the same way.
 
@@ -54,7 +54,7 @@ workbook = load_dataset("survivor")
 if settings.FAST:
     print("FAST mode: synthetic stand-in, so no conclusion below applies to it")
 
-survivor = normalise_names(workbook)
+survivor = normalize_names(workbook)
 
 pd.DataFrame(
     {name: {"rows": len(sheet), "columns": len(sheet.columns)} for name, sheet in survivor.items()}
@@ -334,5 +334,5 @@ unanimous[unanimous["votes_against"] == 0]
 #
 # * Template: `templates/01-data-wrangling/excel_multisheet.py`. It loads every sheet,
 #   tidies names, summarizes and joins sheets, and turns a text category into numbers.
-# * Functions: `dskit.wrangle.merging.normalise_names` (tidies every sheet and column
+# * Functions: `dskit.wrangle.merging.normalize_names` (tidies every sheet and column
 #   name in one call), `split_and_encode_letters`.

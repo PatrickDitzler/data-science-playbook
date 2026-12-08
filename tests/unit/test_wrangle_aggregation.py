@@ -21,8 +21,8 @@ def test_apply_dtypes(payroll):
     assert "nope" not in typed.columns
 
 
-def test_normalise_text_columns(payroll):
-    tidied = agg.normalise_text_columns(payroll)
+def test_normalize_text_columns(payroll):
+    tidied = agg.normalize_text_columns(payroll)
     assert "Manhattan  " in set(payroll["work_location_borough"])
     assert "Manhattan  " not in set(tidied["work_location_borough"])
     assert set(tidied["work_location_borough"]) <= {
@@ -34,7 +34,7 @@ def test_normalise_text_columns(payroll):
     }
     assert tidied["base_salary"].equals(payroll["base_salary"])
 
-    only = agg.normalise_text_columns(payroll, ["pay_basis"])
+    only = agg.normalize_text_columns(payroll, ["pay_basis"])
     assert set(only["pay_basis"]) <= {"PER ANNUM", "PER HOUR", "PER DAY"}
     assert only["work_location_borough"].equals(payroll["work_location_borough"])
 

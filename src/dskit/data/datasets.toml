@@ -172,7 +172,7 @@ source = "datasets.load_dataset('stanfordnlp/imdb')"
 license = "Released for research by Maas et al. (2011)"
 commit_sample = true
 returns = "frame"
-description = "50,000 movie reviews labelled positive or negative."
+description = "50,000 movie reviews labeled positive or negative."
 
 [customer_feedback]
 kind = "url"

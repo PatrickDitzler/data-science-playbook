@@ -27,21 +27,21 @@ def _close_figures():
     plt.close("all")
 
 
-def test_standardise_frame_and_array(cars):
-    scaled = pca.standardise(cars[COLS])
+def test_standardize_frame_and_array(cars):
+    scaled = pca.standardize(cars[COLS])
     assert isinstance(scaled, pd.DataFrame)
     assert np.allclose(scaled.mean(), 0) and np.allclose(scaled.std(ddof=1), 1)
-    scaled_array = pca.standardise(cars[COLS].to_numpy(), ddof=0)
+    scaled_array = pca.standardize(cars[COLS].to_numpy(), ddof=0)
     assert np.allclose(scaled_array.std(axis=0), 1)
 
 
-def test_covariance_of_standardised_is_correlation(cars):
-    scaled = pca.standardise(cars[COLS])
+def test_covariance_of_standardized_is_correlation(cars):
+    scaled = pca.standardize(cars[COLS])
     assert np.allclose(pca.covariance_matrix(scaled), cars[COLS].corr().to_numpy())
 
 
 def test_sorted_eigen_descending_and_valid(cars):
-    covariance = pca.covariance_matrix(pca.standardise(cars[COLS]))
+    covariance = pca.covariance_matrix(pca.standardize(cars[COLS]))
     eigenvalues, eigenvectors = pca.sorted_eigen(covariance)
     assert np.all(np.diff(eigenvalues) <= 0)
     assert np.allclose(covariance @ eigenvectors, eigenvectors * eigenvalues)
@@ -58,7 +58,7 @@ def test_align_signs_rules():
 
 def test_matches_sklearn_after_sign_alignment(cars):
     result = pca.pca_from_scratch(cars[COLS], n_components=2)
-    scaled = pca.standardise(cars[COLS]).to_numpy()
+    scaled = pca.standardize(cars[COLS]).to_numpy()
     sk_pca = PCA(n_components=2).fit(scaled)
     sk_components = pca.align_signs(sk_pca.components_.T, result.components)
     assert np.allclose(sk_components, result.components)

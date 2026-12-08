@@ -120,7 +120,6 @@ daily_scores
 rows = {}
 series_options = [("airline", airline, air_options), ("daily", daily, daily_options)]
 for label, series, options in series_options:
-    # The target is the change from the seasonal naive forecast
     change = feature_table(series, **options)["target"].dropna()
     rows[label] = {
         "average change": change.mean(),

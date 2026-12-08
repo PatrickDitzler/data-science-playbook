@@ -3,7 +3,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
-from charts import LINE_STYLES, chart_style, colors, ink, palette
+from charts import LINE_STYLES, chart_style, colors, palette, text_color
 from guide import closing, controls, data_note, look_for, opening, results, tile
 
 from dskit import settings
@@ -141,7 +141,9 @@ with results():
 
         with chart_style():
             fig, ax = plt.subplots(figsize=(10, 4.5))
-            ax.plot(trained["grid"], trained["truth"], color=ink(), linewidth=2.5, label="truth")
+            ax.plot(
+                trained["grid"], trained["truth"], color=text_color(), linewidth=2.5, label="truth"
+            )
             for i, (name, values) in enumerate(trained["predictions"].items()):
                 ax.plot(
                     trained["grid"],
@@ -152,7 +154,9 @@ with results():
                     label=name,
                 )
             data = trained["data"]
-            ax.scatter(data["time"], data["position"], color=ink(), zorder=5, label="measurements")
+            ax.scatter(
+                data["time"], data["position"], color=text_color(), zorder=5, label="measurements"
+            )
             ax.axvspan(0, T_LAST, color=colors()["borderColor"], alpha=0.35)
             ax.set(xlabel="time (seconds)", ylabel="position", ylim=(-1.6, 1.6))
             ax.set_title("Shaded: the measured part. To its right the models predict")

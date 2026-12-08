@@ -89,7 +89,7 @@ for pattern in CONFIG["SET_ASIDE"]:
     kept &= ~matches
 df = df[kept].reset_index(drop=True)
 texts = texts[kept].reset_index(drop=True)
-print(f"{len(df):,} messages are analysed")
+print(f"{len(df):,} messages are analyzed")
 
 # %% [markdown]
 # ## Choose the number of themes

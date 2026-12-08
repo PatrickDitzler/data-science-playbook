@@ -76,13 +76,13 @@ import pandas as pd
 
 from dskit.data import load_table
 from dskit.data.registry import names as registered
-from dskit.wrangle.merging import normalise_names, split_and_encode_letters
+from dskit.wrangle.merging import normalize_names, split_and_encode_letters
 
 if CONFIG["DATA"] in registered():
     workbook = load_table(CONFIG["DATA"])
 else:
     workbook = load_table(CONFIG["DATA"], sheet_name=None)
-sheets = normalise_names(workbook)
+sheets = normalize_names(workbook)
 
 overview = {}
 for name, sheet in sheets.items():

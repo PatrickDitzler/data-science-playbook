@@ -18,7 +18,7 @@ def reference(cars):
     return LinearRegression().fit(cars[["weight"]], cars["mpg"])
 
 
-def test_sse_is_minimised_at_least_squares(cars, reference):
+def test_sse_is_minimized_at_least_squares(cars, reference):
     x, y = cars["weight"], cars["mpg"]
     slope, intercept = reference.coef_[0], reference.intercept_
     best = ols.sse(x, y, slope, intercept)

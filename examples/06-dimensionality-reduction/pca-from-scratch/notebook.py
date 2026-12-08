@@ -84,8 +84,8 @@ print(f"{len(penguins)} penguins, {penguin_values.shape[1]} measurements")
 # z-scores with `np.cov`, the diagonal becomes `n/(n-1)` instead of exactly 1.
 
 # %%
-standardised = (penguin_values - penguin_values.mean(axis=0)) / penguin_values.std(axis=0, ddof=1)
-covariance = np.cov(standardised, rowvar=False)  # rowvar=False: one variable per column
+standardized = (penguin_values - penguin_values.mean(axis=0)) / penguin_values.std(axis=0, ddof=1)
+covariance = np.cov(standardized, rowvar=False)  # rowvar=False: one variable per column
 pd.DataFrame(covariance, index=measures, columns=measures)
 
 # %% [markdown]
@@ -106,7 +106,7 @@ pd.DataFrame(eigenvectors, index=measures, columns=components)
 # component holds from the eigenvalues. The variance of the scores gives the same share.
 
 # %%
-scores = standardised @ eigenvectors
+scores = standardized @ eigenvectors
 score_variance = scores.var(axis=0, ddof=1)
 share = pd.DataFrame(
     {
@@ -127,8 +127,8 @@ share
 # comparing.
 
 # %%
-sklearn_pca = PCA().fit(standardised)
-sklearn_scores = sklearn_pca.transform(standardised)
+sklearn_pca = PCA().fit(standardized)
+sklearn_scores = sklearn_pca.transform(standardized)
 comparison = pd.DataFrame(
     {
         "variance share (scikit-learn)": sklearn_pca.explained_variance_ratio_,
@@ -299,6 +299,6 @@ pd.DataFrame(rows).T
 # ## Reuse
 #
 # * Template: `templates/06-dimensionality-reduction/embed_and_plot.py`
-# * Functions: `dskit.reduce.pca.pca_from_scratch` (with `standardise`,
+# * Functions: `dskit.reduce.pca.pca_from_scratch` (with `standardize`,
 #   `covariance_matrix`, `sorted_eigen`, `project`, `align_signs`),
 #   `explained_variance_table`, `scree_plot`, `cumulative_variance_plot`.

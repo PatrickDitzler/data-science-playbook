@@ -164,13 +164,13 @@ def test_chain_merge(small):
     assert log["right_key_unique"].tolist() == [True, True, False]
 
 
-def test_normalise_names():
+def test_normalize_names():
     tables = synthetic.make("survivor")
-    out = merging.normalise_names(tables)
+    out = merging.normalize_names(tables)
     assert "castaway_details" in out and "season_summary" in out
     assert "castaway_id" in out["castaways"].columns
     assert "Castaway Id" in tables["Castaways"].columns  # input left untouched
-    assert merging.normalise_name(" Vote History ") == "vote_history"
+    assert merging.normalize_name(" Vote History ") == "vote_history"
 
 
 def test_split_and_encode_letters():

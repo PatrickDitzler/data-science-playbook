@@ -20,7 +20,7 @@ import pandas as pd
 import seaborn as sns
 
 
-def standardise(X, ddof: int = 1):
+def standardize(X, ddof: int = 1):
     """Return each column on one scale (0 = average), as a frame or array, as given."""
     if isinstance(X, pd.DataFrame):
         X = X.astype(float)
@@ -34,12 +34,12 @@ def covariance_matrix(Z) -> np.ndarray:
     return np.cov(np.asarray(Z, dtype=float), rowvar=False)
 
 
-def sorted_eigen(cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def sorted_eigen(covariance: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Return the eigenvalues, largest first, and their eigenvectors as columns.
 
     ``eigh`` is the solver for symmetric matrices, such as a covariance matrix.
     """
-    eigenvalues, eigenvectors = np.linalg.eigh(np.asarray(cov, dtype=float))
+    eigenvalues, eigenvectors = np.linalg.eigh(np.asarray(covariance, dtype=float))
     order = np.argsort(eigenvalues)[::-1]
     return eigenvalues[order], eigenvectors[:, order]
 
@@ -96,7 +96,7 @@ def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCARe
     names = list(X.columns) if isinstance(X, pd.DataFrame) else [
         f"x{i}" for i in range(np.asarray(X).shape[1])
     ]  # fmt: skip
-    Z = np.asarray(standardise(X, ddof=ddof))
+    Z = np.asarray(standardize(X, ddof=ddof))
     eigenvalues, eigenvectors = sorted_eigen(covariance_matrix(Z))
     eigenvectors = align_signs(eigenvectors)
     n_kept = n_components or len(eigenvalues)

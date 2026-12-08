@@ -94,28 +94,28 @@ def to_arrays(params: dict) -> dict:
     }
 
 
-def from_arrays(m: dict) -> dict:
-    """Undo :func:`to_arrays` and return the named parameters. ``m`` is its output."""
-    values = [*m["V"].ravel(), *m["c"], *m["u"], m["c0"]]
+def from_arrays(params: dict) -> dict:
+    """Undo :func:`to_arrays` and return the named parameters. ``params`` is its output."""
+    values = [*params["V"].ravel(), *params["c"], *params["u"], params["c0"]]
     return {name: float(value) for name, value in zip(PARAM_NAMES, values, strict=True)}
 
 
-def predict(m: dict, X) -> np.ndarray:
+def predict(params: dict, X) -> np.ndarray:
     """Return predictions for every row of ``X`` (shape ``(n, 3)``) at once.
 
-    ``m`` holds the parameters as arrays, from :func:`to_arrays`.
+    ``params`` holds the parameters as arrays, from :func:`to_arrays`.
     """
     X = np.atleast_2d(np.asarray(X, dtype=float))
-    return np.tanh(X @ m["V"] + m["c"]) @ m["u"] + m["c0"]
+    return np.tanh(X @ params["V"] + params["c"]) @ params["u"] + params["c0"]
 
 
-def array_gradients(m: dict, x, y) -> dict:
-    """Return the gradients for one sample ``x`` (shape ``(3,)``), as arrays like ``m``."""
+def array_gradients(params: dict, x, y) -> dict:
+    """Return the gradients for one sample ``x`` (shape ``(3,)``), as arrays like ``params``."""
     x = np.asarray(x, dtype=float)
-    z = x @ m["V"] + m["c"]  # hidden values before tanh, shape (2,)
+    z = x @ params["V"] + params["c"]  # hidden values before tanh, shape (2,)
     h = np.tanh(z)
-    d_out = 2 * (h @ m["u"] + m["c0"] - y)
-    d_z = d_out * m["u"] * tanh_slope(z)
+    d_out = 2 * (h @ params["u"] + params["c0"] - y)
+    d_z = d_out * params["u"] * tanh_slope(z)
     return {"V": np.outer(x, d_z), "c": d_z, "u": d_out * h, "c0": d_out}
 
 

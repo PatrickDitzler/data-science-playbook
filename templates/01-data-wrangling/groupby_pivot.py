@@ -83,14 +83,14 @@ from dskit import settings
 from dskit.data import load_table
 from dskit.wrangle.aggregation import (
     apply_dtypes,
-    normalise_text_columns,
+    normalize_text_columns,
     percent_of_total,
     pivot_with_totals,
     top_groups,
     top_n,
 )
 
-df = normalise_text_columns(apply_dtypes(load_table(CONFIG["DATA"]), CONFIG["DTYPES"]))
+df = normalize_text_columns(apply_dtypes(load_table(CONFIG["DATA"]), CONFIG["DTYPES"]))
 for name, expression in CONFIG["DERIVED"].items():
     df[name] = df.eval(expression)
 

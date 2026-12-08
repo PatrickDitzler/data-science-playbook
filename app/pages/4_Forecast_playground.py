@@ -3,7 +3,7 @@
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
-from charts import LINE_STYLES, MARKERS, chart_style, colors, ink, palette
+from charts import LINE_STYLES, MARKERS, chart_style, colors, palette, text_color
 from common import data_source, dataset
 from guide import closing, controls, data_note, look_for, opening, results
 
@@ -71,7 +71,7 @@ if period:
 with results():
     with chart_style():
         fig, ax = plt.subplots(figsize=(10, 4.5))
-        ax.plot(series.index, series.to_numpy(), color=ink(), linewidth=2.5, label="actual")
+        ax.plot(series.index, series.to_numpy(), color=text_color(), linewidth=2.5, label="actual")
         for i, (name, values) in enumerate(forecasts.items()):
             ax.plot(
                 values.index,

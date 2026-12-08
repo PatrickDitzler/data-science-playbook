@@ -2,7 +2,7 @@
 
 import matplotlib.pyplot as plt
 import streamlit as st
-from charts import chart_style, cluster_scatter, ink
+from charts import chart_style, cluster_scatter, text_color
 from common import data_source, dataset
 from guide import closing, controls, data_note, look_for, opening, results
 
@@ -59,7 +59,7 @@ with results():
     with elbow_column, chart_style():
         fig, ax = plt.subplots(figsize=(5.5, 4))
         elbow_plot(elbow_data(scaled, range(1, 9)), ax=ax)
-        ax.axvline(k, color=ink(), linestyle="--", linewidth=1)
+        ax.axvline(k, color=text_color(), linestyle="--", linewidth=1)
         ax.set_title("How tightly the groups fit, for each number of groups")
         ax.set_ylabel("spread inside the groups")
         st.pyplot(fig)
