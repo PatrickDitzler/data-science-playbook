@@ -32,8 +32,8 @@ def compare_models(
     flip = scoring.startswith("neg_")
     rows = []
     for name, model in models.items():
-        pipe = make_pipeline(clone(preprocessor), model)
-        scores = cross_val_score(pipe, X, y, scoring=scoring, cv=cv)
+        pipeline = make_pipeline(clone(preprocessor), model)
+        scores = cross_val_score(pipeline, X, y, scoring=scoring, cv=cv)
         if flip:
             scores = -scores
         rows.append({"model": name, "fold scores": scores.round(4), "mean": scores.mean(),
@@ -61,11 +61,11 @@ def tune(
     return search
 
 
-def _optional(module: str, cls: str, **kwargs):
+def _optional(module: str, class_name: str, **kwargs):
     import importlib
 
     try:
-        return getattr(importlib.import_module(module), cls)(**kwargs)
+        return getattr(importlib.import_module(module), class_name)(**kwargs)
     except ImportError as exc:
         raise ImportError(
             f"{module} is not installed, and this model needs it. "

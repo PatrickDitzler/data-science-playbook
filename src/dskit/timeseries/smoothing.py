@@ -26,10 +26,10 @@ def moving_average(series, n: int = 3) -> pd.Series:
         raise ValueError(f"n is {n}, but a moving average needs at least 1 value. Pass n >= 1.")
     series = _as_series(series)
     values = series.to_numpy()
-    out = np.full(len(values), np.nan)
+    averages = np.full(len(values), np.nan)
     for t in range(n - 1, len(values)):
-        out[t] = values[t - n + 1 : t + 1].mean()
-    return pd.Series(out, index=series.index, name=series.name)
+        averages[t] = values[t - n + 1 : t + 1].mean()
+    return pd.Series(averages, index=series.index, name=series.name)
 
 
 def exponential_smoothing(series, alpha: float) -> pd.Series:
@@ -44,11 +44,11 @@ def exponential_smoothing(series, alpha: float) -> pd.Series:
         )
     series = _as_series(series)
     values = series.to_numpy()
-    out = np.empty(len(values))
-    out[0] = values[0]
+    smoothed = np.empty(len(values))
+    smoothed[0] = values[0]
     for t in range(1, len(values)):
-        out[t] = alpha * values[t] + (1 - alpha) * out[t - 1]
-    return pd.Series(out, index=series.index, name=series.name)
+        smoothed[t] = alpha * values[t] + (1 - alpha) * smoothed[t - 1]
+    return pd.Series(smoothed, index=series.index, name=series.name)
 
 
 def one_step_forecasts(smoothed: pd.Series) -> pd.Series:

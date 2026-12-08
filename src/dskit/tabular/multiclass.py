@@ -46,10 +46,10 @@ def confused_pairs(y_true, y_pred, labels=None, top: int = 5) -> pd.DataFrame:
     labels = sorted(pd.unique(pd.Series(y_true))) if labels is None else list(labels)
     matrix = confusion_matrix(y_true, y_pred, labels=labels)
     rows = [
-        {"actual": str(a), "predicted": str(p), "count": int(matrix[i, j]),
+        {"actual": str(actual), "predicted": str(predicted), "count": int(matrix[i, j]),
          "share of class": matrix[i, j] / matrix[i].sum() if matrix[i].sum() else 0.0}
-        for i, a in enumerate(labels)
-        for j, p in enumerate(labels)
+        for i, actual in enumerate(labels)
+        for j, predicted in enumerate(labels)
         if i != j and matrix[i, j] > 0
     ]  # fmt: skip
     columns = ["actual", "predicted", "count", "share of class"]

@@ -66,7 +66,7 @@ def predict_proba(model, X) -> np.ndarray:
 def count_parameters(n_features: int, hidden: tuple[int, ...] | list[int], n_outputs: int = 1):
     """Return the count of weights plus biases in each layer, as Keras ``count_params`` does."""
     widths = [n_features, *hidden, n_outputs]
-    return [w_in * w_out + w_out for w_in, w_out in itertools.pairwise(widths)]
+    return [width_in * width_out + width_out for width_in, width_out in itertools.pairwise(widths)]
 
 
 def summary_frame(model) -> pd.DataFrame:
@@ -106,5 +106,5 @@ def save_and_reload(model, X, path: str | Path | None = None) -> tuple[keras.Mod
     path.parent.mkdir(parents=True, exist_ok=True)
     model.save(path)
     reloaded = keras.models.load_model(path)
-    diff = float(np.max(np.abs(model.predict(X, verbose=0) - reloaded.predict(X, verbose=0))))
-    return reloaded, diff
+    gap = float(np.max(np.abs(model.predict(X, verbose=0) - reloaded.predict(X, verbose=0))))
+    return reloaded, gap

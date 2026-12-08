@@ -11,8 +11,10 @@ from dskit import anomaly
 def rows():
     """200 rows on a line, plus 4 rows far off it."""
     rng = np.random.default_rng(0)
-    t = rng.normal(size=200)
-    normal = np.column_stack([t, 2 * t + rng.normal(0, 0.05, 200), rng.normal(0, 0.05, 200)])
+    along = rng.normal(size=200)  # position along the line
+    normal = np.column_stack(
+        [along, 2 * along + rng.normal(0, 0.05, 200), rng.normal(0, 0.05, 200)]
+    )
     odd = np.array([[0, 3, 0], [1, -2, 0], [-1, 2, 0], [0, 0, 3]])
     X = np.vstack([normal, odd])
     labels = np.r_[np.zeros(200, int), np.ones(4, int)]
@@ -65,10 +67,10 @@ def test_flag_top_and_table():
 
 
 def test_unusual_columns_names_the_odd_column():
-    ref = pd.DataFrame({"a": np.arange(10.0), "b": np.ones(10), "name": list("abcdefghij")})
+    reference = pd.DataFrame({"a": np.arange(10.0), "b": np.ones(10), "name": list("abcdefghij")})
     frame = pd.DataFrame({"a": [4.0, 100.0], "b": [1.0, 1.0]}, index=["x", "y"])
-    out = anomaly.unusual_columns(frame, ["y"], ref, top=1)
-    assert out.loc["y", "unusual 1"] == "a = 100 (typical 4.5)"
+    unusual = anomaly.unusual_columns(frame, ["y"], reference, top=1)
+    assert unusual.loc["y", "unusual 1"] == "a = 100 (typical 4.5)"
 
 
 def test_autoencoder_shape_and_bottleneck_check():

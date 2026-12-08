@@ -86,7 +86,7 @@ def box_by_group(
     data = df[[x, y]].dropna()
     order = list(order) if order is not None else sorted(data[x].unique(), key=str)
     groups = [data.loc[data[x] == level, y].to_numpy() for level in order]
-    tick_labels = [str(v) for v in (labels if labels is not None else order)]
+    tick_labels = [str(label) for label in (labels if labels is not None else order)]
     parts = ax.boxplot(groups, tick_labels=tick_labels, patch_artist=True, widths=0.6)
     for patch, color in zip(parts["boxes"], sns.color_palette(palette, len(groups)), strict=True):
         patch.set_facecolor(color)

@@ -31,24 +31,24 @@ def test_a_pair_without_equals_is_a_clear_error():
         nbrun.parse_overrides(["TEST_SIZE"], environ={})
 
 
-def _nb(*sources):
-    nb = nbformat.v4.new_notebook()
-    nb.cells = [nbformat.v4.new_code_cell(s) for s in sources]
-    return nb
+def _notebook(*sources):
+    notebook = nbformat.v4.new_notebook()
+    notebook.cells = [nbformat.v4.new_code_cell(source) for source in sources]
+    return notebook
 
 
 def test_the_change_goes_right_after_the_config_cell():
-    nb = _nb("import os", 'CONFIG = {"A": 1}', "print(CONFIG)")
-    nbrun.add_overrides(nb, {"A": 2})
-    assert "CONFIG.update(_changes)" in nb.cells[2].source
-    assert nb.cells[3].source == "print(CONFIG)"
-    nbrun.add_overrides(nb, {})  # nothing to change: nothing added
-    assert len(nb.cells) == 4
+    notebook = _notebook("import os", 'CONFIG = {"A": 1}', "print(CONFIG)")
+    nbrun.add_overrides(notebook, {"A": 2})
+    assert "CONFIG.update(_changes)" in notebook.cells[2].source
+    assert notebook.cells[3].source == "print(CONFIG)"
+    nbrun.add_overrides(notebook, {})  # nothing to change: nothing added
+    assert len(notebook.cells) == 4
 
 
 def test_a_notebook_without_config_cannot_take_changes():
     with pytest.raises(SystemExit, match="no CONFIG cell"):
-        nbrun.add_overrides(_nb("x = 1"), {"A": 2})
+        nbrun.add_overrides(_notebook("x = 1"), {"A": 2})
 
 
 def test_dskit_run_set_changes_config(tmp_path, monkeypatch):
@@ -59,8 +59,9 @@ def test_dskit_run_set_changes_config(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("DSKIT_SET_NAME", "from-env")
     cli.main(["run", str(source), "--set", "SIZE=4"])
-    nb = json.loads(source.with_suffix(".ipynb").read_text(encoding="utf-8"))
-    printed = "".join("".join(o.get("text", "")) for c in nb["cells"] for o in c.get("outputs", []))
+    notebook = json.loads(source.with_suffix(".ipynb").read_text(encoding="utf-8"))
+    outputs = [output for cell in notebook["cells"] for output in cell.get("outputs", [])]
+    printed = "".join("".join(output.get("text", "")) for output in outputs)
     assert "40 from-env" in printed
 
 
@@ -82,7 +83,7 @@ def test_folders_come_from_the_environment(monkeypatch, tmp_path):
 
 
 def test_default_folders():
-    if not any(k in os.environ for k in ("DSKIT_DATA_DIR", "DSKIT_OUTPUT_DIR")):
+    if not any(name in os.environ for name in ("DSKIT_DATA_DIR", "DSKIT_OUTPUT_DIR")):
         assert settings.DATA_DIR == settings.ROOT / "data"
         assert settings.OUTPUT_DIR == settings.ROOT / "data" / "outputs"
     assert settings.SAMPLE_DIR == settings.ROOT / "data" / "sample"  # ships with the repo

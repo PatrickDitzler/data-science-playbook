@@ -152,15 +152,15 @@ def score_answers(answers: Sequence[str], truth: Sequence[str]) -> dict:
             f"answers has {len(answers)} items and truth has {len(truth)}, so they cannot be "
             "paired. Pass one true label for each answer."
         )
-    parsed = [parse_label(a) for a in answers]
-    well_formed = [p is not None for p in parsed]
-    right = [p == t for p, t in zip(parsed, truth, strict=True)]
-    n_ok = sum(well_formed)
+    parsed = [parse_label(answer) for answer in answers]
+    well_formed = [label is not None for label in parsed]
+    right = [label == true_label for label, true_label in zip(parsed, truth, strict=True)]
+    n_well_formed = sum(well_formed)
     return {
         "n": len(answers),
-        "format_failures": len(answers) - n_ok,
+        "format_failures": len(answers) - n_well_formed,
         "accuracy": sum(right) / len(answers) if answers else 0.0,
-        "accuracy_if_well_formed": sum(right) / n_ok if n_ok else 0.0,
+        "accuracy_if_well_formed": sum(right) / n_well_formed if n_well_formed else 0.0,
     }
 
 

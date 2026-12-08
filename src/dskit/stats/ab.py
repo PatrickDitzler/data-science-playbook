@@ -26,8 +26,8 @@ def sample_size(baseline: float, lift: float, alpha: float = 0.05, power: float 
     about, such as 0.01 for 10% to 11%. Round up, because you cannot recruit part of a visitor.
     """
     h = abs(proportion_effectsize(baseline + lift, baseline))
-    n = NormalIndPower().solve_power(effect_size=h, alpha=alpha, power=power, ratio=1.0)
-    return int(np.ceil(n))
+    per_group = NormalIndPower().solve_power(effect_size=h, alpha=alpha, power=power, ratio=1.0)
+    return int(np.ceil(per_group))
 
 
 def detectable_lift(
@@ -50,9 +50,9 @@ def two_proportion_p(successes_a, n_a, successes_b, n_b):
     successes_a, successes_b = np.asarray(successes_a, float), np.asarray(successes_b, float)
     n_a, n_b = np.asarray(n_a, float), np.asarray(n_b, float)
     pooled = (successes_a + successes_b) / (n_a + n_b)
-    se = np.sqrt(pooled * (1 - pooled) * (1 / n_a + 1 / n_b))
+    std_error = np.sqrt(pooled * (1 - pooled) * (1 / n_a + 1 / n_b))
     with np.errstate(divide="ignore", invalid="ignore"):
-        z = np.where(se > 0, (successes_b / n_b - successes_a / n_a) / se, 0.0)
+        z = np.where(std_error > 0, (successes_b / n_b - successes_a / n_a) / std_error, 0.0)
     return 2 * stats.norm.sf(np.abs(z))
 
 
@@ -73,9 +73,9 @@ def peeking_simulation(
     rng = np.random.default_rng(seed)
     batch = n_per_group // looks
     seen = batch * np.arange(1, looks + 1)
-    a = rng.binomial(batch, rate, size=(runs, looks)).cumsum(axis=1)
-    b = rng.binomial(batch, rate, size=(runs, looks)).cumsum(axis=1)
-    alarm = two_proportion_p(a, seen, b, seen) < alpha
+    successes_a = rng.binomial(batch, rate, size=(runs, looks)).cumsum(axis=1)
+    successes_b = rng.binomial(batch, rate, size=(runs, looks)).cumsum(axis=1)
+    alarm = two_proportion_p(successes_a, seen, successes_b, seen) < alpha
     ever = np.logical_or.accumulate(alarm, axis=1)
     return {
         "runs": runs,

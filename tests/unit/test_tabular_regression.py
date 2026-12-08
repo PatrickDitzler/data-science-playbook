@@ -21,46 +21,51 @@ def students():
     return synthetic.make("student_performance", n=200)
 
 
-NUM, CAT, ORD = ["age", "absences", "G1", "G2"], ["school", "sex"], ["failures", "studytime"]
+NUMERIC = ["age", "absences", "G1", "G2"]
+CATEGORICAL = ["school", "sex"]
+ORDINAL = ["failures", "studytime"]
 
 
 def test_build_preprocessor_shapes(students):
-    prep = pipelines.build_preprocessor(NUM, CAT, ORD)
-    out = prep.fit_transform(students)
-    assert out.shape == (200, len(NUM) + 4 + len(ORD))
+    preprocessor = pipelines.build_preprocessor(NUMERIC, CATEGORICAL, ORDINAL)
+    encoded = preprocessor.fit_transform(students)
+    # 4 one-hot columns: two schools and two sexes
+    assert encoded.shape == (200, len(NUMERIC) + 4 + len(ORDINAL))
     with pytest.raises(ValueError):
         pipelines.build_preprocessor([], [], [])
 
 
 def test_unknown_categories_do_not_fail(students):
-    prep = pipelines.build_preprocessor(NUM, CAT, ORD).fit(students)
-    new = students.head(3).copy()
-    new["school"] = "XX"
-    new["failures"] = 9
-    assert prep.transform(new).shape[0] == 3
+    preprocessor = pipelines.build_preprocessor(NUMERIC, CATEGORICAL, ORDINAL).fit(students)
+    new_rows = students.head(3).copy()
+    new_rows["school"] = "XX"
+    new_rows["failures"] = 9
+    assert preprocessor.transform(new_rows).shape[0] == 3
 
 
 def test_numeric_steps_run_between_imputer_and_scaler(students):
     from sklearn.preprocessing import FunctionTransformer
 
     drop_g1 = FunctionTransformer(lambda X: X.drop(columns=["G1"]))
-    prep = pipelines.build_preprocessor(NUM, numeric_steps=(drop_g1,))
-    assert prep.fit_transform(students).shape[1] == len(NUM) - 1
+    preprocessor = pipelines.build_preprocessor(NUMERIC, numeric_steps=(drop_g1,))
+    assert preprocessor.fit_transform(students).shape[1] == len(NUMERIC) - 1
 
 
 def test_compare_models_and_tune(students):
     X, y = students.drop(columns="G3"), students["G3"]
-    prep = pipelines.build_preprocessor(NUM, CAT, ORD)
+    preprocessor = pipelines.build_preprocessor(NUMERIC, CATEGORICAL, ORDINAL)
     table = model_selection.compare_models(
-        model_selection.regressors(["dummy", "linear"]), X, y, prep, cv=3
+        model_selection.regressors(["dummy", "linear"]), X, y, preprocessor, cv=3
     )
     assert list(table.index) == ["linear", "dummy"]  # linear beats the mean on this data
     assert (table["mean"] > 0).all()
+
     grid = {"model__fit_intercept": [True, False]}
     search = model_selection.tune(
-        pipelines.make_pipeline(prep, LinearRegression()), grid, X, y, cv=2
+        pipelines.make_pipeline(preprocessor, LinearRegression()), grid, X, y, cv=2
     )
-    assert search.best_params_ in [{"model__fit_intercept": v} for v in (True, False)]
+    options = [{"model__fit_intercept": choice} for choice in (True, False)]
+    assert search.best_params_ in options
 
 
 def test_model_factories():
@@ -72,10 +77,10 @@ def test_model_factories():
 
 def test_regression_report_matches_sklearn():
     rng = np.random.default_rng(0)
-    y, p = rng.normal(size=50), rng.normal(size=50)
-    report = metrics.regression_report(y, p)
-    assert np.isclose(report["RMSE"], root_mean_squared_error(y, p))
-    assert np.isclose(report["R2"], r2_score(y, p))
+    y, predicted = rng.normal(size=50), rng.normal(size=50)
+    report = metrics.regression_report(y, predicted)
+    assert np.isclose(report["RMSE"], root_mean_squared_error(y, predicted))
+    assert np.isclose(report["R2"], r2_score(y, predicted))
     # errors 0, 0, 0, 4: mean absolute error 1.0 (the median would be 0)
     assert metrics.regression_report([0, 0, 0, 4], [0, 0, 0, 0])["MAE"] == 1.0
 
@@ -91,14 +96,14 @@ def test_numeric_pipeline_fills_with_median_then_scales():
 
 @pytest.mark.parametrize("kind", ["numeric", "categorical", "ordinal"])
 def test_target_vs_feature_grid(students, kind):
-    cols = {"numeric": NUM, "categorical": CAT, "ordinal": ORD}[kind]
-    fig = plots.target_vs_feature_grid("G3", students, cols, kind, num_cols=3, show=False)
-    assert len(fig.axes) == len(cols)
+    columns = {"numeric": NUMERIC, "categorical": CATEGORICAL, "ordinal": ORDINAL}[kind]
+    fig = plots.target_vs_feature_grid("G3", students, columns, kind, num_cols=3, show=False)
+    assert len(fig.axes) == len(columns)
     plt.close("all")
 
 
 def test_other_plots(students):
-    assert plots.correlation_heatmap(students[NUM]).get_title()
+    assert plots.correlation_heatmap(students[NUMERIC]).get_title()
     assert plots.residual_plot([1, 2, 3], [1.5, 2, 2.5]).get_xlabel() == "Predicted"
     assert plots.confusion_heatmap([[3, 1], [0, 4]], labels=["a", "b"]).get_ylabel() == "Actual"
     plt.close("all")

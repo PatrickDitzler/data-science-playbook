@@ -105,4 +105,4 @@ def test_ask_local_runs_a_tiny_model(monkeypatch):
         max_length=48,
     )
     assert len(answers) == 2
-    assert all(isinstance(a, str) for a in answers)
+    assert all(isinstance(answer, str) for answer in answers)

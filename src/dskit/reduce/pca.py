@@ -39,9 +39,9 @@ def sorted_eigen(cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
     ``eigh`` is the solver for symmetric matrices, such as a covariance matrix.
     """
-    evals, evecs = np.linalg.eigh(np.asarray(cov, dtype=float))
-    idx = np.argsort(evals)[::-1]
-    return evals[idx], evecs[:, idx]
+    eigenvalues, eigenvectors = np.linalg.eigh(np.asarray(cov, dtype=float))
+    order = np.argsort(eigenvalues)[::-1]
+    return eigenvalues[order], eigenvectors[:, order]
 
 
 def align_signs(vectors: np.ndarray, reference: np.ndarray | None = None) -> np.ndarray:
@@ -84,8 +84,8 @@ class PCAResult:
 
     def loadings(self) -> pd.DataFrame:
         """Return how much each column feeds each component (rows = columns; PC1, PC2, ...)."""
-        cols = [f"PC{i + 1}" for i in range(self.components.shape[1])]
-        return pd.DataFrame(self.components, index=self.feature_names, columns=cols)
+        columns = [f"PC{i + 1}" for i in range(self.components.shape[1])]
+        return pd.DataFrame(self.components, index=self.feature_names, columns=columns)
 
 
 def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCAResult:
@@ -97,25 +97,25 @@ def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCARe
         f"x{i}" for i in range(np.asarray(X).shape[1])
     ]  # fmt: skip
     Z = np.asarray(standardise(X, ddof=ddof))
-    evals, evecs = sorted_eigen(covariance_matrix(Z))
-    evecs = align_signs(evecs)
-    k = n_components or len(evals)
+    eigenvalues, eigenvectors = sorted_eigen(covariance_matrix(Z))
+    eigenvectors = align_signs(eigenvectors)
+    n_kept = n_components or len(eigenvalues)
     return PCAResult(
-        eigenvalues=evals,
-        components=evecs[:, :k],
-        scores=project(Z, evecs, k),
-        explained_variance_ratio=evals / evals.sum(),
+        eigenvalues=eigenvalues,
+        components=eigenvectors[:, :n_kept],
+        scores=project(Z, eigenvectors, n_kept),
+        explained_variance_ratio=eigenvalues / eigenvalues.sum(),
         feature_names=names,
     )
 
 
 def explained_variance_table(eigenvalues) -> pd.DataFrame:
     """Return each component's eigenvalue, its share of the spread, and the running total."""
-    evals = np.asarray(eigenvalues, dtype=float)
-    ratio = evals / evals.sum()
+    eigenvalues = np.asarray(eigenvalues, dtype=float)
+    ratio = eigenvalues / eigenvalues.sum()
     return pd.DataFrame(
-        {"eigenvalue": evals, "variance_ratio": ratio, "cumulative": np.cumsum(ratio)},
-        index=pd.Index([f"PC{i + 1}" for i in range(len(evals))], name="component"),
+        {"eigenvalue": eigenvalues, "variance_ratio": ratio, "cumulative": np.cumsum(ratio)},
+        index=pd.Index([f"PC{i + 1}" for i in range(len(eigenvalues))], name="component"),
     )
 
 

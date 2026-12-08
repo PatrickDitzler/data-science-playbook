@@ -29,9 +29,9 @@ def expected_columns(name: str) -> set[str]:
 
 def find(folder: Path, name: str) -> Path | None:
     """Return the first file in ``folder`` with the right name and columns, or None."""
-    ds = registry.get(name)
+    dataset = registry.get(name)
     expected = expected_columns(name)
-    for path in sorted(folder.rglob(ds.local_file)):
+    for path in sorted(folder.rglob(dataset.local_file)):
         try:
             data = loaders.LOCAL_READERS[name](path)
         except Exception:  # noqa: BLE001, S112 - cannot read this file, so try the next
@@ -56,24 +56,24 @@ def main() -> int:
 
     missing = []
     for name in args.only or registry.names():
-        ds = registry.get(name)
-        if not ds.local_file or name not in loaders.LOCAL_READERS:
+        dataset = registry.get(name)
+        if not dataset.local_file or name not in loaders.LOCAL_READERS:
             continue
-        if ds.kind != "local" and ds.is_cached():
+        if dataset.kind != "local" and dataset.is_cached():
             print(f"cached {name} (downloaded copy already present)")
             continue
         path = find(args.folder, name)
         if path is None:
             missing.append(name)
             print(
-                f"MISSING {name}: no {ds.local_file} with the expected columns in that folder. "
-                "Check the file name and its columns in docs/data-sources.md."
+                f"MISSING {name}: no {dataset.local_file} with the expected columns in that "
+                "folder. Check the file name and its columns in docs/data-sources.md."
             )
             continue
         data = loaders.LOCAL_READERS[name](path)
         loaders.cache_dataset(name, data)
         print(f"import {name:20s} <- {path.name}")
-        if ds.commit_sample:
+        if dataset.commit_sample:
             loaders.write_sample(name, make_sample(name, data))
             print(f"       sample refreshed for {name}")
     return 1 if missing else 0

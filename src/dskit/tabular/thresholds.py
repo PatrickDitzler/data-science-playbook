@@ -44,8 +44,8 @@ def threshold_table(y_true, proba, thresholds=None, *, pos_label=1) -> pd.DataFr
     rows = []
     for threshold in thresholds:
         flags = apply_threshold(proba, threshold)
-        c = confusion_counts(y, flags)
-        tp, fp, tn, fn = c["tp"], c["fp"], c["tn"], c["fn"]
+        counts = confusion_counts(y, flags)
+        tp, fp, tn, fn = counts["tp"], counts["fp"], counts["tn"], counts["fn"]
         precision, recall = precision_and_recall(y, flags)
         total = tn + tp + fp + fn
         rows.append({
@@ -71,13 +71,13 @@ def threshold_for_recall(table: pd.DataFrame, min_recall: float) -> pd.Series:
     A higher threshold flags fewer cases, so you get the fewest false alarms that still
     meet the target. Raises ``ValueError`` if no threshold meets it.
     """
-    ok = table[table["recall"] >= min_recall]
-    if ok.empty:
+    meeting = table[table["recall"] >= min_recall]
+    if meeting.empty:
         raise ValueError(
             f"No threshold in the table reaches recall {min_recall}, so none meets the target. "
             "Add lower thresholds to the table, or lower the target."
         )
-    return ok.loc[ok["threshold"].idxmax()]
+    return meeting.loc[meeting["threshold"].idxmax()]
 
 
 def precision_recall_points(y_true, proba, *, pos_label=1) -> pd.DataFrame:
@@ -195,5 +195,6 @@ def balanced_weights(y) -> np.ndarray:
 
     y = np.asarray(y)
     classes, counts = np.unique(y, return_counts=True)
-    lookup = dict(zip(classes.tolist(), (len(y) / (len(classes) * counts)).tolist(), strict=True))
-    return np.array([lookup[v] for v in y.tolist()])
+    weights = (len(y) / (len(classes) * counts)).tolist()
+    lookup = dict(zip(classes.tolist(), weights, strict=True))
+    return np.array([lookup[label] for label in y.tolist()])

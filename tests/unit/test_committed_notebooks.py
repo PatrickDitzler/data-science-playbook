@@ -14,7 +14,7 @@ import pytest
 
 from dskit import nbrun, settings
 
-BUILT = [p for p in nbrun.notebook_sources() if p.with_suffix(".ipynb").exists()]
+BUILT = [path for path in nbrun.notebook_sources() if path.with_suffix(".ipynb").exists()]
 METRICS = sorted(settings.ROOT.glob("examples/*/*/metrics.json"))
 
 #: a number worth checking: has a decimal point, or has 3+ digits (commas allowed)
@@ -31,10 +31,10 @@ def _load(source):
     return json.loads(source.with_suffix(".ipynb").read_text(encoding="utf-8"))
 
 
-def _output_numbers(nb: dict) -> list[str]:
+def _output_numbers(notebook: dict) -> list[str]:
     """Every number printed by the notebook: streams, plain text and HTML tables."""
     chunks = []
-    for cell in nb["cells"]:
+    for cell in notebook["cells"]:
         for output in cell.get("outputs", []):
             chunks.append("".join(output.get("text", [])))
             for mime, value in output.get("data", {}).items():
@@ -55,23 +55,26 @@ def _rounds_to(precise: str, shown: str) -> bool:
 
     A share may be shown as a percentage, so 0.9124 rounds to 91.2, and the other way round.
     """
-    p, s = float(precise.replace(",", "")), float(shown.replace(",", ""))
+    exact = float(precise.replace(",", ""))
+    rounded = float(shown.replace(",", ""))
     tolerance = 0.5 * 10 ** -_decimals(shown) + 1e-9
-    return min(abs(p - s), abs(p * 100 - s), abs(p - s * 100)) <= tolerance
+    gaps = [abs(exact - rounded), abs(exact * 100 - rounded), abs(exact - rounded * 100)]
+    return min(gaps) <= tolerance
 
 
-@pytest.mark.parametrize("source", BUILT, ids=[_id(p) for p in BUILT])
+@pytest.mark.parametrize("source", BUILT, ids=[_id(path) for path in BUILT])
 def test_notebook_was_executed_from_its_source(source):
     built = _load(source)
-    code = [c for c in built["cells"] if c["cell_type"] == "code"]
-    unrun = [i for i, c in enumerate(code) if c.get("execution_count") is None]
+    code = [cell for cell in built["cells"] if cell["cell_type"] == "code"]
+    unrun = [i for i, cell in enumerate(code) if cell.get("execution_count") is None]
     assert not unrun, f"code cells never run: {unrun}. Rebuild with uv run poe build"
-    expected = [(c.cell_type, c.source) for c in jupytext.read(source).cells]
-    actual = [(c["cell_type"], "".join(c["source"])) for c in built["cells"]]
+
+    expected = [(cell.cell_type, cell.source) for cell in jupytext.read(source).cells]
+    actual = [(cell["cell_type"], "".join(cell["source"])) for cell in built["cells"]]
     assert actual == expected, "the .ipynb cells (code or markdown) differ from notebook.py"
 
 
-@pytest.mark.parametrize("source", BUILT, ids=[_id(p) for p in BUILT])
+@pytest.mark.parametrize("source", BUILT, ids=[_id(path) for path in BUILT])
 def test_findings_numbers_are_in_the_outputs(source):
     """Every number quoted under "## Findings" was printed by the same notebook.
 
@@ -86,7 +89,8 @@ def test_findings_numbers_are_in_the_outputs(source):
         if cell["cell_type"] != "markdown" or not text.lstrip().startswith("## Findings"):
             continue
         for claim in QUOTED_RE.findall(text):
-            if not YEAR_RE.fullmatch(claim) and not any(_rounds_to(p, claim) for p in printed):
+            is_year = YEAR_RE.fullmatch(claim)
+            if not is_year and not any(_rounds_to(number, claim) for number in printed):
                 missing.append(claim)
     assert not missing, f"Findings numbers not in any output of this notebook: {missing}"
 
@@ -94,11 +98,11 @@ def test_findings_numbers_are_in_the_outputs(source):
 def _numbers(value, key=""):
     """(key, number as text) for every number in a parsed JSON value."""
     if isinstance(value, dict):
-        for k, v in value.items():
-            yield from _numbers(v, k)
+        for name, item in value.items():
+            yield from _numbers(item, name)
     elif isinstance(value, list):
-        for v in value:
-            yield from _numbers(v, key)
+        for item in value:
+            yield from _numbers(item, key)
     elif isinstance(value, int | float) and not isinstance(value, bool):
         yield key, repr(value)
 
@@ -110,11 +114,15 @@ def _shows(value: str, printed: str) -> bool:
     return _rounds_to(value, printed)
 
 
-@pytest.mark.parametrize("path", METRICS, ids=[_id(p.parent) for p in METRICS])
+@pytest.mark.parametrize("path", METRICS, ids=[_id(path.parent) for path in METRICS])
 def test_metrics_json_matches_the_notebook(path):
     """Each number in metrics.json is printed by the notebook or set in its code."""
     source = path.parent / "notebook.py"
     printed = _output_numbers(_load(source)) + NUMBER_RE.findall(source.read_text("utf-8"))
     metrics = json.loads(path.read_text(encoding="utf-8"))
-    missing = [f"{k}={v}" for k, v in _numbers(metrics) if not any(_shows(v, p) for p in printed)]
+    missing = [
+        f"{key}={value}"
+        for key, value in _numbers(metrics)
+        if not any(_shows(value, number) for number in printed)
+    ]
     assert not missing, f"metrics.json values not in the notebook outputs: {missing}"

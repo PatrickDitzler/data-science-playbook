@@ -92,13 +92,13 @@ def check_methods(labels, scores: dict) -> pd.DataFrame:
     labels = np.asarray(labels).astype(int)
     k = int(labels.sum())
     rows = []
-    for name, s in scores.items():
-        top = np.argsort(-np.asarray(s, dtype=float), kind="stable")[:k]
+    for name, method_scores in scores.items():
+        top = np.argsort(-np.asarray(method_scores, dtype=float), kind="stable")[:k]
         rows.append(
             {
                 "method": name,
                 f"found in top {k}": int(labels[top].sum()),
-                "average precision": average_precision_score(labels, s),
+                "average precision": average_precision_score(labels, method_scores),
             }
         )
     rows.append({"method": "random order", f"found in top {k}": k * k / len(labels),
@@ -117,17 +117,13 @@ def unusual_columns(frame: pd.DataFrame, rows, reference: pd.DataFrame, top: int
     median = reference[numeric].median()
     spread = reference[numeric].quantile(0.75) - reference[numeric].quantile(0.25)
     spread = spread.where(spread > 0, reference[numeric].std()).replace(0, 1)
-    out = []
-    for idx in rows:
-        z = ((frame.loc[idx, numeric] - median) / spread).astype(float)
-        biggest = z.abs().sort_values(ascending=False).index[:top]
-        out.append(
-            {
-                "row": idx,
-                **{
-                    f"unusual {i + 1}": f"{col} = {frame.loc[idx, col]:g} (typical {median[col]:g})"
-                    for i, col in enumerate(biggest)
-                },
-            }
-        )
-    return pd.DataFrame(out).set_index("row")
+    summaries = []
+    for row in rows:
+        z_scores = ((frame.loc[row, numeric] - median) / spread).astype(float)
+        biggest = z_scores.abs().sort_values(ascending=False).index[:top]
+        summary = {"row": row}
+        for i, column in enumerate(biggest):
+            value = frame.loc[row, column]
+            summary[f"unusual {i + 1}"] = f"{column} = {value:g} (typical {median[column]:g})"
+        summaries.append(summary)
+    return pd.DataFrame(summaries).set_index("row")

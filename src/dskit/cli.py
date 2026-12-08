@@ -39,8 +39,8 @@ def templates_dir() -> Path:
 def available() -> list[str]:
     """Return every template as ``<category>/<name>``, sorted."""
     return sorted(
-        p.relative_to(templates_dir()).with_suffix("").as_posix()
-        for p in templates_dir().glob("*/*.py")
+        path.relative_to(templates_dir()).with_suffix("").as_posix()
+        for path in templates_dir().glob("*/*.py")
     )
 
 
@@ -109,7 +109,7 @@ def run(file: str, timeout: int, settings_to_change: list[str] | None = None) ->
             f"No file {file!r}. Check the path: it counts from the folder you run the command in."
         )
     missing = nbrun.missing_optional(source)
-    blocked = [extras.no_build(e) for e in missing if extras.no_build(e)]
+    blocked = [extras.no_build(extra) for extra in missing if extras.no_build(extra)]
     if blocked:
         raise SystemExit(blocked[0])
     if missing:
@@ -130,18 +130,20 @@ def run(file: str, timeout: int, settings_to_change: list[str] | None = None) ->
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="dskit", description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    make = sub.add_parser("new", help="copy a template into a new project folder")
-    make.add_argument("template", help="e.g. 04-classification/binary_classification")
-    make.add_argument("dest", help="project name, created as projects/<name>")
-    sub.add_parser("list", help="list available templates")
-    sub.add_parser("doctor", help="check the setup, the GPU, and the data (same as poe doctor)")
-    execute = sub.add_parser("run", help="run a notebook .py file and save it as .ipynb")
-    execute.add_argument("file", help="e.g. projects/my-project/tabular_regression.py")
-    execute.add_argument(
+    commands = parser.add_subparsers(dest="command", required=True)
+    new_parser = commands.add_parser("new", help="copy a template into a new project folder")
+    new_parser.add_argument("template", help="e.g. 04-classification/binary_classification")
+    new_parser.add_argument("dest", help="project name, created as projects/<name>")
+    commands.add_parser("list", help="list available templates")
+    commands.add_parser(
+        "doctor", help="check the setup, the GPU, and the data (same as poe doctor)"
+    )
+    run_parser = commands.add_parser("run", help="run a notebook .py file and save it as .ipynb")
+    run_parser.add_argument("file", help="e.g. projects/my-project/tabular_regression.py")
+    run_parser.add_argument(
         "--timeout", type=int, default=3600, help="seconds one cell may run (default 3600)"
     )
-    execute.add_argument(
+    run_parser.add_argument(
         "--set",
         action="append",
         default=[],

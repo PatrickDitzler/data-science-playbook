@@ -31,9 +31,11 @@ def test_find_themes_recovers_three_topics(method):
     texts, truth = make_texts()
     found = themes.find_themes(texts, n_themes=3, method=method, min_df=1)
     assert adjusted_rand_score(truth, found.labels) > 0.9
-    tops = themes.top_words(found, n=5)
-    for words in tops.values():
-        owners = {name for name, vocab in TOPICS.items() if words[0].split()[0] in vocab}
+    top_words = themes.top_words(found, n=5)
+    # Each theme's top word belongs to exactly one made-up topic
+    for words in top_words.values():
+        first_word = words[0].split()[0]
+        owners = {name for name, vocab in TOPICS.items() if first_word in vocab}
         assert len(owners) == 1
 
 

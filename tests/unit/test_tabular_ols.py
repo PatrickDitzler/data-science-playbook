@@ -25,9 +25,11 @@ def test_sse_is_minimised_at_least_squares(cars, reference):
     assert np.isclose(best, ((reference.predict(cars[["weight"]]) - y) ** 2).sum())
     slopes = np.linspace(slope - 0.001, slope + 0.001, 21)
     intercepts = np.linspace(intercept - 2, intercept + 2, 21)
-    curve_a = ols.sse_curve(x, y, slopes, intercept=intercept)
-    curve_b = ols.sse_curve(x, y, intercepts=intercepts, slope=slope)
-    assert curve_a.argmin() == 10 and curve_b.argmin() == 10
+
+    # Both grids are centered on the best fit, so the minimum sits in the middle (index 10)
+    by_slope = ols.sse_curve(x, y, slopes, intercept=intercept)
+    by_intercept = ols.sse_curve(x, y, intercepts=intercepts, slope=slope)
+    assert by_slope.argmin() == 10 and by_intercept.argmin() == 10
     surface = ols.sse_surface(x, y, slopes, intercepts)
     assert surface.shape == (21, 21)
     assert np.unravel_index(surface.argmin(), surface.shape) == (10, 10)

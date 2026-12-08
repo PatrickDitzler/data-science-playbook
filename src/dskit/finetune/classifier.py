@@ -50,7 +50,7 @@ class ClassifierRun:
 
 
 def _config(config: dict) -> dict:
-    return {**DEFAULTS, **{k: v for k, v in config.items() if v is not None}}
+    return {**DEFAULTS, **{key: value for key, value in config.items() if value is not None}}
 
 
 def load_classifier(base_model: str, label_names=DEFAULTS["LABEL_NAMES"], *, seed=settings.SEED):
@@ -64,7 +64,7 @@ def load_classifier(base_model: str, label_names=DEFAULTS["LABEL_NAMES"], *, see
         base_model,
         num_labels=len(label_names),
         id2label=dict(enumerate(label_names)),
-        label2id={n: i for i, n in enumerate(label_names)},
+        label2id={name: i for i, name in enumerate(label_names)},
         dtype=torch.float32,
     )
     return model, tokenizer
@@ -87,7 +87,7 @@ def history_frame(log_history: list[dict]) -> pd.DataFrame:
             if key in entry:
                 row[key.replace("eval_", "val_")] = entry[key]
     frame = pd.DataFrame(list(rows.values()))
-    keep = [c for c in frame.columns if c != "epoch"]
+    keep = [column for column in frame.columns if column != "epoch"]
     return frame.dropna(how="all", subset=keep).set_index("epoch") if keep else frame
 
 
@@ -109,26 +109,26 @@ def train_classifier(
         TrainingArguments,
     )
 
-    cfg = _config(config)
+    config = _config(config)
     if model is None or tokenizer is None:
-        model, tokenizer = load_classifier(cfg["BASE_MODEL"], cfg["LABEL_NAMES"])
-    text, label, max_length = cfg["TEXT_COLUMN"], cfg["LABEL_COLUMN"], cfg["MAX_LENGTH"]
-    train_ds = tokenize_frame(train_df, tokenizer, text, label, max_length=max_length)
-    eval_ds = tokenize_frame(eval_df, tokenizer, text, label, max_length=max_length)
+        model, tokenizer = load_classifier(config["BASE_MODEL"], config["LABEL_NAMES"])
+    text, label, max_length = config["TEXT_COLUMN"], config["LABEL_COLUMN"], config["MAX_LENGTH"]
+    train_data = tokenize_frame(train_df, tokenizer, text, label, max_length=max_length)
+    eval_data = tokenize_frame(eval_df, tokenizer, text, label, max_length=max_length)
 
-    out = resolve_output_dir(cfg["OUTPUT_DIR"])
-    checkpoints = out / "checkpoints"
-    steps = ceil(len(train_df) / cfg["BATCH_SIZE"]) * cfg["EPOCHS"]
-    max_steps = cfg["MAX_STEPS"] if cfg["MAX_STEPS"] and cfg["MAX_STEPS"] < steps else -1
+    output_dir = resolve_output_dir(config["OUTPUT_DIR"])
+    checkpoints = output_dir / "checkpoints"
+    steps = ceil(len(train_df) / config["BATCH_SIZE"]) * config["EPOCHS"]
+    max_steps = config["MAX_STEPS"] if config["MAX_STEPS"] and config["MAX_STEPS"] < steps else -1
     on_cpu = next(model.parameters()).device.type == "cpu"
     args = TrainingArguments(
         output_dir=str(checkpoints),
-        num_train_epochs=cfg["EPOCHS"],
+        num_train_epochs=config["EPOCHS"],
         max_steps=max_steps,
-        per_device_train_batch_size=cfg["BATCH_SIZE"],
-        per_device_eval_batch_size=cfg["BATCH_SIZE"] * 2,
-        learning_rate=cfg["LEARNING_RATE"],
-        weight_decay=cfg["WEIGHT_DECAY"],
+        per_device_train_batch_size=config["BATCH_SIZE"],
+        per_device_eval_batch_size=config["BATCH_SIZE"] * 2,
+        learning_rate=config["LEARNING_RATE"],
+        weight_decay=config["WEIGHT_DECAY"],
         eval_strategy="epoch",
         save_strategy="epoch",
         logging_strategy="epoch",
@@ -144,8 +144,8 @@ def train_classifier(
     trainer = Trainer(
         model=model,
         args=args,
-        train_dataset=train_ds,
-        eval_dataset=eval_ds,
+        train_dataset=train_data,
+        eval_dataset=eval_data,
         processing_class=tokenizer,
         data_collator=DataCollatorWithPadding(tokenizer),
         compute_metrics=_compute_metrics,
@@ -154,12 +154,12 @@ def train_classifier(
     start = time.perf_counter()
     trainer.train()
     seconds = time.perf_counter() - start
-    if cfg["SAVE"]:
-        trainer.save_model(str(out))
+    if config["SAVE"]:
+        trainer.save_model(str(output_dir))
     shutil.rmtree(checkpoints, ignore_errors=True)
     return ClassifierRun(
         trainer.model, tokenizer, trainer, history_frame(trainer.state.log_history), seconds,
-        show_path(out),
+        show_path(output_dir),
     )  # fmt: skip
 
 
@@ -171,21 +171,21 @@ def predict_classifier(
 
     device = next(model.parameters()).device
     model.eval()
-    texts = [str(t) for t in texts]
+    texts = [str(text) for text in texts]
     labels, probs = [], []
     start = time.perf_counter()
     with torch.inference_mode():
         for i in range(0, len(texts), batch_size):
-            enc = tokenizer(
+            encoded = tokenizer(
                 texts[i : i + batch_size],
                 truncation=True,
                 max_length=max_length,
                 padding=True,
                 return_tensors="pt",
             ).to(device)
-            p = torch.softmax(model(**enc).logits.float(), dim=-1).cpu().numpy()
-            labels.append(p.argmax(axis=1))
-            probs.append(p[:, 1] if p.shape[1] > 1 else p[:, 0])
+            batch_probs = torch.softmax(model(**encoded).logits.float(), dim=-1).cpu().numpy()
+            labels.append(batch_probs.argmax(axis=1))
+            probs.append(batch_probs[:, 1] if batch_probs.shape[1] > 1 else batch_probs[:, 0])
     seconds = time.perf_counter() - start
     return {
         "label": np.concatenate(labels) if labels else np.array([], dtype=int),

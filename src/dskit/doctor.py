@@ -38,10 +38,10 @@ class Check:
     def lines(self) -> list[str]:
         """Return the printed lines: the status line, then the fix when there is one."""
         status = "OK" if self.ok else ("NOT OK" if self.required else "NOT OK (optional)")
-        out = [f"{status:<18} {self.name}" + (f": {self.detail}" if self.detail else "")]
+        printed = [f"{status:<18} {self.name}" + (f": {self.detail}" if self.detail else "")]
         if not self.ok and self.fix:
-            out.append(f"{'':<18}   fix: {self.fix}")
-        return out
+            printed.append(f"{'':<18}   fix: {self.fix}")
+        return printed
 
 
 def uv_install_command(system: str | None = None) -> str:
@@ -108,7 +108,7 @@ def check_dataset(dataset) -> Check:
 
 def dataset_summary(checks: list[Check]) -> str:
     """Return one line on the datasets, so a fresh setup does not open with many NOT OK lines."""
-    have = sum(c.ok for c in checks)
+    have = sum(check.ok for check in checks)
     if have == len(checks):
         return f"All {have} datasets are downloaded."
     return (
@@ -132,9 +132,9 @@ def _home_page_runs() -> str | None:
     app_dir = str(settings.ROOT / "app")
     sys.path.insert(0, app_dir)
     try:
-        at = AppTest.from_file(str(settings.ROOT / "app" / "Home.py"), default_timeout=60)
-        at.run()
-        return str(at.exception[0].message) if at.exception else None
+        app_test = AppTest.from_file(str(settings.ROOT / "app" / "Home.py"), default_timeout=60)
+        app_test.run()
+        return str(app_test.exception[0].message) if app_test.exception else None
     finally:
         sys.path.remove(app_dir)
         sys.modules.pop("common", None)
@@ -214,7 +214,7 @@ def compute_checks() -> list[Check]:
         windows_keras = library == "keras" and platform.system() == "Windows"
         if windows_keras or importlib.util.find_spec(module) is not None:
             libraries.append(check_gpu_library(library))
-    usable = any("can use the GPU" in c.detail for c in libraries)
+    usable = any("can use the GPU" in check.detail for check in libraries)
     setting = check_device_setting()
     return [check_gpu(usable=usable), *libraries] + ([setting] if setting else [])
 
@@ -227,11 +227,11 @@ def run_checks() -> dict[str, list[Check]]:
     return {
         "Tools": [check_uv(), check_python(), check_explain()],
         "Extras (optional ones add the larger notebooks)": [
-            check_extra(e) for e in extras.STANDARD + extras.LARGE
+            check_extra(extra) for extra in extras.STANDARD + extras.LARGE
         ],
         "App": [check_app()],
         "CPU or GPU (optional: every notebook also runs on the CPU)": compute_checks(),
-        DATASETS: [check_dataset(registry.get(n)) for n in registry.names()],
+        DATASETS: [check_dataset(registry.get(name)) for name in registry.names()],
     }
 
 
@@ -247,9 +247,13 @@ def main(argv: list[str] | None = None) -> None:
             continue
         for check in section:
             print("\n".join(check.lines()))
-    checks = [c for title, section in sections.items() if title != DATASETS for c in section]
-    broken = [c for c in checks if c.required and not c.ok]
-    optional = [c for c in checks if not c.required and not c.ok]
+    # Datasets have their own summary line, so they stay out of these counts.
+    checks = []
+    for title, section in sections.items():
+        if title != DATASETS:
+            checks.extend(section)
+    broken = [check for check in checks if check.required and not check.ok]
+    optional = [check for check in checks if not check.required and not check.ok]
     print()
     if broken:
         problems = "problem" if len(broken) == 1 else "problems"

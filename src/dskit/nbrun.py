@@ -29,14 +29,14 @@ def notebook_sources(root: Path | None = None) -> list[Path]:
     found = sorted((root / "templates").glob("*/*.py")) + sorted(
         (root / "examples").glob("*/*/notebook.py")
     )
-    found = [p for p in found if not p.name.startswith("_")]
+    found = [path for path in found if not path.name.startswith("_")]
     # Fine-tuning runs first: the movie-review example quotes its saved metrics.json.
-    return sorted(found, key=lambda p: "10-model-finetuning" not in p.as_posix())
+    return sorted(found, key=lambda path: "10-model-finetuning" not in path.as_posix())
 
 
 def missing_optional(source: Path) -> list[str]:
     """Return the extras (see ``dskit.extras``) that ``source`` uses but are not installed."""
-    return sorted(e for e in extras.extras_used(source) if not extras.installed(e))
+    return sorted(extra for extra in extras.extras_used(source) if not extras.installed(extra))
 
 
 def network_models(source: Path) -> list[str] | None:
@@ -44,7 +44,7 @@ def network_models(source: Path) -> list[str] | None:
     found = NETWORK_RE.findall(source.read_text(encoding="utf-8"))
     if not found:
         return None
-    return [m for m in found if m]
+    return [model for model in found if model]
 
 
 def hf_model_cached(model_id: str) -> bool:
@@ -62,7 +62,7 @@ def hf_model_cached(model_id: str) -> bool:
 def missing_network_models(source: Path) -> list[str]:
     """Return the models a ``network`` notebook needs that are not downloaded (empty if none)."""
     models = network_models(source) or []
-    return [m for m in models if not hf_model_cached(m)]
+    return [model for model in models if not hf_model_cached(model)]
 
 
 def parse_value(text: str):
@@ -99,7 +99,11 @@ def add_overrides(nb, overrides: dict) -> None:
     if not overrides:
         return
     index = next(
-        (i for i, c in enumerate(nb.cells) if c.cell_type == "code" and CONFIG_RE.search(c.source)),
+        (
+            i
+            for i, cell in enumerate(nb.cells)
+            if cell.cell_type == "code" and CONFIG_RE.search(cell.source)
+        ),
         None,
     )
     if index is None:
@@ -138,26 +142,26 @@ def execute(
     import jupytext
     from nbclient import NotebookClient
 
-    nb = jupytext.read(source)
-    add_overrides(nb, overrides or {})
-    nb.metadata["kernelspec"] = {
+    notebook = jupytext.read(source)
+    add_overrides(notebook, overrides or {})
+    notebook.metadata["kernelspec"] = {
         "name": "python3",
         "display_name": "Python 3",
         "language": "python",
     }
-    nb.metadata.pop("jupytext", None)
+    notebook.metadata.pop("jupytext", None)
     if sys.platform == "win32":
         # pyzmq cannot use the default Windows event loop and warns about it.
         # This one works.
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    env_backup = {k: os.environ.get(k) for k in ("DSKIT_FAST", "MPLBACKEND")}
+    env_backup = {name: os.environ.get(name) for name in ("DSKIT_FAST", "MPLBACKEND")}
     os.environ["DSKIT_FAST"] = "1" if fast else "0"
     os.environ["MPLBACKEND"] = "module://matplotlib_inline.backend_inline"
     start = time.perf_counter()
     try:
         for attempt in range(2):
             client = NotebookClient(
-                nb,
+                notebook,
                 kernel_name="python3",
                 timeout=timeout,
                 resources={"metadata": {"path": str(source.parent)}},
@@ -181,7 +185,7 @@ def execute(
             else:
                 os.environ[key] = value
     seconds = time.perf_counter() - start
-    return RunResult(nb, seconds, find_warnings(nb))
+    return RunResult(notebook, seconds, find_warnings(notebook))
 
 
 def find_warnings(nb) -> list[str]:

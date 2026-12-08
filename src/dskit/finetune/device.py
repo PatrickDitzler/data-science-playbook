@@ -108,14 +108,14 @@ def time_train_step(
     import torch
 
     device = next(model.parameters()).device
-    gen = torch.Generator().manual_seed(seed)
+    generator = torch.Generator().manual_seed(seed)
     vocab = model.config.vocab_size
-    ids = torch.randint(0, vocab, (batch_size, seq_len), generator=gen).to(device)
-    mask = torch.ones_like(ids)
+    input_ids = torch.randint(0, vocab, (batch_size, seq_len), generator=generator).to(device)
+    mask = torch.ones_like(input_ids)
     if task == "classification":
-        labels = torch.randint(0, model.config.num_labels, (batch_size,), generator=gen)
+        labels = torch.randint(0, model.config.num_labels, (batch_size,), generator=generator)
     elif task == "causal_lm":
-        labels = ids.clone()
+        labels = input_ids.clone()
     else:
         raise ValueError(
             f"unknown task {task!r}: this function can only make labels for two tasks. "
@@ -126,8 +126,8 @@ def time_train_step(
     model.train()
 
     def step():
-        out = model(input_ids=ids, attention_mask=mask, labels=labels)
-        out.loss.backward()
+        output = model(input_ids=input_ids, attention_mask=mask, labels=labels)
+        output.loss.backward()
         model.zero_grad(set_to_none=True)
 
     try:

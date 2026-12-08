@@ -44,16 +44,16 @@ def ensure_nltk(names: Iterable[str] = ("punkt_tab", "stopwords"), download: boo
     """Check NLTK resources and download missing ones if allowed. Returns ``{name: available}``."""
     status = {}
     for name in names:
-        ok = has_nltk_resource(name)
-        if not ok and download:
+        available = has_nltk_resource(name)
+        if not available and download:
             try:
                 import nltk
 
                 nltk.download(name, quiet=True)
-                ok = has_nltk_resource(name)
+                available = has_nltk_resource(name)
             except Exception:  # noqa: BLE001 - offline or nltk missing
-                ok = False
-        status[name] = ok
+                available = False
+        status[name] = available
     _tokenizer.cache_clear()
     _stopwords.cache_clear()
     return status
@@ -86,7 +86,7 @@ def regex_tokenize(text: str) -> list[str]:
 
 def is_punctuation(token: str) -> bool:
     """Return True for tokens with no letter or digit, such as ``,``, ``--``, or curly quotes."""
-    return not any(ch.isalnum() for ch in token)
+    return not any(char.isalnum() for char in token)
 
 
 def tokenizer_name() -> str:
@@ -111,8 +111,8 @@ def clean_text(
 
     # The splitter would break markers like <DELETED> apart, so hide them first
     placeholders = {}
-    for k, marker in enumerate(keep):
-        placeholder = f"keepmarker{k}placeholder"
+    for i, marker in enumerate(keep):
+        placeholder = f"keepmarker{i}placeholder"
         text = text.replace(marker, f" {placeholder} ")
         placeholders[placeholder] = marker
 

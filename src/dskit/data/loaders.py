@@ -40,14 +40,14 @@ def _http_get(url: str, **params) -> bytes:
     return response.content
 
 
-def _cap(obj, n: int):
+def _cap(data, n: int):
     """Return at most ``n`` rows of a table, picked at random."""
-    if isinstance(obj, pd.DataFrame):
-        if len(obj) <= n:
-            return obj.reset_index(drop=True)
-        return obj.sample(n=n, random_state=settings.SEED).sort_index().reset_index(drop=True)
+    if isinstance(data, pd.DataFrame):
+        if len(data) <= n:
+            return data.reset_index(drop=True)
+        return data.sample(n=n, random_state=settings.SEED).sort_index().reset_index(drop=True)
     # Multi-table samples are already cut to size. Arrays are always stand-in data.
-    return obj
+    return data
 
 
 # Downloaders. Each returns the dataset in the shape datasets.toml lists for it
@@ -56,20 +56,20 @@ def _cap(obj, n: int):
 
 def _fetch_student_performance(**_) -> pd.DataFrame:
     outer = zipfile.ZipFile(io.BytesIO(_http_get(registry.get("student_performance").source)))
-    inner_name = next(n for n in outer.namelist() if n.endswith(".zip"))
+    inner_name = next(member for member in outer.namelist() if member.endswith(".zip"))
     inner = zipfile.ZipFile(io.BytesIO(outer.read(inner_name)))
-    with inner.open("student-mat.csv") as fh:
-        return pd.read_csv(fh, sep=";")
+    with inner.open("student-mat.csv") as file:
+        return pd.read_csv(file, sep=";")
 
 
 def _fetch_adult_income(**_) -> pd.DataFrame:
     from sklearn.datasets import fetch_openml
 
     frame = fetch_openml("adult", version=2, as_frame=True, data_home=str(settings.RAW_DIR)).frame
-    frame.columns = [c.replace("-", "_") for c in frame.columns]
-    for col in frame.columns:
-        if isinstance(frame[col].dtype, pd.CategoricalDtype):
-            frame[col] = frame[col].astype("string")
+    frame.columns = [column.replace("-", "_") for column in frame.columns]
+    for column in frame.columns:
+        if isinstance(frame[column].dtype, pd.CategoricalDtype):
+            frame[column] = frame[column].astype("string")
     return frame
 
 
@@ -84,15 +84,16 @@ MUSHROOM_COLUMNS = [
 
 def _fetch_mushroom(**_) -> pd.DataFrame:
     archive = zipfile.ZipFile(io.BytesIO(_http_get(registry.get("mushroom").source)))
-    with archive.open("agaricus-lepiota.data") as fh:
-        return pd.read_csv(fh, header=None, names=MUSHROOM_COLUMNS, dtype="string")
+    with archive.open("agaricus-lepiota.data") as file:
+        return pd.read_csv(file, header=None, names=MUSHROOM_COLUMNS, dtype="string")
 
 
 def _fetch_credit(**_) -> pd.DataFrame:
     from statsmodels.datasets import get_rdataset
 
     frame = get_rdataset("Credit", "ISLR").data
-    frame = frame.drop(columns=[c for c in frame.columns if c in {"ID", "Unnamed: 0"}])
+    id_columns = [column for column in frame.columns if column in {"ID", "Unnamed: 0"}]
+    frame = frame.drop(columns=id_columns)
     return frame[frame["Balance"] > 0].reset_index(drop=True)
 
 
@@ -112,10 +113,12 @@ BRFSS_COLUMNS = [
 
 def _fetch_brfss_2021(**_) -> pd.DataFrame:
     archive = zipfile.ZipFile(io.BytesIO(_http_get(registry.get("brfss_2021").source)))
-    member = next(n for n in archive.namelist() if n.strip().upper().endswith(".XPT"))
-    with archive.open(member) as fh:
-        frame = pd.read_sas(io.BytesIO(fh.read()), format="xport")
-    frame.columns = [c.strip() for c in frame.columns]
+    member = next(
+        member for member in archive.namelist() if member.strip().upper().endswith(".XPT")
+    )
+    with archive.open(member) as file:
+        frame = pd.read_sas(io.BytesIO(file.read()), format="xport")
+    frame.columns = [column.strip() for column in frame.columns]
     return frame[BRFSS_COLUMNS].astype("float64")
 
 
@@ -135,10 +138,9 @@ def _fetch_lego(**_) -> dict[str, pd.DataFrame]:
 
 
 def _drop_candy_free_text(frame: pd.DataFrame) -> pd.DataFrame:
+    markers = ("OTHER", "COMMENT", "MEDIA", "CLICK COORD")
     free_text = [
-        c
-        for c in frame.columns
-        if any(k in c.upper() for k in ("OTHER", "COMMENT", "MEDIA", "CLICK COORD"))
+        column for column in frame.columns if any(marker in column.upper() for marker in markers)
     ]
     return frame.drop(columns=free_text)
 
@@ -175,7 +177,7 @@ def _fetch_nyc_payroll(limit: int = 300_000, **_) -> pd.DataFrame:
     response = requests.get(registry.get("nyc_payroll").source, params=params, timeout=900)
     response.raise_for_status()
     frame = pd.read_csv(io.BytesIO(response.content), low_memory=False)
-    return frame.drop(columns=[c for c in PAYROLL_DROP if c in frame.columns])
+    return frame.drop(columns=[column for column in PAYROLL_DROP if column in frame.columns])
 
 
 def _fetch_seaborn(name: str) -> Callable[..., pd.DataFrame]:
@@ -229,7 +231,7 @@ def _newsgroup_feedback(limit: int = 30_000) -> pd.DataFrame:
         posts = fetch_20newsgroups(
             subset=subset, categories=FEEDBACK_GROUPS, remove=("headers", "footers", "quotes")
         )
-        names = [posts.target_names[t] for t in posts.target]
+        names = [posts.target_names[target] for target in posts.target]
         parts.append(pd.DataFrame({"text": posts.data, "category": names, "period": period}))
     frame = pd.concat(parts, ignore_index=True)
     # Very short posts are mostly empty after quotes are removed.
@@ -261,12 +263,12 @@ def _fetch_brown_corpus(**_) -> pd.DataFrame:
     from nltk.corpus import brown
 
     rows = []
-    sent_id = 0
-    for fileid in brown.fileids():
-        category = brown.categories(fileid)[0]
-        for sent in brown.tagged_sents(fileid, tagset="universal"):
-            rows.extend((sent_id, category, word, tag) for word, tag in sent)
-            sent_id += 1
+    sentence_id = 0
+    for file_id in brown.fileids():
+        category = brown.categories(file_id)[0]
+        for sentence in brown.tagged_sents(file_id, tagset="universal"):
+            rows.extend((sentence_id, category, word, tag) for word, tag in sentence)
+            sentence_id += 1
     return pd.DataFrame(rows, columns=["sent_id", "category", "word", "tag"])
 
 
@@ -286,25 +288,33 @@ def split_shakespeare_works(text: str) -> pd.DataFrame:
         start = next(i for i, line in enumerate(lines) if line.strip() == "Contents")
     except StopIteration:
         return pd.DataFrame({"work": ["complete works"], "text": [text]})
+
+    # The contents list runs until the first non-blank line that is not indented.
     titles = []
-    i = start + 1
-    while i < len(lines) and (not lines[i].strip() or len(titles) == 0 or lines[i].startswith(" ")):
-        if lines[i].strip():
-            titles.append(lines[i].strip())
-        i += 1
-    body = lines[i:]
-    positions = []
+    line_no = start + 1
+    while line_no < len(lines) and (
+        not lines[line_no].strip() or len(titles) == 0 or lines[line_no].startswith(" ")
+    ):
+        if lines[line_no].strip():
+            titles.append(lines[line_no].strip())
+        line_no += 1
+    body = lines[line_no:]
+
+    # Find each title's heading line in the body, in contents order.
+    headings = []
     cursor = 0
     for title in titles:
-        for j in range(cursor, len(body)):
-            if body[j].strip() == title:
-                positions.append((title, j))
-                cursor = j + 1
+        for body_line in range(cursor, len(body)):
+            if body[body_line].strip() == title:
+                headings.append((title, body_line))
+                cursor = body_line + 1
                 break
+
+    # Each work runs from its heading to the next work's heading.
     rows = []
-    for k, (title, pos) in enumerate(positions):
-        stop = positions[k + 1][1] if k + 1 < len(positions) else len(body)
-        rows.append({"work": title, "text": "\n".join(body[pos + 1 : stop]).strip()})
+    for number, (title, heading_line) in enumerate(headings):
+        stop = headings[number + 1][1] if number + 1 < len(headings) else len(body)
+        rows.append({"work": title, "text": "\n".join(body[heading_line + 1 : stop]).strip()})
     return pd.DataFrame(rows)
 
 
@@ -317,8 +327,8 @@ def _fetch_covertype(**_) -> pd.DataFrame:
     from sklearn.datasets import fetch_covtype
 
     frame = fetch_covtype(as_frame=True).frame
-    frame.columns = [c.lower() for c in frame.columns]
-    return frame.astype({c: "int32" for c in frame.columns})
+    frame.columns = [column.lower() for column in frame.columns]
+    return frame.astype({column: "int32" for column in frame.columns})
 
 
 def _fetch_cifar10(**_) -> dict[str, np.ndarray]:
@@ -359,60 +369,61 @@ FETCHERS: dict[str, Callable] = {
 
 #: how to read each ``local`` file when you import your own copy
 LOCAL_READERS: dict[str, Callable[[Path], object]] = {
-    "insurance_claims": lambda p: pd.read_csv(p),
-    "covid_symptoms": lambda p: pd.read_csv(p, low_memory=False),
-    "employee_attrition": lambda p: pd.read_csv(p),
-    "candy_2017": lambda p: _drop_candy_free_text(pd.read_csv(p, encoding="latin-1")),
-    "survivor": lambda p: pd.read_excel(p, sheet_name=None),
+    "insurance_claims": lambda path: pd.read_csv(path),
+    "covid_symptoms": lambda path: pd.read_csv(path, low_memory=False),
+    "employee_attrition": lambda path: pd.read_csv(path),
+    "candy_2017": lambda path: _drop_candy_free_text(pd.read_csv(path, encoding="latin-1")),
+    "survivor": lambda path: pd.read_excel(path, sheet_name=None),
 }
 
 
-def _write(ds: registry.Dataset, obj, path: Path) -> None:
+def _write(dataset: registry.Dataset, data, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    if ds.returns == "frame":
-        obj.to_parquet(path, index=False)
-    elif ds.returns == "tables":
+    if dataset.returns == "frame":
+        data.to_parquet(path, index=False)
+    elif dataset.returns == "tables":
         path.mkdir(parents=True, exist_ok=True)
-        for table, frame in obj.items():
+        for table, frame in data.items():
             frame.to_parquet(path / f"{_safe(table)}.parquet", index=False)
     else:
-        np.savez_compressed(path, **obj)
+        np.savez_compressed(path, **data)
 
 
 def _safe(table: str) -> str:
-    return "".join(ch if ch.isalnum() else "_" for ch in table.strip().lower()).strip("_")
+    chars = (char if char.isalnum() else "_" for char in table.strip().lower())
+    return "".join(chars).strip("_")
 
 
-def _read_raw(ds: registry.Dataset):
-    path = ds.raw_path
-    if ds.returns == "frame":
+def _read_raw(dataset: registry.Dataset):
+    path = dataset.raw_path
+    if dataset.returns == "frame":
         return pd.read_parquet(path)
-    if ds.returns == "tables":
-        return {p.stem: pd.read_parquet(p) for p in sorted(path.glob("*.parquet"))}
-    with np.load(path) as data:
-        return {k: data[k] for k in data.files}
+    if dataset.returns == "tables":
+        return {file.stem: pd.read_parquet(file) for file in sorted(path.glob("*.parquet"))}
+    with np.load(path) as arrays:
+        return {key: arrays[key] for key in arrays.files}
 
 
-def _read_sample(ds: registry.Dataset):
-    path = ds.sample_path
-    if ds.returns == "frame":
+def _read_sample(dataset: registry.Dataset):
+    path = dataset.sample_path
+    if dataset.returns == "frame":
         return pd.read_csv(path)
-    return {p.stem: pd.read_csv(p) for p in sorted(path.glob("*.csv"))}
+    return {file.stem: pd.read_csv(file) for file in sorted(path.glob("*.csv"))}
 
 
 def cache_dataset(name: str, obj) -> Path:
     """Save ``obj`` to ``data/raw`` for dataset ``name`` and return the path."""
-    ds = registry.get(name)
-    _write(ds, obj, ds.raw_path)
-    return ds.raw_path
+    dataset = registry.get(name)
+    _write(dataset, obj, dataset.raw_path)
+    return dataset.raw_path
 
 
 def write_sample(name: str, obj) -> Path:
     """Save the shared sample for ``name`` as CSV, one file per table, and return the path."""
-    ds = registry.get(name)
-    path = ds.sample_path
+    dataset = registry.get(name)
+    path = dataset.sample_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    if ds.returns == "frame":
+    if dataset.returns == "frame":
         obj.to_csv(path, index=False)
     else:
         path.mkdir(parents=True, exist_ok=True)
@@ -423,30 +434,30 @@ def write_sample(name: str, obj) -> Path:
 
 def fetch(name: str, **kwargs):
     """Download a dataset (or load it from a library), save it, and return it."""
-    ds = registry.get(name)
+    dataset = registry.get(name)
     if name not in FETCHERS:
-        raise DataUnavailable(f"{name} cannot be downloaded. To get it: {ds.how_to_get()}")
-    obj = FETCHERS[name](**kwargs)
-    _write(ds, obj, ds.raw_path)
-    return obj
+        raise DataUnavailable(f"{name} cannot be downloaded. To get it: {dataset.how_to_get()}")
+    data = FETCHERS[name](**kwargs)
+    _write(dataset, data, dataset.raw_path)
+    return data
 
 
 def stand_in(name: str, n: int | None = None):
     """Return the small shared sample if there is one, otherwise stand-in data."""
-    ds = registry.get(name)
-    if ds.has_sample():
-        return _cap(_read_sample(ds), n or settings.MAX_ROWS)
+    dataset = registry.get(name)
+    if dataset.has_sample():
+        return _cap(_read_sample(dataset), n or settings.MAX_ROWS)
     return synthetic.make(name, n=n or settings.SYNTHETIC_ROWS, seed=settings.SEED)
 
 
 def load_dataset(name: str, *, fast: bool | None = None, download: bool = True, **kwargs):
     """Load and return a listed dataset. The module docstring lists the order it tries."""
-    ds = registry.get(name)
+    dataset = registry.get(name)
     fast = settings.FAST if fast is None else fast
     if fast:
         return stand_in(name)
-    if ds.is_cached():
-        return _read_raw(ds)
+    if dataset.is_cached():
+        return _read_raw(dataset)
     problem = f"{name} is not in data/raw."
     if download and name in FETCHERS:
         try:
@@ -454,9 +465,11 @@ def load_dataset(name: str, *, fast: bool | None = None, download: bool = True, 
         except Exception as exc:  # noqa: BLE001 - network, format change, or missing library
             problem = f"{name} could not be downloaded ({type(exc).__name__}: {exc})."
     if settings.STRICT:
-        raise DataUnavailable(f"{problem} To get it: {ds.how_to_get()}")
-    kind = "small shared sample" if ds.has_sample() else "stand-in data"
-    print(f"[dskit] {problem} Using the {kind} instead. To get the real data: {ds.how_to_get()}")
+        raise DataUnavailable(f"{problem} To get it: {dataset.how_to_get()}")
+    kind = "small shared sample" if dataset.has_sample() else "stand-in data"
+    print(
+        f"[dskit] {problem} Using the {kind} instead. To get the real data: {dataset.how_to_get()}"
+    )
     return stand_in(name)
 
 

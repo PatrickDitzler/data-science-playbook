@@ -26,11 +26,11 @@ def main() -> int:
 
     failures = []
     for name in args.only or registry.names():
-        ds = registry.get(name)
+        dataset = registry.get(name)
         if name not in loaders.FETCHERS:
-            print(f"skip   {name:22s} local-only: {ds.how_to_get()}")
+            print(f"skip   {name:22s} local-only: {dataset.how_to_get()}")
             continue
-        if ds.is_cached() and not args.refresh:
+        if dataset.is_cached() and not args.refresh:
             print(f"cached {name}")
         else:
             try:
@@ -40,7 +40,7 @@ def main() -> int:
                 failures.append(name)
                 print(f"FAILED {name}: {type(exc).__name__}: {exc}")
                 continue
-        if args.write_samples and ds.commit_sample:
+        if args.write_samples and dataset.commit_sample:
             path = loaders.write_sample(
                 name, make_sample(name, loaders.load_dataset(name, fast=False))
             )

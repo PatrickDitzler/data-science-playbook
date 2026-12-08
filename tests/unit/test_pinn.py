@@ -10,6 +10,7 @@ from dskit.deep import pinn
 
 
 def exact_torch(t, omega=20.0, friction=4.0):
+    """The exact damped swing at times ``t``, as a torch tensor."""
     decay = friction / 2
     swing = (omega**2 - decay**2) ** 0.5
     return torch.exp(-decay * t) * (torch.cos(swing * t) + decay / swing * torch.sin(swing * t))
@@ -30,9 +31,10 @@ def test_numpy_and_torch_answers_match():
 
 
 def test_measurements_are_repeatable():
-    a, b = pinn.measurements(n=5, seed=1), pinn.measurements(n=5, seed=1)
-    assert list(a.columns) == ["time", "position"]
-    assert a.equals(b)
+    first = pinn.measurements(n=5, seed=1)
+    second = pinn.measurements(n=5, seed=1)
+    assert list(first.columns) == ["time", "position"]
+    assert first.equals(second)
 
 
 def test_physics_keeps_the_curve_closer_beyond_the_data():

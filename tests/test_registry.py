@@ -16,35 +16,35 @@ LOAD_RE = re.compile(r"load_dataset\(\s*[\"']([\w-]+)[\"']")
 
 @pytest.mark.parametrize("name", NAMES)
 def test_entry_complete(name):
-    ds = registry.get(name)
-    assert ds.kind in registry.KINDS
-    assert ds.returns in registry.RETURNS
-    assert ds.source and ds.license
-    assert isinstance(ds.commit_sample, bool)
+    entry = registry.get(name)
+    assert entry.kind in registry.KINDS
+    assert entry.returns in registry.RETURNS
+    assert entry.source and entry.license
+    assert isinstance(entry.commit_sample, bool)
     assert name in synthetic.FACTORIES, f"no synthetic factory for {name}"
-    if ds.kind == "local":
-        assert ds.local_file and name in loaders.LOCAL_READERS
+    if entry.kind == "local":
+        assert entry.local_file and name in loaders.LOCAL_READERS
     else:
         assert name in loaders.FETCHERS, f"no fetcher for {name}"
 
 
 @pytest.mark.parametrize("name", NAMES)
 def test_synthetic_shape_matches_registry(name):
-    obj = synthetic.make(name, n=50)
+    made = synthetic.make(name, n=50)
     expected = registry.get(name).returns
     if expected == "frame":
-        assert isinstance(obj, pd.DataFrame) and len(obj) > 0
-        assert obj.attrs.get("synthetic") is True
+        assert isinstance(made, pd.DataFrame) and len(made) > 0
+        assert made.attrs.get("synthetic") is True
     elif expected == "tables":
-        assert isinstance(obj, dict) and all(isinstance(v, pd.DataFrame) for v in obj.values())
+        assert isinstance(made, dict)
+        assert all(isinstance(table, pd.DataFrame) for table in made.values())
     else:
-        assert isinstance(obj, dict) and {"x_train", "y_train", "x_test", "y_test"} <= set(obj)
+        assert isinstance(made, dict) and {"x_train", "y_train", "x_test", "y_test"} <= set(made)
 
 
 @pytest.mark.parametrize("name", NAMES)
 def test_sample_matches_synthetic_schema(name):
-    ds = registry.get(name)
-    if not ds.has_sample():
+    if not registry.get(name).has_sample():
         pytest.skip("no committed sample")
     sample = loaders.stand_in(name)
     fake = synthetic.make(name, n=20)

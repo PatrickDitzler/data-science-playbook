@@ -112,12 +112,11 @@ def tokenize_frame(
     """
     from datasets import Dataset
 
-    enc = tokenizer(
-        [str(t) for t in df[text_column]], truncation=True, max_length=max_length, padding=False
-    )
-    columns = {"input_ids": enc["input_ids"], "attention_mask": enc["attention_mask"]}
+    texts = [str(text) for text in df[text_column]]
+    encoded = tokenizer(texts, truncation=True, max_length=max_length, padding=False)
+    columns = {"input_ids": encoded["input_ids"], "attention_mask": encoded["attention_mask"]}
     if label_column is not None:
-        columns["labels"] = [int(v) for v in df[label_column]]
+        columns["labels"] = [int(label) for label in df[label_column]]
     return Dataset.from_dict(columns)
 
 
@@ -134,8 +133,8 @@ def make_sentiment_pairs(
     The response is the single line ``sentiment: positive`` or ``sentiment: negative``.
     The original label stays in a ``label`` column, and the index is kept.
     """
-    prompts = [f"{instruction}\n\nReview: {clean_review(t)}" for t in df[text_column]]
-    responses = [f"sentiment: {names[int(v)]}" for v in df[label_column]]
+    prompts = [f"{instruction}\n\nReview: {clean_review(text)}" for text in df[text_column]]
+    responses = [f"sentiment: {names[int(label)]}" for label in df[label_column]]
     return pd.DataFrame(
         {"prompt": prompts, "response": responses, "label": df[label_column].astype(int)},
         index=df.index,
@@ -180,10 +179,10 @@ def prompt_token_budget(tokenizer, max_length: int, response: str = "sentiment: 
 
 def clip_prompt(prompt: str, tokenizer, max_tokens: int) -> str:
     """Return the first ``max_tokens`` tokens of ``prompt``, turned back into text."""
-    ids = _ids(tokenizer, prompt)
-    if len(ids) <= max_tokens:
+    token_ids = _ids(tokenizer, prompt)
+    if len(token_ids) <= max_tokens:
         return prompt
-    return tokenizer.decode(ids[:max_tokens], skip_special_tokens=True)
+    return tokenizer.decode(token_ids[:max_tokens], skip_special_tokens=True)
 
 
 def chat_dataset(
@@ -201,7 +200,7 @@ def chat_dataset(
     """
     from datasets import Dataset
 
-    longest = max((str(r) for r in df[response_column]), key=len)
+    longest = max((str(response) for response in df[response_column]), key=len)
     budget = prompt_token_budget(tokenizer, max_length, longest)
     input_ids, masks, labels = [], [], []
     for prompt, response in zip(df[prompt_column], df[response_column], strict=True):
@@ -209,9 +208,10 @@ def chat_dataset(
             clip_prompt(str(prompt), tokenizer, budget), str(response), tokenizer
         )
         head_ids, tail_ids = _ids(tokenizer, head), _ids(tokenizer, tail)
-        ids = (head_ids + tail_ids)[:max_length]
-        lab = ([-100] * len(head_ids) + tail_ids)[:max_length]
-        input_ids.append(ids)
-        masks.append([1] * len(ids))
-        labels.append(lab)
+        token_ids = (head_ids + tail_ids)[:max_length]
+        # -100 tells the trainer to skip the prompt tokens when it scores the answer.
+        label_ids = ([-100] * len(head_ids) + tail_ids)[:max_length]
+        input_ids.append(token_ids)
+        masks.append([1] * len(token_ids))
+        labels.append(label_ids)
     return Dataset.from_dict({"input_ids": input_ids, "attention_mask": masks, "labels": labels})

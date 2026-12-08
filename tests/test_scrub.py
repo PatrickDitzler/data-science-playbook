@@ -50,13 +50,16 @@ def _private_re() -> re.Pattern | None:
     if not PRIVATE_TERMS.exists():
         return None
     lines = PRIVATE_TERMS.read_text(encoding="utf-8").splitlines()
-    terms = [t.strip() for t in lines if t.strip() and not t.lstrip().startswith("#")]
+    terms = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
     if not terms:
         return None
-    pattern = "|".join(
-        t[3:] if t.startswith("re:") else r"\s+".join(map(re.escape, t.split())) for t in terms
-    )
-    return re.compile(pattern, re.IGNORECASE)
+    patterns = []
+    for term in terms:
+        if term.startswith("re:"):
+            patterns.append(term[3:])
+        else:
+            patterns.append(r"\s+".join(map(re.escape, term.split())))
+    return re.compile("|".join(patterns), re.IGNORECASE)
 
 
 PRIVATE_RE = _private_re()
@@ -65,13 +68,14 @@ PRIVATE_RE = _private_re()
 @cache
 def repo_files() -> list[Path]:
     """Tracked plus untracked-but-not-ignored files."""
-    out = subprocess.run(
+    listing = subprocess.run(
         ["git", "ls-files", "-co", "--exclude-standard", "-z"],
         cwd=ROOT,
         capture_output=True,
         check=True,
     ).stdout.decode("utf-8")
-    return [ROOT / p for p in out.split("\0") if p and (ROOT / p).exists()]
+    names = [name for name in listing.split("\0") if name]
+    return [ROOT / name for name in names if (ROOT / name).exists()]
 
 
 def _text(path: Path) -> str | None:
@@ -86,8 +90,8 @@ def _text(path: Path) -> str | None:
         return None
 
 
-def _owner_allowed(rel: str) -> bool:
-    return rel in OWNER_ALLOWED or (rel.startswith("app/pages/") and "About" in rel)
+def _owner_allowed(rel_path: str) -> bool:
+    return rel_path in OWNER_ALLOWED or (rel_path.startswith("app/pages/") and "About" in rel_path)
 
 
 def _strings(value, key: str = ""):
@@ -96,15 +100,15 @@ def _strings(value, key: str = ""):
         return
     if isinstance(value, str):
         yield value
-    elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+    elif isinstance(value, list) and all(isinstance(item, str) for item in value):
         yield "".join(value)
     elif isinstance(value, list):
         for item in value:
             yield from _strings(item)
     elif isinstance(value, dict):
-        for k, v in value.items():
-            yield k
-            yield from _strings(v, k)
+        for name, item in value.items():
+            yield name
+            yield from _strings(item, name)
 
 
 def _notebook_text(text: str) -> str:
@@ -113,6 +117,7 @@ def _notebook_text(text: str) -> str:
 
 
 def _readable(path: Path) -> str | None:
+    """The file as text, with a notebook reduced to its strings."""
     text = _text(path)
     if text is not None and path.suffix == ".ipynb":
         text = _notebook_text(text)
@@ -124,11 +129,11 @@ def tree_texts() -> list[tuple[str, str]]:
     """(label, text) for every file name and file body in today's tree."""
     found = []
     for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
-        found.append((f"{rel} (file name)", rel))
+        rel_path = path.relative_to(ROOT).as_posix()
+        found.append((f"{rel_path} (file name)", rel_path))
         text = _readable(path)
         if text is not None:
-            found.append((rel, text))
+            found.append((rel_path, text))
     return found
 
 
@@ -171,12 +176,13 @@ def history_texts() -> list[tuple[str, str]]:
         capture_output=True,
         check=True,
     ).stdout
-    pos = 0
+    # Each blob comes back as a "<sha> blob <size>" line, the bytes, then a newline.
+    offset = 0
     for sha, name in wanted:
-        header_end = batch.index(b"\n", pos)
-        size = int(batch[pos:header_end].split()[2])
+        header_end = batch.index(b"\n", offset)
+        size = int(batch[offset:header_end].split()[2])
         body = batch[header_end + 1 : header_end + 1 + size].decode("utf-8", errors="replace")
-        pos = header_end + 1 + size + 1
+        offset = header_end + 1 + size + 1
         if name.endswith(".ipynb"):
             try:
                 body = _notebook_text(body)
@@ -199,8 +205,8 @@ def _find(pattern: re.Pattern, texts) -> list[str]:
 def test_no_forbidden_strings():
     problems = _find(GENERIC_RE, tree_texts())
     for label, body in tree_texts():
-        rel = label.removesuffix(" (file name)")
-        if OWNER_RE.search(body) and not _owner_allowed(rel):
+        rel_path = label.removesuffix(" (file name)")
+        if OWNER_RE.search(body) and not _owner_allowed(rel_path):
             problems.append(f"{label}: owner name outside the allowed files")
     assert not problems, "forbidden strings found:\n" + "\n".join(problems)
 
@@ -232,15 +238,15 @@ def test_no_private_terms():
 def test_no_large_or_banned_files():
     problems = []
     for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
+        rel_path = path.relative_to(ROOT).as_posix()
         if path.stat().st_size > MAX_BYTES:
-            problems.append(f"{rel}: larger than 5 MB")
+            problems.append(f"{rel_path}: larger than 5 MB")
         if path.suffix.lower() in BANNED_SUFFIXES:
-            problems.append(f"{rel}: banned file type")
-        if BANNED_PARTS & set(Path(rel).parts):
-            problems.append(f"{rel}: banned folder or file")
-        if rel.startswith(("data/raw/", "data/processed/")):
-            problems.append(f"{rel}: raw data must not be committed")
+            problems.append(f"{rel_path}: banned file type")
+        if BANNED_PARTS & set(Path(rel_path).parts):
+            problems.append(f"{rel_path}: banned folder or file")
+        if rel_path.startswith(("data/raw/", "data/processed/")):
+            problems.append(f"{rel_path}: raw data must not be committed")
     assert not problems, "\n".join(problems)
 
 
@@ -256,8 +262,8 @@ def test_no_em_dashes():
     """
     problems = []
     for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
-        if rel.startswith("data/"):
+        rel_path = path.relative_to(ROOT).as_posix()
+        if rel_path.startswith("data/"):
             continue
         text = _text(path)
         if text is None:
@@ -265,7 +271,7 @@ def test_no_em_dashes():
         body = _notebook_text(text) if path.suffix == ".ipynb" else text
         for lineno, line in enumerate(body.splitlines(), 1):
             if DASH_RE.search(line):
-                problems.append(f"{rel}:{lineno}: {line.strip()[:80]}")
+                problems.append(f"{rel_path}:{lineno}: {line.strip()[:80]}")
     assert not problems, "long dashes found (use a full stop or comma):\n" + "\n".join(problems)
 
 
@@ -273,8 +279,8 @@ def test_kernelspec_is_python3():
     bad = []
     for path in repo_files():
         if path.suffix == ".ipynb":
-            nb = json.loads(path.read_text(encoding="utf-8"))
-            name = nb.get("metadata", {}).get("kernelspec", {}).get("name")
+            notebook = json.loads(path.read_text(encoding="utf-8"))
+            name = notebook.get("metadata", {}).get("kernelspec", {}).get("name")
             if name != "python3":
                 bad.append(f"{path.relative_to(ROOT).as_posix()}: kernelspec {name!r}")
     assert not bad, "\n".join(bad)
@@ -284,12 +290,12 @@ def test_local_datasets_not_committed():
     """Only datasets with commit_sample = true may have files under data/sample."""
     from dskit.data import registry
 
-    allowed = {n for n in registry.names() if registry.get(n).commit_sample}
+    allowed = {dataset for dataset in registry.names() if registry.get(dataset).commit_sample}
     bad = []
     for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
-        if rel.startswith("data/sample/"):
-            name = Path(rel).parts[2].removesuffix(".csv")
+        rel_path = path.relative_to(ROOT).as_posix()
+        if rel_path.startswith("data/sample/"):
+            name = Path(rel_path).parts[2].removesuffix(".csv")
             if name not in allowed:
-                bad.append(rel)
+                bad.append(rel_path)
     assert not bad, "samples for non-redistributable datasets:\n" + "\n".join(bad)

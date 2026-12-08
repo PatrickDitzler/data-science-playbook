@@ -35,10 +35,10 @@ README_HEADINGS = ["What you'll learn", "Result", "Files and data", "Terms"]
 
 
 def markdown_files():
-    out = subprocess.run(
+    tracked = subprocess.run(
         ["git", "ls-files", "*.md"], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout.split()
-    return [p for p in out if p not in EXEMPT]
+    return [path for path in tracked if path not in EXEMPT]
 
 
 def prose(text: str) -> str:
@@ -63,17 +63,15 @@ def test_no_banned_words_or_british_spelling(path):
 def test_glossary_links_resolve():
     glossary = (ROOT / "docs" / "glossary.md").read_text(encoding="utf-8")
     anchors = {slug(h) for h in re.findall(r"^#+ (.+)$", glossary, re.MULTILINE)}
-    files = markdown_files()
-    files += [p.relative_to(ROOT).as_posix() for p in ROOT.glob("examples/*/*/notebook.py")]
-    files += [p.relative_to(ROOT).as_posix() for p in ROOT.glob("templates/*/*.py")]
-    broken = [
-        f"{path}: #{anchor}"
-        for path in files
-        for anchor in re.findall(
-            r"glossary\.md#([\w-]+)", (ROOT / path).read_text(encoding="utf-8")
-        )
-        if anchor not in anchors
-    ]
+    sources = [*ROOT.glob("examples/*/*/notebook.py"), *ROOT.glob("templates/*/*.py")]
+    files = markdown_files() + [source.relative_to(ROOT).as_posix() for source in sources]
+
+    broken = []
+    for path in files:
+        text = (ROOT / path).read_text(encoding="utf-8")
+        for anchor in re.findall(r"glossary\.md#([\w-]+)", text):
+            if anchor not in anchors:
+                broken.append(f"{path}: #{anchor}")
     assert not broken, broken
 
 
@@ -107,9 +105,9 @@ GLOSSARY_LINK = re.compile(r"\[([^\]]+)\]\((?:\.\./)*(?:docs/)?glossary\.md(?:#[
 
 @pytest.mark.parametrize("path", text_files())
 def test_each_term_is_linked_once_per_file(path):
-    words = [
-        re.sub(r"(?<!s)s$", "", m.group(1).lower().strip("`"))
-        for m in GLOSSARY_LINK.finditer((ROOT / path).read_text(encoding="utf-8"))
-    ]
-    repeats = sorted({w for w in words if words.count(w) > 1})
+    text = (ROOT / path).read_text(encoding="utf-8")
+    linked = [match.group(1).lower().strip("`") for match in GLOSSARY_LINK.finditer(text)]
+    # "model" and "models" count as the same term
+    words = [re.sub(r"(?<!s)s$", "", word) for word in linked]
+    repeats = sorted({word for word in words if words.count(word) > 1})
     assert not repeats, f"{path}: glossary links repeated for {repeats}"

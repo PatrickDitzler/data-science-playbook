@@ -59,15 +59,15 @@ class HypothesisResult:
 
 def results_table(results: list[HypothesisResult]) -> pd.DataFrame:
     """Return several results in one table, one row per test."""
-    return pd.DataFrame([r.to_series() for r in results]).set_index("test")
+    return pd.DataFrame([result.to_series() for result in results]).set_index("test")
 
 
 # Helpers
 
 
-def _fmt_p(p: float) -> str:
+def _fmt_p(p_value: float) -> str:
     """Return the p-value as text, such as ``p < 0.001`` or ``p = 0.042``."""
-    return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+    return "p < 0.001" if p_value < 0.001 else f"p = {p_value:.3f}"
 
 
 def _num(value: float) -> str:
@@ -75,21 +75,21 @@ def _num(value: float) -> str:
     return f"{value:,.0f}" if abs(value) >= 1000 else f"{value:.3g}"
 
 
-def _clean(x) -> np.ndarray:
-    """Return ``x`` as a float array with missing values dropped."""
-    x = np.asarray(x, dtype=float)
-    return x[~np.isnan(x)]
+def _clean(values) -> np.ndarray:
+    """Return ``values`` as a float array with missing values dropped."""
+    values = np.asarray(values, dtype=float)
+    return values[~np.isnan(values)]
 
 
 def _magnitude(value: float, cutoffs: tuple[float, float, float]) -> str:
     """Return the size label of an effect: negligible, small, medium, or large."""
-    v = abs(value)
+    size = abs(value)
     small, medium, large = cutoffs
-    if v < small:
+    if size < small:
         return "negligible"
-    if v < medium:
+    if size < medium:
         return "small"
-    if v < large:
+    if size < large:
         return "medium"
     return "large"
 
@@ -101,11 +101,13 @@ R_CUTOFFS = (0.1, 0.3, 0.5)
 ETA_CUTOFFS = (0.01, 0.06, 0.14)
 
 
-def _decide(p: float, alpha: float, if_sig: str, if_not: str, size: str) -> str:
+def _decide(p_value: float, alpha: float, if_sig: str, if_not: str, size: str) -> str:
     """Return the conclusion sentence, with the p-value, the cut-off, and the effect size."""
-    if p < alpha:
-        return f"{if_sig} ({_fmt_p(p)}, below the {alpha} cut-off). The effect is {size}."
-    return f"{if_not} ({_fmt_p(p)}, not below the {alpha} cut-off). The effect seen is {size}."
+    if p_value < alpha:
+        return f"{if_sig} ({_fmt_p(p_value)}, below the {alpha} cut-off). The effect is {size}."
+    return (
+        f"{if_not} ({_fmt_p(p_value)}, not below the {alpha} cut-off). The effect seen is {size}."
+    )
 
 
 # t-tests: compare means
@@ -116,25 +118,26 @@ def one_sample_t(
 ) -> HypothesisResult:
     """Test whether the mean of ``x`` differs from ``popmean``. Effect size: Cohen's d."""
     x = _clean(x)
-    res = stats.ttest_1samp(x, popmean, alternative=alternative)
+    outcome = stats.ttest_1samp(x, popmean, alternative=alternative)
     d = (x.mean() - popmean) / x.std(ddof=1)
     direction = "above" if x.mean() > popmean else "below"
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"The {name} ({_num(x.mean())}) is {direction} {popmean:g}",
         f"No evidence that the {name} ({_num(x.mean())}) differs from {popmean:g}",
         _magnitude(d, D_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("one-sample t", float(res.statistic), float(res.pvalue), float(d),
-                            "Cohen's d", conclusion, alpha,
+    return HypothesisResult("one-sample t", float(outcome.statistic), float(outcome.pvalue),
+                            float(d), "Cohen's d", conclusion, alpha,
                             {"n": len(x), "mean": x.mean(), "df": len(x) - 1})  # fmt: skip
 
 
 def cohens_d(a, b) -> float:
     """Return the gap between two means, in standard deviations (the typical spread)."""
     a, b = _clean(a), _clean(b)
-    na, nb = len(a), len(b)
-    pooled = np.sqrt(((na - 1) * a.var(ddof=1) + (nb - 1) * b.var(ddof=1)) / (na + nb - 2))
+    n_a, n_b = len(a), len(b)
+    pooled_variance = ((n_a - 1) * a.var(ddof=1) + (n_b - 1) * b.var(ddof=1)) / (n_a + n_b - 2)
+    pooled = np.sqrt(pooled_variance)
     return float((a.mean() - b.mean()) / pooled)
 
 
@@ -147,18 +150,18 @@ def two_sample_t(
     Uses Welch's t-test, which does not assume equal spread, unless ``equal_var`` is True.
     """
     a, b = _clean(a), _clean(b)
-    res = stats.ttest_ind(a, b, equal_var=equal_var, alternative=alternative)
+    outcome = stats.ttest_ind(a, b, equal_var=equal_var, alternative=alternative)
     d = cohens_d(a, b)
     higher, lower = labels if a.mean() > b.mean() else labels[::-1]
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"{higher} has a higher mean than {lower} ({_num(a.mean())} vs {_num(b.mean())})",
         f"No evidence of a difference in means between {labels[0]} and {labels[1]} "
         f"({_num(a.mean())} vs {_num(b.mean())})",
         _magnitude(d, D_CUTOFFS),
     )  # fmt: skip
     test = "Student two-sample t" if equal_var else "Welch two-sample t"
-    return HypothesisResult(test, float(res.statistic), float(res.pvalue), d, "Cohen's d",
+    return HypothesisResult(test, float(outcome.statistic), float(outcome.pvalue), d, "Cohen's d",
                             conclusion, alpha,
                             {"n_a": len(a), "n_b": len(b), "mean_a": a.mean(),
                              "mean_b": b.mean()})  # fmt: skip
@@ -175,19 +178,20 @@ def paired_t(
     before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
     keep = ~(np.isnan(before) | np.isnan(after))
     before, after = before[keep], after[keep]
-    res = stats.ttest_rel(before, after, alternative=alternative)
-    diff = before - after
-    dz = diff.mean() / diff.std(ddof=1)
+    outcome = stats.ttest_rel(before, after, alternative=alternative)
+    differences = before - after
+    dz = differences.mean() / differences.std(ddof=1)
     conclusion = _decide(
-        res.pvalue, alpha,
-        f"On average {labels[0]} differs from {labels[1]} by {_num(diff.mean())}",
+        outcome.pvalue, alpha,
+        f"On average {labels[0]} differs from {labels[1]} by {_num(differences.mean())}",
         f"No evidence that {labels[0]} and {labels[1]} differ on average "
-        f"(mean difference {_num(diff.mean())})",
+        f"(mean difference {_num(differences.mean())})",
         _magnitude(dz, D_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("paired t", float(res.statistic), float(res.pvalue), float(dz),
-                            "d_z", conclusion, alpha,
-                            {"n_pairs": len(diff), "mean_difference": diff.mean()})  # fmt: skip
+    return HypothesisResult("paired t", float(outcome.statistic), float(outcome.pvalue),
+                            float(dz), "d_z", conclusion, alpha,
+                            {"n_pairs": len(differences),
+                             "mean_difference": differences.mean()})  # fmt: skip
 
 
 # Rank-based tests: they replace each value by its place in sorted order (its rank).
@@ -200,19 +204,19 @@ def mann_whitney(
 ) -> HypothesisResult:  # fmt: skip
     """Run the rank-based version of the two-sample t-test. Effect size: rank-biserial r."""
     a, b = _clean(a), _clean(b)
-    res = stats.mannwhitneyu(a, b, alternative=alternative)
-    r = 2 * res.statistic / (len(a) * len(b)) - 1  # P(a > b) - P(a < b)
+    outcome = stats.mannwhitneyu(a, b, alternative=alternative)
+    r = 2 * outcome.statistic / (len(a) * len(b)) - 1  # P(a > b) - P(a < b)
     higher, lower = labels if r > 0 else labels[::-1]
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"Values in {higher} tend to be larger than in {lower} "
         f"(medians {_num(np.median(a))} vs {_num(np.median(b))})",
         f"No evidence that values in {labels[0]} and {labels[1]} differ "
         f"(medians {_num(np.median(a))} vs {_num(np.median(b))})",
         _magnitude(r, R_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("Mann-Whitney U", float(res.statistic), float(res.pvalue), float(r),
-                            "rank-biserial r", conclusion, alpha)  # fmt: skip
+    return HypothesisResult("Mann-Whitney U", float(outcome.statistic), float(outcome.pvalue),
+                            float(r), "rank-biserial r", conclusion, alpha)  # fmt: skip
 
 
 def wilcoxon_signed_rank(
@@ -221,21 +225,21 @@ def wilcoxon_signed_rank(
 ) -> HypothesisResult:  # fmt: skip
     """Run the rank-based version of the paired t-test. Effect size: rank-biserial r."""
     before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
-    diff = before - after
-    diff = diff[~np.isnan(diff) & (diff != 0)]
-    res = stats.wilcoxon(diff, alternative=alternative)
-    ranks = stats.rankdata(np.abs(diff))
-    r = (ranks[diff > 0].sum() - ranks[diff < 0].sum()) / ranks.sum()
+    differences = before - after
+    differences = differences[~np.isnan(differences) & (differences != 0)]
+    outcome = stats.wilcoxon(differences, alternative=alternative)
+    ranks = stats.rankdata(np.abs(differences))
+    r = (ranks[differences > 0].sum() - ranks[differences < 0].sum()) / ranks.sum()
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"{labels[0]} tends to be {'larger' if r > 0 else 'smaller'} than {labels[1]} "
-        f"(median difference {_num(np.median(diff))})",
+        f"(median difference {_num(np.median(differences))})",
         f"No evidence of a systematic difference between {labels[0]} and {labels[1]}",
         _magnitude(r, R_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("Wilcoxon signed-rank", float(res.statistic), float(res.pvalue),
+    return HypothesisResult("Wilcoxon signed-rank", float(outcome.statistic), float(outcome.pvalue),
                             float(r), "rank-biserial r", conclusion, alpha,
-                            {"n_nonzero_pairs": len(diff)})  # fmt: skip
+                            {"n_nonzero_pairs": len(differences)})  # fmt: skip
 
 
 # Chi-square tests: compare counts in categories
@@ -257,17 +261,17 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
         probs = pd.Series(expected_proportions, dtype=float).reindex(counts.index).to_numpy()
         probs = probs / probs.sum()
     expected = probs * n
-    res = stats.chisquare(counts.to_numpy(), expected)
-    w = np.sqrt(res.statistic / n)
+    outcome = stats.chisquare(counts.to_numpy(), expected)
+    w = np.sqrt(outcome.statistic / n)
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         "The category counts do not follow the expected proportions",
         "The category counts are consistent with the expected proportions",
         _magnitude(w, R_CUTOFFS),
     )  # fmt: skip
     table = pd.DataFrame({"observed": counts, "expected": expected})
-    return HypothesisResult("chi-square goodness of fit", float(res.statistic),
-                            float(res.pvalue), float(w), "Cohen's w", conclusion, alpha,
+    return HypothesisResult("chi-square goodness of fit", float(outcome.statistic),
+                            float(outcome.pvalue), float(w), "Cohen's w", conclusion, alpha,
                             {"table": table, "df": len(counts) - 1})  # fmt: skip
 
 
@@ -291,18 +295,18 @@ def chi_square_independence(
     The test skips the continuity correction so its statistic matches Cramer's V.
     """
     table = pd.crosstab(df[row], df[col])
-    res = stats.chi2_contingency(table, correction=False)
+    outcome = stats.chi2_contingency(table, correction=False)
     v = cramers_v(table)
-    small_cells = float((res.expected_freq < 5).mean())
+    small_cells = float((outcome.expected_freq < 5).mean())
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"{row} and {col} are associated",
         f"No evidence of an association between {row} and {col}",
         _magnitude(v, R_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("chi-square independence", float(res.statistic), float(res.pvalue),
-                            v, "Cramer's V", conclusion, alpha,
-                            {"table": table, "dof": int(res.dof),
+    return HypothesisResult("chi-square independence", float(outcome.statistic),
+                            float(outcome.pvalue), v, "Cramer's V", conclusion, alpha,
+                            {"table": table, "dof": int(outcome.dof),
                              "share_expected_below_5": small_cells})  # fmt: skip
 
 
@@ -312,7 +316,9 @@ def chi_square_independence(
 def _groups(df: pd.DataFrame, group: str, value: str) -> dict:
     """Return the ``value`` array of each group, with missing rows dropped."""
     data = df[[group, value]].dropna()
-    return {k: v[value].to_numpy(dtype=float) for k, v in data.groupby(group, observed=True)}
+    return {
+        name: rows[value].to_numpy(dtype=float) for name, rows in data.groupby(group, observed=True)
+    }
 
 
 def one_way_anova(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
@@ -321,35 +327,37 @@ def one_way_anova(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05)
     Effect size: eta squared, the share of the spread in ``value`` that the groups explain.
     """
     groups = _groups(df, group, value)
-    res = stats.f_oneway(*groups.values())
-    allv = np.concatenate(list(groups.values()))
-    ss_between = sum(len(g) * (g.mean() - allv.mean()) ** 2 for g in groups.values())
-    eta2 = ss_between / ((allv - allv.mean()) ** 2).sum()
+    outcome = stats.f_oneway(*groups.values())
+    all_values = np.concatenate(list(groups.values()))
+    ss_between = sum(
+        len(values) * (values.mean() - all_values.mean()) ** 2 for values in groups.values()
+    )
+    eta2 = ss_between / ((all_values - all_values.mean()) ** 2).sum()
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"Mean {value} differs between at least two {group} groups",
         f"No evidence that mean {value} differs between {group} groups",
         _magnitude(eta2, ETA_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("one-way ANOVA", float(res.statistic), float(res.pvalue),
+    return HypothesisResult("one-way ANOVA", float(outcome.statistic), float(outcome.pvalue),
                             float(eta2), "eta squared", conclusion, alpha,
-                            {"k": len(groups), "n": len(allv)})  # fmt: skip
+                            {"k": len(groups), "n": len(all_values)})  # fmt: skip
 
 
 def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> pd.DataFrame:
     """Compare every pair of groups and return a table, with p-values adjusted for many tests."""
     groups = _groups(df, group, value)
     names = list(groups)
-    res = stats.tukey_hsd(*groups.values())
-    ci = res.confidence_interval(confidence_level=1 - alpha)
+    outcome = stats.tukey_hsd(*groups.values())
+    interval = outcome.confidence_interval(confidence_level=1 - alpha)
     rows = []
     for i in range(len(names)):
         for j in range(i + 1, len(names)):
             rows.append({
                 "group_a": names[i], "group_b": names[j],
                 "mean_diff": groups[names[i]].mean() - groups[names[j]].mean(),
-                "ci_low": ci.low[i, j], "ci_high": ci.high[i, j],
-                "p_adj": res.pvalue[i, j], "reject": res.pvalue[i, j] < alpha,
+                "ci_low": interval.low[i, j], "ci_high": interval.high[i, j],
+                "p_adj": outcome.pvalue[i, j], "reject": outcome.pvalue[i, j] < alpha,
             })  # fmt: skip
     return pd.DataFrame(rows)
 
@@ -357,16 +365,16 @@ def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> 
 def kruskal_wallis(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
     """Run the rank-based version of one-way ANOVA. Effect size: epsilon squared."""
     groups = _groups(df, group, value)
-    res = stats.kruskal(*groups.values())
-    n = sum(len(g) for g in groups.values())
-    eps2 = res.statistic / ((n**2 - 1) / (n + 1))
+    outcome = stats.kruskal(*groups.values())
+    n = sum(len(values) for values in groups.values())
+    eps2 = outcome.statistic / ((n**2 - 1) / (n + 1))
     conclusion = _decide(
-        res.pvalue, alpha,
+        outcome.pvalue, alpha,
         f"The distribution of {value} differs between at least two {group} groups",
         f"No evidence that {value} differs between {group} groups",
         _magnitude(eps2, ETA_CUTOFFS),
     )  # fmt: skip
-    return HypothesisResult("Kruskal-Wallis", float(res.statistic), float(res.pvalue),
+    return HypothesisResult("Kruskal-Wallis", float(outcome.statistic), float(outcome.pvalue),
                             float(eps2), "epsilon squared", conclusion, alpha,
                             {"k": len(groups), "n": n})  # fmt: skip
 
@@ -388,16 +396,16 @@ def normality_by_group(
         groups = _groups(df, group, value)
     rng = np.random.default_rng(42)
     rows = []
-    for name, x in groups.items():
-        if len(x) > 5000:
-            x = rng.choice(x, 5000, replace=False)
-        res = stats.shapiro(x) if len(x) >= 3 else None
+    for name, values in groups.items():
+        if len(values) > 5000:
+            values = rng.choice(values, 5000, replace=False)
+        outcome = stats.shapiro(values) if len(values) >= 3 else None
         rows.append({
-            "group": name, "n": len(x),
-            "skew": float(stats.skew(x)) if len(x) > 2 else np.nan,
-            "shapiro_W": res.statistic if res else np.nan,
-            "p_value": res.pvalue if res else np.nan,
-            "looks_normal": bool(res.pvalue >= alpha) if res else False,
+            "group": name, "n": len(values),
+            "skew": float(stats.skew(values)) if len(values) > 2 else np.nan,
+            "shapiro_W": outcome.statistic if outcome else np.nan,
+            "p_value": outcome.pvalue if outcome else np.nan,
+            "looks_normal": bool(outcome.pvalue >= alpha) if outcome else False,
         })  # fmt: skip
     return pd.DataFrame(rows).set_index("group")
 
@@ -408,16 +416,16 @@ def equal_variance(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05
     Effect size: the largest group variance divided by the smallest.
     """
     groups = _groups(df, group, value)
-    res = stats.levene(*groups.values(), center="median")
-    variances = [g.var(ddof=1) for g in groups.values()]
+    outcome = stats.levene(*groups.values(), center="median")
+    variances = [values.var(ddof=1) for values in groups.values()]
     ratio = max(variances) / min(variances)
-    if res.pvalue < alpha:
-        conclusion = (f"The groups differ in spread ({_fmt_p(res.pvalue)}). Welch's t-test "
+    if outcome.pvalue < alpha:
+        conclusion = (f"The groups differ in spread ({_fmt_p(outcome.pvalue)}). Welch's t-test "
                       "allows for this; ANOVA and Tukey pairs assume equal spread.")  # fmt: skip
     else:
-        conclusion = (f"Levene finds no clear difference in spread ({_fmt_p(res.pvalue)}). "
+        conclusion = (f"Levene finds no clear difference in spread ({_fmt_p(outcome.pvalue)}). "
                       "That is not proof the spreads are equal.")  # fmt: skip
-    return HypothesisResult("Levene (median)", float(res.statistic), float(res.pvalue),
+    return HypothesisResult("Levene (median)", float(outcome.statistic), float(outcome.pvalue),
                             float(ratio), "max/min variance ratio", conclusion, alpha)  # fmt: skip
 
 
@@ -471,19 +479,19 @@ def compare_groups(
     variance = equal_variance(df, group, value, alpha)
     large_and_mild = (normality["n"] >= 30) & (normality["skew"].abs() < 1)
     normal = bool((normality["looks_normal"] | large_and_mild).all())
-    out: dict[str, object] = {"normality": normality, "equal_variance": variance}
+    results: dict[str, object] = {"normality": normality, "equal_variance": variance}
     if len(groups) == 2:
-        (la, a), (lb, b) = groups.items()
-        labels = (str(la), str(lb))
+        (label_a, a), (label_b, b) = groups.items()
+        labels = (str(label_a), str(label_b))
         parametric = two_sample_t(a, b, alpha=alpha, labels=labels)
         rank = mann_whitney(a, b, alpha=alpha, labels=labels)
-        out["chosen"] = parametric if normal else rank
-        out["alternative"] = rank if normal else parametric
+        results["chosen"] = parametric if normal else rank
+        results["alternative"] = rank if normal else parametric
     else:
         parametric = one_way_anova(df, group, value, alpha)
         rank = kruskal_wallis(df, group, value, alpha)
         use_parametric = normal and not variance.significant
-        out["chosen"] = parametric if use_parametric else rank
-        out["alternative"] = rank if use_parametric else parametric
-        out["posthoc"] = tukey_hsd(df, group, value, alpha)
-    return out
+        results["chosen"] = parametric if use_parametric else rank
+        results["alternative"] = rank if use_parametric else parametric
+        results["posthoc"] = tukey_hsd(df, group, value, alpha)
+    return results

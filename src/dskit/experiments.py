@@ -43,7 +43,7 @@ class ExperimentLog:
 
     @contextmanager
     def timed(self, name: str, change: str, **notes):
-        """Time a block and record it: ``with log.timed("2", "add text") as t: t["score"] = ...``."""
+        """Time a block and record it: ``with log.timed("2", "add text") as result: result["score"] = ...``."""
         result: dict = {}
         start = time.perf_counter()
         yield result

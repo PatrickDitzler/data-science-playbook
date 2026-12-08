@@ -63,14 +63,14 @@ def confusion_counts(y_true, y_pred) -> dict:
 
 def confusion_array(y_true, y_pred) -> np.ndarray:
     """Return the same counts as a 2x2 grid, like scikit-learn: ``[[tn, fp], [fn, tp]]``."""
-    c = confusion_counts(y_true, y_pred)
-    return np.array([[c["tn"], c["fp"]], [c["fn"], c["tp"]]])
+    counts = confusion_counts(y_true, y_pred)
+    return np.array([[counts["tn"], counts["fp"]], [counts["fn"], counts["tp"]]])
 
 
 def accuracy(y_true, y_pred) -> float:
     """Return the share of predictions that match the true labels."""
-    c = confusion_counts(y_true, y_pred)
-    return _ratio(c["tp"] + c["tn"], sum(c.values()))
+    counts = confusion_counts(y_true, y_pred)
+    return _ratio(counts["tp"] + counts["tn"], sum(counts.values()))
 
 
 def precision_and_recall(y_true, y_pred) -> tuple[float, float]:
@@ -78,8 +78,10 @@ def precision_and_recall(y_true, y_pred) -> tuple[float, float]:
 
     Precision: share of "yes" predictions that are right. Recall: share of real cases found.
     """
-    c = confusion_counts(y_true, y_pred)
-    return _ratio(c["tp"], c["tp"] + c["fp"]), _ratio(c["tp"], c["tp"] + c["fn"])
+    counts = confusion_counts(y_true, y_pred)
+    precision = _ratio(counts["tp"], counts["tp"] + counts["fp"])
+    recall = _ratio(counts["tp"], counts["tp"] + counts["fn"])
+    return precision, recall
 
 
 def f_score(y_true, y_pred, beta=1.0) -> float:
@@ -96,9 +98,9 @@ def roc_points(y_true, scores, thresholds) -> tuple[list, list]:
     """Return false- and true-positive rates at each threshold, as ``(fpr, tpr)``."""
     fpr, tpr = [], []
     for threshold in thresholds:
-        c = confusion_counts(y_true, apply_threshold(scores, threshold))
-        fpr.append(_ratio(c["fp"], c["fp"] + c["tn"]))
-        tpr.append(_ratio(c["tp"], c["tp"] + c["fn"]))
+        counts = confusion_counts(y_true, apply_threshold(scores, threshold))
+        fpr.append(_ratio(counts["fp"], counts["fp"] + counts["tn"]))
+        tpr.append(_ratio(counts["tp"], counts["tp"] + counts["fn"]))
     return fpr, tpr
 
 
@@ -112,9 +114,9 @@ def auc_from_points(fpr, tpr) -> float:
     thresholds in any order.
     """
     points = sorted({*zip(fpr, tpr, strict=True), (0.0, 0.0), (1.0, 1.0)})
-    x = np.array([p[0] for p in points], dtype=float)
-    y = np.array([p[1] for p in points], dtype=float)
-    return float(np.trapezoid(y, x))
+    fpr_sorted = np.array([point[0] for point in points], dtype=float)
+    tpr_sorted = np.array([point[1] for point in points], dtype=float)
+    return float(np.trapezoid(tpr_sorted, fpr_sorted))
 
 
 def classification_summary(y_true, y_pred) -> dict:
@@ -122,12 +124,12 @@ def classification_summary(y_true, y_pred) -> dict:
 
     Recall is also called sensitivity, and its key here is ``"sensitivity"``.
     """
-    c = confusion_counts(y_true, y_pred)
+    counts = confusion_counts(y_true, y_pred)
     precision, recall = precision_and_recall(y_true, y_pred)
     return {
         "accuracy": accuracy(y_true, y_pred),
         "sensitivity": recall,
-        "specificity": _ratio(c["tn"], c["tn"] + c["fp"]),
+        "specificity": _ratio(counts["tn"], counts["tn"] + counts["fp"]),
         "precision": precision,
         "F1": f_score(y_true, y_pred),
     }

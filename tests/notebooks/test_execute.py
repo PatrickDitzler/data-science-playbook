@@ -19,7 +19,7 @@ def _id(path):
 
 
 @pytest.mark.skipif(not SOURCES, reason="no notebooks yet")
-@pytest.mark.parametrize("source", SOURCES, ids=[_id(p) for p in SOURCES])
+@pytest.mark.parametrize("source", SOURCES, ids=[_id(path) for path in SOURCES])
 def test_notebook_executes(source):
     missing = nbrun.missing_optional(source)
     if missing:

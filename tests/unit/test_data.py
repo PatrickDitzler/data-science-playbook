@@ -17,9 +17,9 @@ def tmp_data(tmp_path, monkeypatch):
 
 
 def test_synthetic_is_deterministic():
-    a = synthetic.make("student_performance", n=30, seed=1)
-    b = synthetic.make("student_performance", n=30, seed=1)
-    pd.testing.assert_frame_equal(a, b)
+    first = synthetic.make("student_performance", n=30, seed=1)
+    second = synthetic.make("student_performance", n=30, seed=1)
+    pd.testing.assert_frame_equal(first, second)
 
 
 def test_fast_mode_uses_stand_in(tmp_data):
@@ -32,22 +32,22 @@ def test_cache_round_trip_frame(tmp_data):
     frame = synthetic.make("tips", n=25)
     loaders.cache_dataset("tips", frame)
     assert registry.get("tips").is_cached()
-    back = loaders.load_dataset("tips", fast=False, download=False)
-    assert back.shape == frame.shape
+    loaded = loaders.load_dataset("tips", fast=False, download=False)
+    assert loaded.shape == frame.shape
 
 
 def test_cache_round_trip_tables(tmp_data):
     tables = synthetic.make("lego", n=40)
     loaders.cache_dataset("lego", tables)
-    back = loaders.load_dataset("lego", fast=False, download=False)
-    assert set(back) == set(tables)
+    loaded = loaders.load_dataset("lego", fast=False, download=False)
+    assert set(loaded) == set(tables)
 
 
 def test_cache_round_trip_arrays(tmp_data):
     arrays = synthetic.make("cifar10", n=20)
     loaders.cache_dataset("cifar10", arrays)
-    back = loaders.load_dataset("cifar10", fast=False, download=False)
-    np.testing.assert_array_equal(back["y_train"], arrays["y_train"])
+    loaded = loaders.load_dataset("cifar10", fast=False, download=False)
+    np.testing.assert_array_equal(loaded["y_train"], arrays["y_train"])
 
 
 def test_unavailable_falls_back_or_raises(tmp_data, monkeypatch, capsys):
@@ -69,10 +69,10 @@ def test_sample_rules(tmp_data):
 
 def test_lego_sample_is_consistent():
     tables = synthetic.make("lego", n=4000)
-    sub = samples._lego_subset(tables)
-    assert len(sub["sets"]) == samples.LEGO_SETS
-    assert set(sub["inventories"]["set_num"]) <= set(sub["sets"]["set_num"])
-    assert set(sub["inventory_parts"]["inventory_id"]) <= set(sub["inventories"]["id"])
+    subset = samples._lego_subset(tables)
+    assert len(subset["sets"]) == samples.LEGO_SETS
+    assert set(subset["inventories"]["set_num"]) <= set(subset["sets"]["set_num"])
+    assert set(subset["inventory_parts"]["inventory_id"]) <= set(subset["inventories"]["id"])
 
 
 def test_shakespeare_split():

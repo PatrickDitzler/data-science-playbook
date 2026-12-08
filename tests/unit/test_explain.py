@@ -54,14 +54,14 @@ def test_regressor_shap_and_dependence(data):
 
 def test_pipeline_with_text_column_uses_general_explainer(data):
     X, y = data
-    Xc = X.assign(s=np.where(y == 1, "yes", "no"))
-    pipe = Pipeline(
+    X_text = X.assign(s=np.where(y == 1, "yes", "no"))  # s: a text column
+    pipeline = Pipeline(
         [
             ("prep", ColumnTransformer([("cat", OneHotEncoder(), ["s"])], remainder="passthrough")),
             ("model", LogisticRegression()),
         ]
-    ).fit(Xc, y)
-    result = explain.shap_values_for(pipe, Xc.iloc[:5], background=Xc)
+    ).fit(X_text, y)
+    result = explain.shap_values_for(pipeline, X_text.iloc[:5], background=X_text)
     assert result.output == "probability"
     assert explain.additivity_gap(result) < 1e-6
     row = explain.shap_row(result, 0)
@@ -71,13 +71,13 @@ def test_pipeline_with_text_column_uses_general_explainer(data):
 
 def test_multiclass_needs_a_class_and_groups_split(data):
     X, _ = data
-    y3 = pd.cut(X.a, 3, labels=False)
-    model = GradientBoostingClassifier(n_estimators=20, random_state=0).fit(X, y3)
+    three_classes = pd.cut(X.a, 3, labels=False)
+    model = GradientBoostingClassifier(n_estimators=20, random_state=0).fit(X, three_classes)
     with pytest.raises(ValueError, match="class_index"):
         explain.shap_values_for(model, X.iloc[:5])
     result = explain.shap_values_for(model, X.iloc[:30], class_index=2, background=X)
     assert explain.additivity_gap(result) < 1e-6
-    by_group = explain.shap_by_group(result, y3[:30])
+    by_group = explain.shap_by_group(result, three_classes[:30])
     assert by_group.loc["a", 2] > by_group.loc["a", 0]
 
 
@@ -89,9 +89,11 @@ def test_lime_tabular_fixed_seed_and_stability(data):
     pd.testing.assert_frame_equal(first, again)
     assert first.feature[0] == "a"
     assert set(first.columns) == {"feature", "rule", "weight"}
-    stability = explain.lime_stability(
-        lambda seed: explain.lime_tabular_row(model, X, X.iloc[0], seed=seed), seeds=range(3), top=2
-    )
+
+    def explain_first_row(seed):
+        return explain.lime_tabular_row(model, X, X.iloc[0], seed=seed)
+
+    stability = explain.lime_stability(explain_first_row, seeds=range(3), top=2)
     assert len(stability) == 3
     assert stability.agreement.mean() == 1.0
 
@@ -99,20 +101,19 @@ def test_lime_tabular_fixed_seed_and_stability(data):
 def test_lime_text_finds_the_telling_words():
     texts = ["great fun film", "awful boring film", "great acting", "boring awful plot"] * 10
     labels = [1, 0, 1, 0] * 10
-    pipe = make_pipeline(TfidfVectorizer(), LogisticRegression()).fit(texts, labels)
-    words = explain.lime_text(pipe.predict_proba, "great film but boring plot", seed=0)
+    pipeline = make_pipeline(TfidfVectorizer(), LogisticRegression()).fit(texts, labels)
+    words = explain.lime_text(pipeline.predict_proba, "great film but boring plot", seed=0)
     weights = dict(zip(words.word, words.weight, strict=True))
     assert weights["great"] > 0 > weights["boring"]
-    pd.testing.assert_frame_equal(
-        words, explain.lime_text(pipe.predict_proba, "great film but boring plot", seed=0)
-    )
+    again = explain.lime_text(pipeline.predict_proba, "great film but boring plot", seed=0)
+    pd.testing.assert_frame_equal(words, again)
 
 
 def test_top_inputs_agree():
-    a = pd.DataFrame({"feature": ["x", "y", "z"]})
-    b = pd.DataFrame({"feature": ["y", "x", "w"]})
-    assert explain.top_inputs_agree(a, b, top=2) == 1.0
-    assert explain.top_inputs_agree(a, b, top=3) == pytest.approx(2 / 3)
+    first = pd.DataFrame({"feature": ["x", "y", "z"]})
+    second = pd.DataFrame({"feature": ["y", "x", "w"]})
+    assert explain.top_inputs_agree(first, second, top=2) == 1.0
+    assert explain.top_inputs_agree(first, second, top=3) == pytest.approx(2 / 3)
 
 
 def test_lime_tabular_fills_gaps_in_numbers(data):
@@ -140,14 +141,18 @@ def test_lime_depends_on_the_seed_and_the_class(data):
     first = explain.lime_tabular_row(model, X, X.iloc[0], num_samples=200, seed=0)
     other = explain.lime_tabular_row(model, X, X.iloc[0], num_samples=200, seed=1)
     assert not np.allclose(first.weight, other.weight)
-    no = explain.lime_tabular_row(model, X, X.iloc[0], num_samples=200, class_index=0, seed=0)
-    np.testing.assert_allclose(no.weight, -first.weight)
+    class_0 = explain.lime_tabular_row(model, X, X.iloc[0], num_samples=200, class_index=0, seed=0)
+    np.testing.assert_allclose(class_0.weight, -first.weight)
+
     texts = ["great fun film", "awful boring film", "great acting", "boring awful plot"] * 10
-    pipe = make_pipeline(TfidfVectorizer(), LogisticRegression()).fit(texts, [1, 0, 1, 0] * 10)
+    labels = [1, 0, 1, 0] * 10
+    pipeline = make_pipeline(TfidfVectorizer(), LogisticRegression()).fit(texts, labels)
     review = "great film but boring plot and fun acting"
-    a = explain.lime_text(pipe.predict_proba, review, num_samples=100, seed=0)
-    b = explain.lime_text(pipe.predict_proba, review, num_samples=100, seed=1)
-    assert not np.allclose(a.set_index("word").weight, b.set_index("word").weight[a.word])
+    seed_0 = explain.lime_text(pipeline.predict_proba, review, num_samples=100, seed=0)
+    seed_1 = explain.lime_text(pipeline.predict_proba, review, num_samples=100, seed=1)
+    # Line up the second run's words with the first run's order before comparing
+    seed_1_weights = seed_1.set_index("word").weight[seed_0.word]
+    assert not np.allclose(seed_0.set_index("word").weight, seed_1_weights)
 
 
 def test_lime_text_with_no_words_is_empty():
@@ -157,8 +162,8 @@ def test_lime_text_with_no_words_is_empty():
 
 def test_lime_names_a_missing_category(data):
     X, y = data
-    Xc = X.assign(s=np.where(X.b > 0, "x", "y"))
-    pipe = Pipeline(
+    X_text = X.assign(s=np.where(X.b > 0, "x", "y"))  # s: a text column
+    pipeline = Pipeline(
         [
             (
                 "prep",
@@ -169,10 +174,10 @@ def test_lime_names_a_missing_category(data):
             ),
             ("model", LogisticRegression()),
         ]
-    ).fit(Xc, y)
-    row = Xc.iloc[0].copy()
+    ).fit(X_text, y)
+    row = X_text.iloc[0].copy()
     row["s"] = np.nan
-    table = explain.lime_tabular_row(pipe, Xc, row, seed=0)
+    table = explain.lime_tabular_row(pipeline, X_text, row, seed=0)
     assert table.set_index("feature").loc["s", "rule"] == "s=(missing)"
 
 
@@ -188,12 +193,14 @@ def test_lime_stability_counts_shared_top_inputs():
 
 def test_lime_weight_spread_flags_noise(data):
     X, _ = data
-    Xn = X.assign(noise=np.random.default_rng(1).normal(size=len(X)))
-    model_n = LinearRegression().fit(Xn, 3 * Xn.a - Xn.c)
-    spread = explain.lime_weight_spread(
-        lambda seed: explain.lime_tabular_row(model_n, Xn, Xn.iloc[1], num_samples=300, seed=seed),
-        seeds=range(4),
-    )
+    X_noisy = X.assign(noise=np.random.default_rng(1).normal(size=len(X)))
+    noisy_model = LinearRegression().fit(X_noisy, 3 * X_noisy.a - X_noisy.c)
+
+    def explain_second_row(seed):
+        row = X_noisy.iloc[1]
+        return explain.lime_tabular_row(noisy_model, X_noisy, row, num_samples=300, seed=seed)
+
+    spread = explain.lime_weight_spread(explain_second_row, seeds=range(4))
     assert list(spread.columns) == ["feature", "mean", "low", "high", "same_sign"]
     top = spread.iloc[0]
     assert top.feature == "a" and top.same_sign == 1.0 and top.low > 0

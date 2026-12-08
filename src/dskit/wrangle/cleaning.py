@@ -57,20 +57,20 @@ def consolidate_categories(
     or stay missing when it is ``None``.
     """
 
-    def norm(value: str) -> str:
+    def normalize(value: str) -> str:
         value = str(value).lower()
         return value.strip() if strip else value
 
     lookup = {}
     for label, spellings in groups.items():
-        lookup[norm(label)] = label
+        lookup[normalize(label)] = label
         for spelling in spellings:
-            lookup[norm(spelling)] = label
+            lookup[normalize(spelling)] = label
 
     def convert(value):
         if pd.isna(value):
             return missing if missing is not None else value
-        found = lookup.get(norm(value))
+        found = lookup.get(normalize(value))
         if found is not None:
             return found
         return other if other is not None else value
@@ -118,7 +118,7 @@ class CodeRange:
 
     low: float
     high: float
-    convert: Callable[[pd.Series], pd.Series] = lambda v: v
+    convert: Callable[[pd.Series], pd.Series] = lambda codes: codes
 
 
 def _spec(spec) -> dict:
@@ -126,7 +126,9 @@ def _spec(spec) -> dict:
     spec.setdefault("map", {})
     spec.setdefault("ranges", [])
     spec.setdefault("missing", [])
-    spec["ranges"] = [r if isinstance(r, CodeRange) else CodeRange(*r) for r in spec["ranges"]]
+    spec["ranges"] = [
+        rule if isinstance(rule, CodeRange) else CodeRange(*rule) for rule in spec["ranges"]
+    ]
     return spec
 
 
@@ -144,24 +146,26 @@ def recode(series: pd.Series, spec: Mapping) -> pd.Series:
     Codes that match no rule are unexpected and become NaN.
     """
     spec = _spec(spec)
-    out = pd.Series(np.nan, index=series.index, dtype="object")
-    for low_high in spec["ranges"]:
-        mask = series.between(low_high.low, low_high.high)
+    recoded = pd.Series(np.nan, index=series.index, dtype="object")
+    for code_range in spec["ranges"]:
+        mask = series.between(code_range.low, code_range.high)
         if mask.any():
-            out[mask] = low_high.convert(series[mask]).to_numpy()
+            recoded[mask] = code_range.convert(series[mask]).to_numpy()
     for code, value in spec["map"].items():
-        out[series == code] = value
-    out[series.isin(spec["missing"])] = np.nan
+        recoded[series == code] = value
+    recoded[series.isin(spec["missing"])] = np.nan
     if "categories" in spec:
         return pd.Series(
-            pd.Categorical(out, categories=spec["categories"], ordered=spec.get("ordered", False)),
+            pd.Categorical(
+                recoded, categories=spec["categories"], ordered=spec.get("ordered", False)
+            ),
             index=series.index,
             name=series.name,
         )
-    converted = pd.to_numeric(out, errors="coerce").astype("float64")
-    if converted.notna().sum() == out.notna().sum():  # every recoded value is a number
+    converted = pd.to_numeric(recoded, errors="coerce").astype("float64")
+    if converted.notna().sum() == recoded.notna().sum():  # every recoded value is a number
         return converted.rename(series.name)
-    return out.rename(series.name)
+    return recoded.rename(series.name)
 
 
 def recode_with_codebook(
@@ -172,20 +176,20 @@ def recode_with_codebook(
     With ``dropna`` on, a row is dropped if any column is blank, "don't know",
     "refused" or an unexpected code.
     """
-    out = pd.DataFrame({col: recode(df[col], spec) for col, spec in codebook.items()})
-    return out.dropna() if dropna else out
+    recoded = pd.DataFrame({column: recode(df[column], spec) for column, spec in codebook.items()})
+    return recoded.dropna() if dropna else recoded
 
 
 def codebook_report(df: pd.DataFrame, codebook: Mapping[str, Mapping]) -> pd.DataFrame:
     """Return a count, per column, of answers that are valid, "don't know", blank, or unexpected."""
     rows = {}
-    for col, spec in codebook.items():
+    for column, spec in codebook.items():
         spec = _spec(spec)
-        raw = df[col]
+        raw = df[column]
         blank = raw.isna()
         missing_code = raw.isin(spec["missing"])
         valid = recode(raw, spec).notna()
-        rows[col] = {
+        rows[column] = {
             "valid": int(valid.sum()),
             "don't know / refused": int(missing_code.sum()),
             "blank": int(blank.sum()),

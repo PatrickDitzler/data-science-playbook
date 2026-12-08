@@ -30,9 +30,10 @@ def build_autoencoder(
             "smaller than the number of columns, or the network can copy rows unchanged."
         )
     layers: list = [keras.Input(shape=(n_features,))]
-    layers += [keras.layers.Dense(w, activation=activation) for w in hidden]
+    layers += [keras.layers.Dense(width, activation=activation) for width in hidden]
     layers.append(keras.layers.Dense(bottleneck, name="bottleneck"))
-    layers += [keras.layers.Dense(w, activation=activation) for w in reversed(list(hidden))]
+    mirrored = reversed(list(hidden))
+    layers += [keras.layers.Dense(width, activation=activation) for width in mirrored]
     layers.append(keras.layers.Dense(n_features))
     model = keras.Sequential(layers, name=name)
     model.compile(optimizer="adam", loss="mse")

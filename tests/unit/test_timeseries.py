@@ -38,23 +38,25 @@ def yearly():
 
 def test_errors_match_sklearn():
     rng = np.random.default_rng(0)
-    y, p = rng.uniform(50, 150, 40), rng.uniform(50, 150, 40)
-    assert np.isclose(errors.mae(y, p), mean_absolute_error(y, p))
-    assert np.isclose(errors.mse(y, p), mean_squared_error(y, p))
-    assert np.isclose(errors.rmse(y, p), root_mean_squared_error(y, p))
-    assert np.isclose(errors.mape(y, p), 100 * mean_absolute_percentage_error(y, p))
+    y, predicted = rng.uniform(50, 150, 40), rng.uniform(50, 150, 40)
+    assert np.isclose(errors.mae(y, predicted), mean_absolute_error(y, predicted))
+    assert np.isclose(errors.mse(y, predicted), mean_squared_error(y, predicted))
+    assert np.isclose(errors.rmse(y, predicted), root_mean_squared_error(y, predicted))
+    expected_mape = 100 * mean_absolute_percentage_error(y, predicted)
+    assert np.isclose(errors.mape(y, predicted), expected_mape)
 
 
 def test_errors_skip_missing_and_validate():
     y = pd.Series([10.0, 20.0, 30.0, 40.0])
-    p = pd.Series([np.nan, 22.0, 27.0, 40.0])
-    assert np.isclose(errors.mae(y, p), 5 / 3)
+    predicted = pd.Series([np.nan, 22.0, 27.0, 40.0])
+    assert np.isclose(errors.mae(y, predicted), 5 / 3)
     assert np.isnan(errors.mape([0.0, 1.0], [1.0, 1.0]))
     with pytest.raises(ValueError):
         errors.mae([1.0, 2.0], [1.0])
     with pytest.raises(ValueError):
         errors.mae([np.nan], [1.0])
-    table = errors.accuracy_table(y, {"a": p, "b": y})
+
+    table = errors.accuracy_table(y, {"a": predicted, "b": y})
     assert list(table.columns) == ["MAE", "MSE", "RMSE", "MAPE %"]
     assert table.loc["b"].sum() == 0
 
@@ -92,10 +94,11 @@ def test_linear_and_quadratic_trend_match_formula(yearly):
     reference = smf.ols("y ~ Time", data=frame).fit()
     assert np.allclose(linear.params.to_numpy(), reference.params.to_numpy())
     assert np.allclose(linear.fitted, reference.fittedvalues)
-    quad = trend.fit_trend(yearly, "quadratic")
-    assert list(quad.params.index) == ["const", "Time", "Time_squared"]
-    b0, b1, b2 = quad.params
-    forecast = quad.forecast(2)
+
+    quadratic = trend.fit_trend(yearly, "quadratic")
+    assert list(quadratic.params.index) == ["const", "Time", "Time_squared"]
+    b0, b1, b2 = quadratic.params
+    forecast = quadratic.forecast(2)
     assert np.allclose(forecast, [b0 + b1 * t + b2 * t**2 for t in (16, 17)])
     assert list(forecast.index) == [2019, 2020]
     with pytest.raises(ValueError):
@@ -108,10 +111,10 @@ def test_seasonal_trend(passengers):
     assert model.reference_label == means.idxmax()
     assert model.reference_label not in model.params.index
     assert len(model.params) == 2 + 11
-    fc = model.forecast(13)
-    assert fc.index[0] == pd.Timestamp("1961-01-01")
+    forecast = model.forecast(13)
+    assert forecast.index[0] == pd.Timestamp("1961-01-01")
     # same calendar month one year apart differs only by 12 trend steps
-    assert np.isclose(fc.iloc[12] - fc.iloc[0], 12 * model.params["Time"])
+    assert np.isclose(forecast.iloc[12] - forecast.iloc[0], 12 * model.params["Time"])
     fixed = trend.fit_trend(passengers, "seasonal", period=12, reference=1)
     assert "Jan" not in fixed.params.index
     with pytest.raises(ValueError):

@@ -84,7 +84,11 @@ def words(text: str) -> list[str]:
         text = pattern.sub(" ", text)
     # The word splitter cuts "can't" into "ca" and "n't".
     # WORD drops such scraps and numbers.
-    return [t for t in clean_text(text) if len(t) > 2 and WORD.match(t) and t not in FILLER_WORDS]
+    return [
+        word
+        for word in clean_text(text)
+        if len(word) > 2 and WORD.match(word) and word not in FILLER_WORDS
+    ]
 
 
 def tfidf_features(
@@ -157,9 +161,11 @@ def find_themes(
         model = KMeans(n_clusters=n_themes, n_init=10, random_state=seed)
         labels = model.fit_predict(reduced) + 1
         # A theme's profile is the average word weight of its texts.
-        profile = np.vstack(
-            [np.asarray(features[labels == k].mean(axis=0)).ravel() for k in range(1, n_themes + 1)]
-        )
+        theme_means = [
+            np.asarray(features[labels == theme].mean(axis=0)).ravel()
+            for theme in range(1, n_themes + 1)
+        ]
+        profile = np.vstack(theme_means)
         centers = normalize(model.cluster_centers_)
         strength = (reduced * centers[labels - 1]).sum(axis=1)
 
@@ -178,7 +184,9 @@ def find_themes(
 def top_words(themes: Themes, n: int = 8) -> dict[int, list[str]]:
     """Return the ``n`` words or phrases with the most weight in each theme."""
     order = np.argsort(-themes.profile, axis=1)[:, :n]
-    return {k + 1: [str(themes.vocabulary[j]) for j in row] for k, row in enumerate(order)}
+    return {
+        i + 1: [str(themes.vocabulary[column]) for column in row] for i, row in enumerate(order)
+    }
 
 
 def name_terms(words: list[str], n: int = 3) -> list[str]:
@@ -211,13 +219,13 @@ def label_themes(themes: Themes, n_words: int = 8, name_words: int = 3) -> pd.Da
     total = len(themes.labels)
     rows = [
         {
-            "theme": k,
-            "name": " / ".join(name_terms(tops[k], name_words)),
-            "texts": int(counts.get(k, 0)),
-            "share %": round(100 * counts.get(k, 0) / total, 1),
-            "top words": ", ".join(tops[k]),
+            "theme": theme,
+            "name": " / ".join(name_terms(tops[theme], name_words)),
+            "texts": int(counts.get(theme, 0)),
+            "share %": round(100 * counts.get(theme, 0) / total, 1),
+            "top words": ", ".join(tops[theme]),
         }
-        for k in range(1, themes.n_themes + 1)
+        for theme in range(1, themes.n_themes + 1)
     ]
     return pd.DataFrame(rows).set_index("theme")
 
@@ -231,7 +239,7 @@ def example_texts(texts, themes: Themes, n: int = 3, max_chars: int = 300) -> pd
     frame = frame[frame["theme"] > 0].sort_values("strength", ascending=False)
     best = frame.groupby("theme", sort=True).head(n).sort_values(["theme", "strength"])
     best["text"] = [
-        _shorten(" ".join(mask_contact_details(t).split()), max_chars) for t in best["text"]
+        _shorten(" ".join(mask_contact_details(text).split()), max_chars) for text in best["text"]
     ]
     return best[["theme", "text"]].sort_values("theme", kind="stable").reset_index(drop=True)
 
@@ -255,8 +263,8 @@ def choose_n_themes(
     rng = np.random.default_rng(seed)
     sample = rng.choice(len(texts), size=min(len(texts), 3000), replace=False)
     rows = []
-    for k in candidates:
-        themes = find_themes(texts, k, method=method, seed=seed)
+    for n_themes in candidates:
+        themes = find_themes(texts, n_themes, method=method, seed=seed)
         labels = themes.labels.to_numpy()[sample]
         keep = labels > 0
         score = (
@@ -267,12 +275,14 @@ def choose_n_themes(
         tops = top_words(themes, n_words)
         rows.append(
             {
-                "themes": k,
+                "themes": n_themes,
                 "silhouette": round(float(score), 3),
                 "smallest theme %": round(
                     100 * themes.labels[themes.labels > 0].value_counts().min() / len(texts), 1
                 ),
-                "top words of each theme": " | ".join(", ".join(w[:3]) for w in tops.values()),
+                "top words of each theme": " | ".join(
+                    ", ".join(theme_words[:3]) for theme_words in tops.values()
+                ),
             }
         )
     return pd.DataFrame(rows).set_index("themes")

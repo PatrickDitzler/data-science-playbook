@@ -25,7 +25,7 @@ def _design(results) -> pd.DataFrame:
 
 
 def _predictors(design: pd.DataFrame) -> list[str]:
-    return [c for c in design.columns if c not in {"Intercept", "const"}]
+    return [column for column in design.columns if column not in {"Intercept", "const"}]
 
 
 def vif_table(results) -> pd.DataFrame:
@@ -36,9 +36,9 @@ def vif_table(results) -> pd.DataFrame:
     """
     design = _design(results)
     rows = [
-        {"predictor": col, "VIF": variance_inflation_factor(design.to_numpy(), i)}
-        for i, col in enumerate(design.columns)
-        if col in _predictors(design)
+        {"predictor": column, "VIF": variance_inflation_factor(design.to_numpy(), i)}
+        for i, column in enumerate(design.columns)
+        if column in _predictors(design)
     ]
     return pd.DataFrame(rows).set_index("predictor").sort_values("VIF", ascending=False)
 

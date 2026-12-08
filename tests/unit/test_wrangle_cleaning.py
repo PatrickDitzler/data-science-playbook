@@ -52,8 +52,8 @@ def test_coerce_numeric_with_range(candy):
     out = cleaning.coerce_numeric(candy["Q3: AGE"], upper=100)
     assert out.dtype == "float64"
     assert out.max() <= 100
-    text = candy["Q3: AGE"] == "old enough"
-    assert out[text].isna().all()
+    typed_text = candy["Q3: AGE"] == "old enough"
+    assert out[typed_text].isna().all()
     assert cleaning.coerce_numeric(pd.Series(["5", "x", "50"]), lower=10).tolist()[2] == 50
 
 
@@ -71,14 +71,17 @@ def test_bin_with_unknown_puts_unknown_last():
 FRIES = {
     "map": {555: 0, 300: 1 / 60},
     "ranges": [
-        cleaning.CodeRange(101, 199, lambda v: v - 100),
-        (201, 299, lambda v: (v - 200) / 7),
-        (301, 399, lambda v: (v - 300) / 30),
+        cleaning.CodeRange(101, 199, lambda code: code - 100),
+        (201, 299, lambda code: (code - 200) / 7),
+        (301, 399, lambda code: (code - 300) / 30),
     ],
     "missing": [777, 999],
 }
 WEIGHT = {
-    "ranges": [(50, 776, lambda v: v), (9023, 9352, lambda v: ((v - 9000) * 2.20462).round())],
+    "ranges": [
+        (50, 776, lambda code: code),
+        (9023, 9352, lambda code: ((code - 9000) * 2.20462).round()),
+    ],
     "missing": [7777, 9999],
 }
 
@@ -99,8 +102,8 @@ def test_recode_categories_and_units(brfss):
     assert income.cat.ordered
     assert income.isna().sum() == brfss["INCOME3"].isin([77, 99]).sum()
     weight = cleaning.recode(brfss["WEIGHT2"], WEIGHT)
-    kg = brfss["WEIGHT2"].between(9023, 9352)
-    assert np.allclose(weight[kg], ((brfss["WEIGHT2"][kg] - 9000) * 2.20462).round())
+    in_kg = brfss["WEIGHT2"].between(9023, 9352)
+    assert np.allclose(weight[in_kg], ((brfss["WEIGHT2"][in_kg] - 9000) * 2.20462).round())
     assert weight[brfss["WEIGHT2"].isin([7777, 9999])].isna().all()
     assert weight.dropna().between(50, 776).all()
 
@@ -127,13 +130,11 @@ def test_recode_with_codebook_and_report(brfss):
 def test_outlier_bounds_match_definitions():
     values = pd.Series(np.random.default_rng(0).normal(50, 10, 500))
     q1, q3 = np.percentile(values, [25, 75])
-    assert np.allclose(
-        cleaning.outlier_bounds(values, "iqr"), (q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1))
-    )
-    sd = values.std()
-    assert np.allclose(
-        cleaning.outlier_bounds(values, "3sd"), (values.mean() - 3 * sd, values.mean() + 3 * sd)
-    )
+    iqr = q3 - q1
+    assert np.allclose(cleaning.outlier_bounds(values, "iqr"), (q1 - 1.5 * iqr, q3 + 1.5 * iqr))
+
+    mean, std = values.mean(), values.std()
+    assert np.allclose(cleaning.outlier_bounds(values, "3sd"), (mean - 3 * std, mean + 3 * std))
     with pytest.raises(ValueError):
         cleaning.outlier_bounds(values, "zscore")
 
