@@ -17,7 +17,7 @@ def apply_dtypes(df: pd.DataFrame, dtypes: Mapping[str, str]) -> pd.DataFrame:
     return df.astype({column: dtype for column, dtype in dtypes.items() if column in df.columns})
 
 
-def normalise_text_columns(df: pd.DataFrame, columns: Sequence[str] | None = None):
+def normalize_text_columns(df: pd.DataFrame, columns: Sequence[str] | None = None):
     """Return a copy with text columns upper-cased and trimmed (all, or only ``columns``).
 
     This turns ``"Manhattan  "`` and ``"MANHATTAN"`` into one group.

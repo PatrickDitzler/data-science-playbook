@@ -194,9 +194,9 @@ class AddKBackoffLM:
                 return candidates[:top_n]
         return [UNK]
 
-    def sequence_logprob(self, seq: Sequence) -> tuple[float, int]:
-        """Return the total natural-log probability of ``seq`` (with ``</s>``) and its length."""
-        padded = self._pad(seq)
+    def sequence_logprob(self, sequence: Sequence) -> tuple[float, int]:
+        """Return the total natural-log probability of ``sequence`` (with ``</s>``) and its length."""
+        padded = self._pad(sequence)
         total = 0.0
         for i in range(self.n - 1, len(padded)):
             total += self.logprob(padded[i], padded[i - self.n + 1 : i] if self.n > 1 else ())

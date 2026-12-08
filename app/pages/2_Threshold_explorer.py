@@ -2,7 +2,7 @@
 
 import matplotlib.pyplot as plt
 import streamlit as st
-from charts import chart_style, fix_black
+from charts import chart_style, recolor_black
 from common import data_source, income_model
 from guide import closing, controls, data_note, look_for, opening, results, tile
 
@@ -12,7 +12,7 @@ from dskit.tabular.thresholds import sweep_plot, threshold_table
 opening("threshold")
 
 trained = income_model()
-y_test, scores = trained["y_test"], trained["proba"]
+y_test, scores = trained["y_test"], trained["probabilities"]
 # A model that always says "no" is right this often, because most people earn under 50K.
 always_no = 1 - float(y_test.mean())
 
@@ -82,7 +82,7 @@ with results():
         sweep = threshold_table(y_test, scores)
         fig, ax = plt.subplots(figsize=(5.5, 4))
         sweep_plot(sweep, marker=threshold, ax=ax)
-        fix_black(ax)
+        recolor_black(ax)
         st.pyplot(fig)
         plt.close(fig)
         st.caption(

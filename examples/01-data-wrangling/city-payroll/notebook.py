@@ -45,7 +45,7 @@ from dskit import settings
 from dskit.data import load_dataset, registry
 from dskit.wrangle.aggregation import (
     apply_dtypes,
-    normalise_text_columns,
+    normalize_text_columns,
     percent_of_total,
     pivot_with_totals,
     top_groups,
@@ -80,7 +80,7 @@ PAYROLL_DTYPES = {
 }
 
 nyc_full = load_dataset("nyc_payroll", limit=300_000)
-nyc = normalise_text_columns(apply_dtypes(nyc_full, PAYROLL_DTYPES))
+nyc = normalize_text_columns(apply_dtypes(nyc_full, PAYROLL_DTYPES))
 nyc.info()
 
 # %%
@@ -444,7 +444,7 @@ if not settings.FAST:
 # ## Reuse
 #
 # * Template: `templates/01-data-wrangling/groupby_pivot.py`
-# * Functions: `dskit.wrangle.aggregation.apply_dtypes`, `normalise_text_columns`,
+# * Functions: `dskit.wrangle.aggregation.apply_dtypes`, `normalize_text_columns`,
 #   `top_n` (top rows per group through `sort_values().groupby().head(n)`, with no
 #   `groupby().apply` needed), `top_groups`, `percent_of_total`,
 #   `pivot_with_totals`.

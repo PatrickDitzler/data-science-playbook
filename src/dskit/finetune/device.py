@@ -77,14 +77,14 @@ def show_path(path: str | Path) -> str:
         return path.as_posix()
 
 
-def time_call(fn: Callable[[], object], repeats: int = 2, warmup: int = 1) -> float:
-    """Return the median seconds ``fn()`` takes, after ``warmup`` calls that are not timed."""
+def time_call(function: Callable[[], object], repeats: int = 2, warmup: int = 1) -> float:
+    """Return the median seconds ``function()`` takes, after ``warmup`` calls that are not timed."""
     for _ in range(warmup):
-        fn()
+        function()
     times = []
     for _ in range(repeats):
         start = time.perf_counter()
-        fn()
+        function()
         times.append(time.perf_counter() - start)
     times.sort()
     return times[len(times) // 2]

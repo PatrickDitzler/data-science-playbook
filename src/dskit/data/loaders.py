@@ -411,23 +411,23 @@ def _read_sample(dataset: registry.Dataset):
     return {file.stem: pd.read_csv(file) for file in sorted(path.glob("*.csv"))}
 
 
-def cache_dataset(name: str, obj) -> Path:
-    """Save ``obj`` to ``data/raw`` for dataset ``name`` and return the path."""
+def cache_dataset(name: str, data) -> Path:
+    """Save ``data`` to ``data/raw`` for dataset ``name`` and return the path."""
     dataset = registry.get(name)
-    _write(dataset, obj, dataset.raw_path)
+    _write(dataset, data, dataset.raw_path)
     return dataset.raw_path
 
 
-def write_sample(name: str, obj) -> Path:
+def write_sample(name: str, data) -> Path:
     """Save the shared sample for ``name`` as CSV, one file per table, and return the path."""
     dataset = registry.get(name)
     path = dataset.sample_path
     path.parent.mkdir(parents=True, exist_ok=True)
     if dataset.returns == "frame":
-        obj.to_csv(path, index=False)
+        data.to_csv(path, index=False)
     else:
         path.mkdir(parents=True, exist_ok=True)
-        for table, frame in obj.items():
+        for table, frame in data.items():
             frame.to_csv(path / f"{_safe(table)}.csv", index=False)
     return path
 

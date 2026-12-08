@@ -248,18 +248,18 @@ def chain_merge(
 # Workbook tools
 
 
-def normalise_name(name: str) -> str:
+def normalize_name(name: str) -> str:
     """Return a name in lower case with underscores: ``"Castaway Details"`` -> ``"castaway_details"``."""
     return str(name).strip().lower().replace(" ", "_")
 
 
-def normalise_names(tables: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+def normalize_names(tables: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     """Return the tables with sheet and column names lower-cased, spaces as underscores."""
     renamed = {}
     for name, df in tables.items():
         df = df.copy()
         df.columns = df.columns.str.lower().str.replace(" ", "_")
-        renamed[normalise_name(name)] = df
+        renamed[normalize_name(name)] = df
     return renamed
 
 

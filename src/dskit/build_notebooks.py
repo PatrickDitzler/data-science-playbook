@@ -28,13 +28,13 @@ LOCAL_PATH = re.compile(
 )
 
 
-def scrub_metadata(nb) -> None:
+def scrub_metadata(notebook) -> None:
     """Remove run times and local details from a notebook's metadata, so diffs stay small."""
-    nb.metadata = {
+    notebook.metadata = {
         "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
         "language_info": {"name": "python"},
     }
-    for cell in nb.cells:
+    for cell in notebook.cells:
         cell.metadata.pop("execution", None)
         for output in cell.get("outputs", []):
             output.get("metadata", {}).pop("execution", None)

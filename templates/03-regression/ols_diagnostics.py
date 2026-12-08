@@ -188,7 +188,7 @@ residual_diagnostic_plots(model)
 plt.tight_layout()
 plt.show()
 n_outside = iqr_outliers(standardized_residuals(model)).sum()
-print(f"standardised residuals outside the IQR fences: {n_outside}")
+print(f"standardized residuals outside the IQR fences: {n_outside}")
 
 # %%
 standardized_coefficients(model).sort_values(key=abs, ascending=False).to_frame()

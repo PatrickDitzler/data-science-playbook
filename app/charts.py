@@ -44,7 +44,7 @@ def colors() -> dict:
     return theme()["theme"][mode()]
 
 
-def ink() -> str:
+def text_color() -> str:
     """Return the color for an actual-values line, reference lines, and text."""
     return colors()["textColor"]
 
@@ -112,7 +112,7 @@ def cluster_scatter(scaled, labels, ax) -> None:
             va="center",
             fontweight="bold",
             color=colors()["backgroundColor"],
-            bbox={"boxstyle": "circle", "facecolor": color, "edgecolor": ink()},
+            bbox={"boxstyle": "circle", "facecolor": color, "edgecolor": text_color()},
         )
 
     ratio = pca.explained_variance_ratio_
@@ -122,17 +122,17 @@ def cluster_scatter(scaled, labels, ax) -> None:
     ax.legend(title="group", markerscale=1.5)
 
 
-def fix_black(ax) -> None:
+def recolor_black(ax) -> None:
     """Recolor black lines in the theme's text color, since shared helpers draw some in black."""
     for line in ax.get_lines():
         if mpl.colors.same_color(line.get_color(), "black"):
-            line.set_color(ink())
+            line.set_color(text_color())
 
     legend = ax.get_legend()
     if legend is not None:
         for handle in legend.legend_handles:
             if hasattr(handle, "get_color") and mpl.colors.same_color(handle.get_color(), "black"):
-                handle.set_color(ink())
+                handle.set_color(text_color())
 
 
 def push_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
@@ -148,8 +148,8 @@ def push_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
     values = [float(value) for value in values][::-1]
     bar_colors = [up_color if value >= 0 else down_color for value in values]
     bars = ax.barh(labels, values, color=bar_colors, height=0.6)
-    ax.bar_label(bars, labels=[f"{value:+.1f}" for value in values], padding=3, color=ink())
-    ax.axvline(0, color=ink(), linewidth=1, linestyle="-")
+    ax.bar_label(bars, labels=[f"{value:+.1f}" for value in values], padding=3, color=text_color())
+    ax.axvline(0, color=text_color(), linewidth=1, linestyle="-")
 
     # Center zero, with room on both sides for the value labels.
     reach = max((abs(value) for value in values), default=1) or 1
@@ -164,7 +164,7 @@ def rank_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
     labels = list(labels)[::-1]
     values = [float(value) for value in values][::-1]
     bars = ax.barh(labels, values, color=palette()[0], height=0.6)
-    ax.bar_label(bars, labels=[f"{value:.1f}" for value in values], padding=3, color=ink())
+    ax.bar_label(bars, labels=[f"{value:.1f}" for value in values], padding=3, color=text_color())
     ax.set_xlim(0, max(values, default=1) * 1.2 or 1)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel(xlabel)

@@ -409,9 +409,9 @@ sweep_gains.agg(["mean", "min", "max"]).T.round(3)
 
 # %%
 ship_features = extractor.predict(ship_image, verbose=0)
-ship_probs = transfer_head.predict(ship_features, verbose=0)[0]
-print(f"probability of 'ship': {ship_probs[8]:.3f}; "
-      f"predicted class: {class_names[int(ship_probs.argmax())]}")  # fmt: skip
+head_ship_probs = transfer_head.predict(ship_features, verbose=0)[0]
+print(f"probability of 'ship': {head_ship_probs[8]:.3f}; "
+      f"predicted class: {class_names[int(head_ship_probs.argmax())]}")  # fmt: skip
 
 # %% [markdown]
 # ## Findings

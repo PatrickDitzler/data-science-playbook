@@ -189,7 +189,11 @@ def train_income_model():
     model = make_pipeline(
         build_preprocessor(INCOME_NUMERIC, INCOME_CATEGORICAL), LogisticRegression(max_iter=2000)
     ).fit(X_train, y_train)
-    return {"model": model, "y_test": y_test.to_numpy(), "proba": model.predict_proba(X_test)[:, 1]}
+    return {
+        "model": model,
+        "y_test": y_test.to_numpy(),
+        "probabilities": model.predict_proba(X_test)[:, 1],
+    }
 
 
 @st.cache_resource(show_spinner="Training the income classifier...")

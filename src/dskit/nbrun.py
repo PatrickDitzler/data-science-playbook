@@ -92,7 +92,7 @@ def parse_overrides(pairs: list[str] | None = None, environ=None) -> dict:
     return found
 
 
-def add_overrides(nb, overrides: dict) -> None:
+def add_overrides(notebook, overrides: dict) -> None:
     """Insert one cell after the CONFIG cell that applies ``overrides`` and prints them."""
     import nbformat
 
@@ -101,7 +101,7 @@ def add_overrides(nb, overrides: dict) -> None:
     index = next(
         (
             i
-            for i, cell in enumerate(nb.cells)
+            for i, cell in enumerate(notebook.cells)
             if cell.cell_type == "code" and CONFIG_RE.search(cell.source)
         ),
         None,
@@ -120,7 +120,7 @@ def add_overrides(nb, overrides: dict) -> None:
         "CONFIG.update(_changes)",
         'print("CONFIG changed for this run:", _changes)',
     ])  # fmt: skip
-    nb.cells.insert(index + 1, nbformat.v4.new_code_cell(code))
+    notebook.cells.insert(index + 1, nbformat.v4.new_code_cell(code))
 
 
 @dataclass
@@ -188,10 +188,10 @@ def execute(
     return RunResult(notebook, seconds, find_warnings(notebook))
 
 
-def find_warnings(nb) -> list[str]:
+def find_warnings(notebook) -> list[str]:
     """Return the lines of error output (stderr) that mention a Python warning."""
     found = []
-    for i, cell in enumerate(nb.cells):
+    for i, cell in enumerate(notebook.cells):
         for output in cell.get("outputs", []):
             if output.get("output_type") == "stream" and output.get("name") == "stderr":
                 for line in output.get("text", "").splitlines():

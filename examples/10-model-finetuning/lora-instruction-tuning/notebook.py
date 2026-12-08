@@ -216,7 +216,7 @@ print(f"trained; adapter saved to {run.output_dir}/")
 # %%
 fig, ax = plt.subplots(figsize=(8, 3.5))
 ax.plot(run.history["step"], run.history["train_loss"], marker="o", color="#4C72B0")
-ax.set_xlabel("optimiser step")
+ax.set_xlabel("optimizer step")
 ax.set_ylabel("training loss (answer tokens)")
 ax.set_title("LoRA training loss")
 plt.show()

@@ -149,19 +149,19 @@ def record(name, y_pred, seconds):
 # %%
 negative_word_sets = classify.presence_features(train_negative, "neg")
 positive_word_sets = classify.presence_features(train_positive, "pos")
-labelled_word_sets = negative_word_sets + positive_word_sets
+labeled_word_sets = negative_word_sets + positive_word_sets
 test_word_sets = classify.presence_features(test_tokens)
 
 start = time.perf_counter()
-nltk_bayes = NaiveBayesClassifier.train(labelled_word_sets)
+nltk_bayes = NaiveBayesClassifier.train(labeled_word_sets)
 seconds = time.perf_counter() - start
 nltk_bayes_guesses = nltk_bayes.classify_many(test_word_sets)
 record("NLTK Naive Bayes", [1 if guess == "pos" else 0 for guess in nltk_bayes_guesses], seconds)
 nltk_bayes.show_most_informative_features(10)
 
 # %%
-train_word_sets = [features for features, _ in labelled_word_sets]
-train_targets = [0 if sentiment == "neg" else 1 for _, sentiment in labelled_word_sets]
+train_word_sets = [features for features, _ in labeled_word_sets]
+train_targets = [0 if sentiment == "neg" else 1 for _, sentiment in labeled_word_sets]
 
 
 def int32_indices(X):
