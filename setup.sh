@@ -18,18 +18,19 @@ for arg in "$@"; do
     esac
 done
 
-check_tool() {  # name, what it is for, official install command
-    if command -v "$1" >/dev/null 2>&1; then echo "OK       $1"; return; fi
-    echo "MISSING  $1. $2"
-    echo "         The official install command is: $3"
+check_tool() {
+    local name="$1" purpose="$2" install="$3"
+    if command -v "$name" >/dev/null 2>&1; then echo "OK       $name"; return; fi
+    echo "MISSING  $name. $purpose"
+    echo "         The official install command is: $install"
     read -r -p "Install it now? (y/n) " answer
-    if [ "$answer" != "y" ]; then echo "Install $1, then run this script again."; exit 1; fi
-    sh -c "$3"
+    if [ "$answer" != "y" ]; then echo "Install $name, then run this script again."; exit 1; fi
+    sh -c "$install"
     installed=1
     # The uv installer updates PATH only for new terminals. Add its folder here so this one finds uv.
     export PATH="$HOME/.local/bin:$PATH"
-    if ! command -v "$1" >/dev/null 2>&1; then
-        echo "$1 is installed. Open a new terminal and run this script again."; exit 1
+    if ! command -v "$name" >/dev/null 2>&1; then
+        echo "$name is installed. Open a new terminal and run this script again."; exit 1
     fi
 }
 
@@ -68,9 +69,9 @@ if [ "$gpu" = 1 ]; then
         # On Linux the locked PyTorch and XGBoost already include NVIDIA GPU support.
         # TensorFlow adds its GPU libraries with the [and-cuda] extra (tensorflow.org/install/pip).
         venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
-        tf=$(uv run --no-sync python -c "from importlib.metadata import version as v; print(v('tensorflow'))")
-        echo "Adding the GPU libraries for TensorFlow $tf..."
-        if uv pip install --python "$venv" "tensorflow[and-cuda]==$tf"; then
+        tf_version=$(uv run --no-sync python -c "from importlib.metadata import version; print(version('tensorflow'))")
+        echo "Adding the GPU libraries for TensorFlow $tf_version..."
+        if uv pip install --python "$venv" "tensorflow[and-cuda]==$tf_version"; then
             echo "GPU builds installed. uv.lock does not list these extra GPU libraries."
             echo "To go back to the CPU setup, delete the .venv folder and run this script again."
         else

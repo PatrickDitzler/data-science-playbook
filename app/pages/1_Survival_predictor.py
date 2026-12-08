@@ -34,13 +34,19 @@ def show(fig) -> None:
     plt.close(fig)
 
 
+def fact_label(feature: str, value) -> str:
+    """Return one input as a bar label, such as 'Passenger class = First'."""
+    shown = CLASSES.get(int(value), value) if feature == "pclass" else value
+    return f"{NAMES[feature]} = {shown}"
+
+
 opening("survival")
 
 model = survival_model()
 
 with controls():
-    col1, col2, col3 = st.columns(3)
-    age = col1.number_input(
+    age_column, sex_column, class_column = st.columns(3)
+    age = age_column.number_input(
         "Age (years)",
         min_value=0.0,
         max_value=100.0,
@@ -48,13 +54,13 @@ with controls():
         step=1.0,
         help="Any age from 0 to 100.",
     )
-    sex = col2.radio(
+    sex = sex_column.radio(
         "Sex",
         options=["female", "male"],
         horizontal=True,
         help="As written on the passenger list.",
     )
-    pclass = col3.selectbox(
+    pclass = class_column.selectbox(
         "Passenger class",
         options=[1, 2, 3],
         format_func=CLASSES.get,
@@ -63,16 +69,17 @@ with controls():
     data_note(data_source("titanic"))
 
 probability = survival_probability(model, age, sex, pclass)
+
 with results():
-    left, right = st.columns([1, 2], gap="medium", vertical_alignment="center")
-    with left:
+    tile_column, bar_column = st.columns([1, 2], gap="medium", vertical_alignment="center")
+    with tile_column:
         tile(
             "Estimated chance of survival",
             f"{probability:.0%}",
             f"In plain words: the model thinks about {round(probability * 10)} in 10 "
             "passengers like this survived.",
         )
-    with right:
+    with bar_column:
         st.progress(probability)
         st.caption(
             "This is a teaching model of a historical event. It is not a prediction about any "
@@ -84,12 +91,17 @@ with results():
         )
 look_for("survival")
 
-why = survival_why(age, sex, pclass)
+explanation = survival_why(age, sex, pclass)
+
 with panel("Why this prediction?", ":material/help:"):
     explain_opening("survival_why")
-    base, chance, shap_table = why["base"], why["chance"], why["shap"]
-    labels = [f"{NAMES[f]} = {CLASSES.get(int(v), v) if f == 'pclass' else v}"
-              for f, v in zip(shap_table["feature"], shap_table["value"], strict=True)]  # fmt: skip
+    base, chance = explanation["base"], explanation["chance"]
+    shap_table = explanation["shap"]
+    labels = [
+        fact_label(feature, value)
+        for feature, value in zip(shap_table["feature"], shap_table["value"], strict=True)
+    ]
+
     with chart_style():
         fig, ax = plt.subplots(figsize=(7, 2.6))
         push_bars(
@@ -118,6 +130,7 @@ with panel("Why this prediction?", ":material/help:"):
     explain_look_for("survival_why")
 
 ranking = survival_ranking()
+
 with panel("Across everyone", ":material/groups:"):
     explain_opening("survival_everyone")
     with chart_style():

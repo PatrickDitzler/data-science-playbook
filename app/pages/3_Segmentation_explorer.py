@@ -18,24 +18,26 @@ opening("segmentation")
 
 employees = dataset("employee_attrition")
 # Skip columns with one value for everyone (they cannot be scaled) and the ID column.
-numeric = [
-    c
-    for c in employees.select_dtypes("number")
-    if employees[c].nunique() > 1 and c != "EmployeeNumber"
+numeric_columns = [
+    column
+    for column in employees.select_dtypes("number")
+    if employees[column].nunique() > 1 and column != "EmployeeNumber"
 ]
-default = [
-    c for c in ["Age", "MonthlyIncome", "TotalWorkingYears", "YearsAtCompany"] if c in numeric
+default_features = [
+    column
+    for column in ["Age", "MonthlyIncome", "TotalWorkingYears", "YearsAtCompany"]
+    if column in numeric_columns
 ]
 
 with controls():
-    left, right = st.columns([2, 1], gap="medium")
-    features = left.multiselect(
+    features_column, clusters_column = st.columns([2, 1], gap="medium")
+    features = features_column.multiselect(
         "Features",
-        options=numeric,
-        default=default or numeric[:4],
+        options=numeric_columns,
+        default=default_features or numeric_columns[:4],
         help="The columns used to judge how alike two employees are.",
     )
-    k = right.slider(
+    k = clusters_column.slider(
         "Number of clusters (k)",
         min_value=2,
         max_value=8,
@@ -53,8 +55,8 @@ scaled = scale_frame(employees, features)
 labels = kmeans_clusters(scaled, k)
 
 with results():
-    left, right = st.columns(2, gap="medium")
-    with left, chart_style():
+    elbow_column, scatter_column = st.columns(2, gap="medium")
+    with elbow_column, chart_style():
         fig, ax = plt.subplots(figsize=(5.5, 4))
         elbow_plot(elbow_data(scaled, range(1, 9)), ax=ax)
         ax.axvline(k, color=ink(), linestyle="--", linewidth=1)
@@ -66,7 +68,7 @@ with results():
             "Lower means the groups fit the employees more tightly. Where the line stops "
             "falling fast, more groups add little. The dashed line is your choice."
         )
-    with right, chart_style():
+    with scatter_column, chart_style():
         fig, ax = plt.subplots(figsize=(5.5, 4))
         cluster_scatter(scaled, labels, ax=ax)
         st.pyplot(fig)
@@ -80,12 +82,13 @@ with results():
     st.markdown("**Cluster profiles (averages of the original values)**")
     profile = cluster_profile(employees[features], labels)
     st.dataframe(profile.round(1), width="stretch")
-    largest = profile.drop(index="overall")["size"].max()
+    largest_size = profile.drop(index="overall")["size"].max()
     st.caption(
         "Each row is a group: how many employees it has and their average for each column. "
-        f"The last row is everyone, for comparison. The largest group holds {int(largest):,} "
+        f"The last row is everyone, for comparison. The largest group holds {int(largest_size):,} "
         f"of {len(employees):,} employees."
     )
+
 look_for("segmentation")
 
 closing("segmentation")
