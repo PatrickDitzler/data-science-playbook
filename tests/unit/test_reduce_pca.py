@@ -11,7 +11,7 @@ import pytest
 from sklearn.decomposition import PCA
 
 from dskit.data import synthetic
-from dskit.reduce import pca as rp
+from dskit.reduce import pca
 
 COLS = ["displacement", "horsepower", "weight", "acceleration"]
 
@@ -28,65 +28,65 @@ def _close_figures():
 
 
 def test_standardise_frame_and_array(cars):
-    z = rp.standardise(cars[COLS])
-    assert isinstance(z, pd.DataFrame)
-    assert np.allclose(z.mean(), 0) and np.allclose(z.std(ddof=1), 1)
-    arr = rp.standardise(cars[COLS].to_numpy(), ddof=0)
-    assert np.allclose(arr.std(axis=0), 1)
+    scaled = pca.standardise(cars[COLS])
+    assert isinstance(scaled, pd.DataFrame)
+    assert np.allclose(scaled.mean(), 0) and np.allclose(scaled.std(ddof=1), 1)
+    scaled_array = pca.standardise(cars[COLS].to_numpy(), ddof=0)
+    assert np.allclose(scaled_array.std(axis=0), 1)
 
 
 def test_covariance_of_standardised_is_correlation(cars):
-    z = rp.standardise(cars[COLS])
-    assert np.allclose(rp.covariance_matrix(z), cars[COLS].corr().to_numpy())
+    scaled = pca.standardise(cars[COLS])
+    assert np.allclose(pca.covariance_matrix(scaled), cars[COLS].corr().to_numpy())
 
 
 def test_sorted_eigen_descending_and_valid(cars):
-    cov = rp.covariance_matrix(rp.standardise(cars[COLS]))
-    evals, evecs = rp.sorted_eigen(cov)
-    assert np.all(np.diff(evals) <= 0)
-    assert np.allclose(cov @ evecs, evecs * evals)
+    covariance = pca.covariance_matrix(pca.standardise(cars[COLS]))
+    eigenvalues, eigenvectors = pca.sorted_eigen(covariance)
+    assert np.all(np.diff(eigenvalues) <= 0)
+    assert np.allclose(covariance @ eigenvectors, eigenvectors * eigenvalues)
 
 
 def test_align_signs_rules():
-    v = np.array([[1.0, -0.2], [-3.0, 0.5]])
-    out = rp.align_signs(v)
-    assert np.allclose(out, [[-1.0, -0.2], [3.0, 0.5]])
-    ref = np.array([[1.0, 0.0], [0.0, -1.0]])
-    assert np.allclose(rp.align_signs(v, ref), [[1.0, 0.2], [-3.0, -0.5]])
-    assert np.allclose(rp.align_signs(np.array([-2.0, 1.0])), [2.0, -1.0])
+    vectors = np.array([[1.0, -0.2], [-3.0, 0.5]])
+    aligned = pca.align_signs(vectors)
+    assert np.allclose(aligned, [[-1.0, -0.2], [3.0, 0.5]])
+    reference = np.array([[1.0, 0.0], [0.0, -1.0]])
+    assert np.allclose(pca.align_signs(vectors, reference), [[1.0, 0.2], [-3.0, -0.5]])
+    assert np.allclose(pca.align_signs(np.array([-2.0, 1.0])), [2.0, -1.0])
 
 
 def test_matches_sklearn_after_sign_alignment(cars):
-    result = rp.pca_from_scratch(cars[COLS], n_components=2)
-    z = rp.standardise(cars[COLS]).to_numpy()
-    sk = PCA(n_components=2).fit(z)
-    sk_components = rp.align_signs(sk.components_.T, result.components)
+    result = pca.pca_from_scratch(cars[COLS], n_components=2)
+    scaled = pca.standardise(cars[COLS]).to_numpy()
+    sk_pca = PCA(n_components=2).fit(scaled)
+    sk_components = pca.align_signs(sk_pca.components_.T, result.components)
     assert np.allclose(sk_components, result.components)
-    sk_scores = rp.align_signs(sk.transform(z), result.scores)
+    sk_scores = pca.align_signs(sk_pca.transform(scaled), result.scores)
     assert np.allclose(sk_scores, result.scores)
-    assert np.allclose(sk.explained_variance_, result.eigenvalues[:2])
-    assert np.allclose(sk.explained_variance_ratio_, result.explained_variance_ratio[:2])
-    assert np.allclose(rp.project(z, result.components), result.scores)
+    assert np.allclose(sk_pca.explained_variance_, result.eigenvalues[:2])
+    assert np.allclose(sk_pca.explained_variance_ratio_, result.explained_variance_ratio[:2])
+    assert np.allclose(pca.project(scaled, result.components), result.scores)
 
 
 def test_result_tables(cars):
-    result = rp.pca_from_scratch(cars[COLS])
+    result = pca.pca_from_scratch(cars[COLS])
     loadings = result.loadings()
     assert list(loadings.index) == COLS and loadings.columns[0] == "PC1"
-    table = rp.explained_variance_table(result.eigenvalues)
+    table = pca.explained_variance_table(result.eigenvalues)
     assert np.isclose(table["cumulative"].iloc[-1], 1.0)
     assert np.isclose(table["eigenvalue"].sum(), len(COLS))  # trace of a correlation matrix
-    assert rp.pca_from_scratch(cars[COLS].to_numpy()).feature_names == ["x0", "x1", "x2", "x3"]
-    assert rp.explained_variance_table([3.0, 1.0])["variance_ratio"].tolist() == [0.75, 0.25]
+    assert pca.pca_from_scratch(cars[COLS].to_numpy()).feature_names == ["x0", "x1", "x2", "x3"]
+    assert pca.explained_variance_table([3.0, 1.0])["variance_ratio"].tolist() == [0.75, 0.25]
 
 
 def test_plots_return_axes(cars):
-    result = rp.pca_from_scratch(cars[COLS])
-    ax = rp.scree_plot(result.explained_variance_ratio)
+    result = pca.pca_from_scratch(cars[COLS])
+    ax = pca.scree_plot(result.explained_variance_ratio)
     assert ax.get_xlabel() == "Principal component"
-    ax = rp.cumulative_variance_plot(result.explained_variance_ratio, threshold=0.9)
+    ax = pca.cumulative_variance_plot(result.explained_variance_ratio, threshold=0.9)
     assert ax.get_ylim()[1] > 1
-    ax = rp.embedding_scatter(result.scores, cars["origin"].rename("origin"), title="t")
+    ax = pca.embedding_scatter(result.scores, cars["origin"].rename("origin"), title="t")
     assert ax.get_legend().get_title().get_text() == "origin"
-    ax = rp.embedding_scatter(result.scores, axis_prefix="PC")
+    ax = pca.embedding_scatter(result.scores, axis_prefix="PC")
     assert ax.get_xlabel() == "PC 1"

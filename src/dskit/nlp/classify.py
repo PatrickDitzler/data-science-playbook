@@ -38,22 +38,22 @@ def feature_counts(review) -> Counter:
 
 def score(review, weights: dict) -> list[float]:
     """Return ``[positive_score, negative_score]`` for one review."""
-    score = [0, 0]
+    totals = [0, 0]
 
     for word, count in feature_counts(review).items():
         if word in weights:
-            score[POS] = score[POS] + weights[word][POS] * count
-            score[NEG] = score[NEG] + weights[word][NEG] * count
+            totals[POS] = totals[POS] + weights[word][POS] * count
+            totals[NEG] = totals[NEG] + weights[word][NEG] * count
 
-    return score
+    return totals
 
 
 def predict(reviews: Iterable, weights: dict) -> list[int]:
     """Return a prediction of 1 (positive) or 0 (negative) for every review."""
     predictions = []
     for review in reviews:
-        pos, neg = score(review, weights)
-        predictions.append(1 if pos > neg else 0)
+        pos_score, neg_score = score(review, weights)
+        predictions.append(1 if pos_score > neg_score else 0)
     return predictions
 
 
@@ -127,9 +127,9 @@ def perceptron(
     """
     rng = random.Random(seed)
     weights = {}
-    examples = [(feature_counts(r), POS) for r in pos_reviews] + [
-        (feature_counts(r), NEG) for r in neg_reviews
-    ]
+    pos_examples = [(feature_counts(review), POS) for review in pos_reviews]
+    neg_examples = [(feature_counts(review), NEG) for review in neg_reviews]
+    examples = pos_examples + neg_examples
     for features, _ in examples:
         for word in features:
             weights.setdefault(word, [0, 0])
@@ -139,8 +139,8 @@ def perceptron(
     while accuracy_now < target_accuracy and len(history) < max_epochs:
         rng.shuffle(examples)
         for feature_vector, label in examples:
-            pos_score = sum(weights[w][POS] * c for w, c in feature_vector.items())
-            neg_score = sum(weights[w][NEG] * c for w, c in feature_vector.items())
+            pos_score = sum(weights[word][POS] * count for word, count in feature_vector.items())
+            neg_score = sum(weights[word][NEG] * count for word, count in feature_vector.items())
 
             # Said negative (or tied) but the review is positive
             if pos_score <= neg_score and label == POS:
@@ -168,15 +168,16 @@ def presence_features(tokenized_reviews: Iterable, sentiment=None) -> list:
     feature_extracted_reviews = []
 
     for review in tokenized_reviews:
-        temp_dict = {token: True for token in _tokens(review)}
-        feature_extracted_reviews.append(temp_dict if sentiment is None else (temp_dict, sentiment))
+        present = {token: True for token in _tokens(review)}
+        feature_extracted_reviews.append(present if sentiment is None else (present, sentiment))
 
     return feature_extracted_reviews
 
 
 def word_polarity(weights: dict) -> pd.Series:
     """Return positive minus negative weight for every word. Higher means more positive."""
-    return pd.Series({w: v[POS] - v[NEG] for w, v in weights.items()}, dtype=float, name="polarity")
+    polarity = {word: pair[POS] - pair[NEG] for word, pair in weights.items()}
+    return pd.Series(polarity, dtype=float, name="polarity")
 
 
 def top_words(
@@ -189,7 +190,7 @@ def top_words(
     """
     polarity = word_polarity(weights)
     if counts is not None:
-        polarity = polarity[[counts[w] >= min_count for w in polarity.index]]
+        polarity = polarity[[counts[word] >= min_count for word in polarity.index]]
     polarity = polarity[np.isfinite(polarity)]
     most_pos = polarity.nlargest(n)
     most_neg = polarity.nsmallest(n)

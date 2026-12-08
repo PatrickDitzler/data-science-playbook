@@ -9,10 +9,10 @@ from dskit.stats import ab
 
 
 def test_sample_size_and_detectable_lift_agree():
-    n = ab.sample_size(0.10, 0.01)
-    assert 14_000 < n < 15_500  # about 14,700 per group for 10% to 11%
-    assert ab.detectable_lift(0.10, n) == pytest.approx(0.01, abs=5e-5)
-    assert ab.sample_size(0.10, 0.02) < n  # a bigger lift needs fewer visitors
+    per_group = ab.sample_size(0.10, 0.01)
+    assert 14_000 < per_group < 15_500  # about 14,700 per group for 10% to 11%
+    assert ab.detectable_lift(0.10, per_group) == pytest.approx(0.01, abs=5e-5)
+    assert ab.sample_size(0.10, 0.02) < per_group  # a bigger lift needs fewer visitors
 
 
 def test_two_proportion_p_matches_a_chi_square_test():

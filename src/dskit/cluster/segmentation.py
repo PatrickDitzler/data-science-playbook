@@ -135,16 +135,16 @@ def dendrogram_plot(
         heights = np.sort(linkage_matrix[:, 2])
         threshold = (heights[-k] + heights[-k + 1]) / 2
         ax.axhline(threshold, color="grey", linestyle="--", linewidth=1)
-    kwargs = {}
+    truncate = {}
     if truncate_leaves is not None and len(linkage_matrix) + 1 > truncate_leaves:
-        kwargs = {"truncate_mode": "lastp", "p": truncate_leaves, "show_contracted": True}
+        truncate = {"truncate_mode": "lastp", "p": truncate_leaves, "show_contracted": True}
     dendrogram(
         linkage_matrix,
         ax=ax,
         color_threshold=threshold if threshold is not None else 0,
         above_threshold_color="grey",
-        no_labels=not kwargs,
-        **kwargs,
+        no_labels=not truncate,
+        **truncate,
     )
     ax.set_ylabel("Merge height")
     ax.set_title(title, fontsize=13, fontweight="bold")
@@ -176,16 +176,17 @@ def distance_summary(scaled: pd.DataFrame, labels: pd.Series) -> tuple[pd.Series
     members of cluster ``c``. ``between.loc[a, b]`` is the average distance from a
     member of ``a`` to a member of ``b``. The diagonal repeats ``within``.
     """
-    dist = squareform(pdist(np.asarray(scaled, dtype=float), metric="euclidean"))
-    lab = np.asarray(labels)
-    clusters = np.sort(np.unique(lab))
+    distances = squareform(pdist(np.asarray(scaled, dtype=float), metric="euclidean"))
+    cluster_of = np.asarray(labels)
+    clusters = np.sort(np.unique(cluster_of))
     between = pd.DataFrame(index=clusters, columns=clusters, dtype=float)
     within = pd.Series(index=clusters, dtype=float, name="within")
     for a in clusters:
-        in_a = lab == a
+        in_a = cluster_of == a
         for b in clusters:
-            block = dist[np.ix_(in_a, lab == b)]
+            block = distances[np.ix_(in_a, cluster_of == b)]
             if a == b:
+                # Leave out each row's zero distance to itself.
                 n = in_a.sum()
                 between.loc[a, b] = block.sum() / (n * (n - 1)) if n > 1 else 0.0
             else:
@@ -199,8 +200,8 @@ def distance_summary(scaled: pd.DataFrame, labels: pd.Series) -> tuple[pd.Series
 def separation_ratios(within: pd.Series, between: pd.DataFrame) -> pd.DataFrame:
     """Return distance to other clusters over distance inside. Above 1 means well apart."""
     ratio = between.div(within, axis=0)
-    for c in ratio.index:
-        ratio.loc[c, c] = np.nan
+    for cluster in ratio.index:
+        ratio.loc[cluster, cluster] = np.nan
     return ratio
 
 
@@ -224,12 +225,12 @@ def silhouette_by_k(
 def silhouette_summary(scaled: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
     """Return the average silhouette score per cluster, plus an ``overall`` row."""
     values = pd.Series(silhouette_samples(scaled, labels), index=scaled.index)
-    per = values.groupby(np.asarray(labels)).mean()
-    per.index = per.index.astype(str)
-    per["overall"] = values.mean()
-    out = per.to_frame("silhouette")
-    out.index.name = "cluster"
-    return out
+    per_cluster = values.groupby(np.asarray(labels)).mean()
+    per_cluster.index = per_cluster.index.astype(str)
+    per_cluster["overall"] = values.mean()
+    summary = per_cluster.to_frame("silhouette")
+    summary.index.name = "cluster"
+    return summary
 
 
 def pca_cluster_scatter(
@@ -243,7 +244,8 @@ def pca_cluster_scatter(
     frame = pd.DataFrame(
         {"PC1": coords[:, 0], "PC2": coords[:, 1], "cluster": np.asarray(labels).astype(str)}
     )
-    order = sorted(frame["cluster"].unique(), key=lambda v: (len(v), v))
+    # Sort "10" after "9", not after "1".
+    order = sorted(frame["cluster"].unique(), key=lambda name: (len(name), name))
     sns.scatterplot(
         data=frame, x="PC1", y="PC2", hue="cluster", hue_order=order, palette="colorblind",
         alpha=0.6, s=18, ax=ax,

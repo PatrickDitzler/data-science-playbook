@@ -48,12 +48,12 @@ def classification_metrics(y_true, y_pred, n_labels: int = 2) -> dict:
     """
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     average = "binary" if n_labels == 2 else "macro"
-    kw = {"labels": list(range(n_labels)), "average": average, "zero_division": 0}
+    options = {"labels": list(range(n_labels)), "average": average, "zero_division": 0}
     return {
         "accuracy": float(accuracy_score(y_true, y_pred)),
-        "precision": float(precision_score(y_true, y_pred, **kw)),
-        "recall": float(recall_score(y_true, y_pred, **kw)),
-        "f1": float(f1_score(y_true, y_pred, **kw)),
+        "precision": float(precision_score(y_true, y_pred, **options)),
+        "recall": float(recall_score(y_true, y_pred, **options)),
+        "f1": float(f1_score(y_true, y_pred, **options)),
     }
 
 
@@ -64,8 +64,8 @@ def confusion_table(
     matrix = confusion_matrix(y_true, y_pred, labels=list(range(len(names))))
     return pd.DataFrame(
         matrix,
-        index=pd.Index([f"actual {n}" for n in names]),
-        columns=pd.Index([f"predicted {n}" for n in names]),
+        index=pd.Index([f"actual {name}" for name in names]),
+        columns=pd.Index([f"predicted {name}" for name in names]),
     )
 
 
@@ -91,10 +91,11 @@ def exact_match(outputs: Sequence[str], expected: Sequence[str]) -> float:
     if not len(outputs):
         return 0.0
 
-    def norm(text) -> str:
+    def normalize(text) -> str:
         return " ".join(str(text).split()).lower()
 
-    return float(np.mean([norm(o) == norm(e) for o, e in zip(outputs, expected, strict=True)]))
+    pairs = zip(outputs, expected, strict=True)
+    return float(np.mean([normalize(output) == normalize(answer) for output, answer in pairs]))
 
 
 def score_generations(outputs: Sequence[str], expected: Sequence[str]) -> dict:
@@ -114,11 +115,16 @@ def score_generations(outputs: Sequence[str], expected: Sequence[str]) -> dict:
         return dict.fromkeys(
             ["valid_format", "readable", "accuracy", "accuracy_if_readable"], 0.0
         ) | {"n": 0}
-    parsed = [parse_sentiment(o) for o in outputs]
-    truth = [parse_sentiment(e) for e in expected]
-    strict = np.array([parse_sentiment(o, strict=True) is not None for o in outputs])
-    readable = np.array([p is not None for p in parsed])
-    correct = np.array([p is not None and p == t for p, t in zip(parsed, truth, strict=True)])
+    parsed = [parse_sentiment(output) for output in outputs]
+    truth = [parse_sentiment(answer) for answer in expected]
+    strict = np.array([parse_sentiment(output, strict=True) is not None for output in outputs])
+    readable = np.array([label is not None for label in parsed])
+    correct = np.array(
+        [
+            label is not None and label == true_label
+            for label, true_label in zip(parsed, truth, strict=True)
+        ]
+    )
     return {
         "n": len(outputs),
         "valid_format": float(strict.mean()),
@@ -143,12 +149,12 @@ def disagreements(
     Swap the arguments for the reverse. Texts are cut to ``max_chars``.
     """
     y_true, pred_a, pred_b = map(np.asarray, (y_true, pred_a, pred_b))
-    idx = np.flatnonzero((pred_a == y_true) & (pred_b != y_true))
-    if len(idx) > n:
-        idx = np.sort(np.random.default_rng(seed).choice(idx, n, replace=False))
+    rows = np.flatnonzero((pred_a == y_true) & (pred_b != y_true))
+    if len(rows) > n:
+        rows = np.sort(np.random.default_rng(seed).choice(rows, n, replace=False))
     texts = list(texts)
-    short = [texts[i] if len(texts[i]) <= max_chars else texts[i][:max_chars] + "..." for i in idx]
-    return pd.DataFrame({"review": short, "label": y_true[idx]})
+    short = [texts[i] if len(texts[i]) <= max_chars else texts[i][:max_chars] + "..." for i in rows]
+    return pd.DataFrame({"review": short, "label": y_true[rows]})
 
 
 def accuracy_interval(correct, level: float = 0.95) -> dict:
@@ -158,12 +164,17 @@ def accuracy_interval(correct, level: float = 0.95) -> dict:
     true accuracy 95 times in 100. Unlike the simple formula, it stays inside 0 to 1.
     """
     correct = np.asarray(correct, dtype=bool)
-    n, k = len(correct), int(correct.sum())
-    z = stats.norm.ppf(0.5 + level / 2)
-    p = k / n
-    center = (p + z**2 / (2 * n)) / (1 + z**2 / n)
-    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
-    return {"n": n, "accuracy": p, "low": float(center - half), "high": float(center + half)}
+    n, n_correct = len(correct), int(correct.sum())
+    z = stats.norm.ppf(0.5 + level / 2)  # 1.96 for a 95% range
+    accuracy = n_correct / n
+    center = (accuracy + z**2 / (2 * n)) / (1 + z**2 / n)
+    half = z * np.sqrt(accuracy * (1 - accuracy) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
+    return {
+        "n": n,
+        "accuracy": accuracy,
+        "low": float(center - half),
+        "high": float(center + half),
+    }
 
 
 def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:
@@ -178,16 +189,16 @@ def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:
     right_a, right_b = pred_a == y_true, pred_b == y_true
     n = len(y_true)
     a_only, b_only = int((right_a & ~right_b).sum()), int((~right_a & right_b).sum())
-    diff = (a_only - b_only) / n
-    se = np.sqrt((a_only + b_only) / n - diff**2) / np.sqrt(n)
-    z = stats.norm.ppf(0.5 + level / 2)
+    difference = (a_only - b_only) / n
+    std_error = np.sqrt((a_only + b_only) / n - difference**2) / np.sqrt(n)
+    z = stats.norm.ppf(0.5 + level / 2)  # 1.96 for a 95% range
     discordant = a_only + b_only
     p_value = stats.binomtest(a_only, discordant).pvalue if discordant else 1.0
     return {
         "n": n,
-        "difference": float(diff),
-        "low": float(diff - z * se),
-        "high": float(diff + z * se),
+        "difference": float(difference),
+        "low": float(difference - z * std_error),
+        "high": float(difference + z * std_error),
         "a_only": a_only,
         "b_only": b_only,
         "p_value": float(p_value),

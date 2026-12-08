@@ -59,8 +59,8 @@ class Dataset:
 
 @cache
 def _load() -> dict[str, Dataset]:
-    with REGISTRY_FILE.open("rb") as fh:
-        raw = tomllib.load(fh)
+    with REGISTRY_FILE.open("rb") as file:
+        raw = tomllib.load(file)
     return {name: Dataset(name=name, **fields) for name, fields in raw.items()}
 
 

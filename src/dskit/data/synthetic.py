@@ -35,18 +35,18 @@ def make(name: str, n: int = 200, seed: int = 42):
             f"No stand-in data builder for {name!r}, so there is nothing to make. "
             "Use a dataset name from datasets.toml."
         )
-    obj = FACTORIES[name](n=n, seed=seed)
-    if isinstance(obj, pd.DataFrame):
-        obj.attrs["synthetic"] = True
-    elif isinstance(obj, dict):
-        for value in obj.values():
+    data = FACTORIES[name](n=n, seed=seed)
+    if isinstance(data, pd.DataFrame):
+        data.attrs["synthetic"] = True
+    elif isinstance(data, dict):
+        for value in data.values():
             if isinstance(value, pd.DataFrame):
                 value.attrs["synthetic"] = True
-    return obj
+    return data
 
 
-def _choice(rng, values, n, p=None):
-    return rng.choice(np.asarray(values, dtype=object), size=n, p=p)
+def _choice(rng, values, n, probs=None):
+    return rng.choice(np.asarray(values, dtype=object), size=n, p=probs)
 
 
 def _sigmoid(x):
@@ -59,7 +59,7 @@ def _sigmoid(x):
 @factory("student_performance")
 def student_performance(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
-    yn = ["yes", "no"]
+    yes_no = ["yes", "no"]
     df = pd.DataFrame(
         {
             "school": _choice(rng, ["GP", "MS"], n, [0.85, 0.15]),
@@ -79,11 +79,11 @@ def student_performance(n: int = 200, seed: int = 42) -> pd.DataFrame:
             "failures": rng.choice([0, 1, 2, 3], n, p=[0.79, 0.12, 0.05, 0.04]),
         }
     )
-    for col in ["schoolsup", "famsup", "paid", "activities", "nursery", "higher", "internet"]:
-        df[col] = _choice(rng, yn, n)
-    df["romantic"] = _choice(rng, yn, n, [0.33, 0.67])
-    for col in ["famrel", "freetime", "goout", "health"]:
-        df[col] = rng.integers(1, 6, n)
+    for column in ["schoolsup", "famsup", "paid", "activities", "nursery", "higher", "internet"]:
+        df[column] = _choice(rng, yes_no, n)
+    df["romantic"] = _choice(rng, yes_no, n, [0.33, 0.67])
+    for column in ["famrel", "freetime", "goout", "health"]:
+        df[column] = rng.integers(1, 6, n)
     df["Dalc"] = rng.choice([1, 2, 3, 4, 5], n, p=[0.7, 0.18, 0.07, 0.03, 0.02])
     df["Walc"] = rng.integers(1, 6, n)
     df["absences"] = rng.poisson(5, n)
@@ -91,10 +91,10 @@ def student_performance(n: int = 200, seed: int = 42) -> pd.DataFrame:
     df["G1"] = np.clip(np.round(ability + rng.normal(0, 1.5, n)), 0, 20).astype(int)
     df["G2"] = np.clip(np.round(ability + rng.normal(0, 1.5, n)), 0, 20).astype(int)
     df["G3"] = np.clip(np.round(ability + rng.normal(0, 1.5, n)), 0, 20).astype(int)
-    cols = [
-        c for c in df.columns if c not in {"Dalc", "Walc", "health", "absences", "G1", "G2", "G3"}
-    ]
-    order = cols[:23] + ["famrel", "freetime", "goout", "Dalc", "Walc", "health", "absences"]
+    # Put the columns back in the order of the real file.
+    moved = {"Dalc", "Walc", "health", "absences", "G1", "G2", "G3"}
+    columns = [column for column in df.columns if column not in moved]
+    order = columns[:23] + ["famrel", "freetime", "goout", "Dalc", "Walc", "health", "absences"]
     order = list(dict.fromkeys(order + ["G1", "G2", "G3"]))
     return df[order]
 
@@ -111,24 +111,24 @@ def adult_income(n: int = 200, seed: int = 42) -> pd.DataFrame:
         "11th",
         "Doctorate",
     ]
-    edu_num = {"11th": 7, "HS-grad": 9, "Some-college": 10, "Assoc-voc": 11, "Bachelors": 13,
-               "Masters": 14, "Doctorate": 16}  # fmt: skip
-    edu = _choice(rng, education, n, [0.32, 0.22, 0.17, 0.06, 0.08, 0.12, 0.03])
+    years_by_level = {"11th": 7, "HS-grad": 9, "Some-college": 10, "Assoc-voc": 11,
+                      "Bachelors": 13, "Masters": 14, "Doctorate": 16}  # fmt: skip
+    level = _choice(rng, education, n, [0.32, 0.22, 0.17, 0.06, 0.08, 0.12, 0.03])
     age = rng.integers(17, 80, n)
     hours = np.clip(rng.normal(40, 11, n).round(), 1, 99).astype(int)
     sex = _choice(rng, ["Male", "Female"], n, [0.67, 0.33])
     gain = np.where(rng.random(n) < 0.08, rng.integers(1000, 30000, n), 0)
     loss = np.where(rng.random(n) < 0.05, rng.integers(500, 2500, n), 0)
-    num = np.array([edu_num[e] for e in edu])
-    logit = -9 + 0.04 * age + 0.35 * num + 0.03 * hours + 0.7 * (sex == "Male") + gain / 8000
+    years = np.array([years_by_level[name] for name in level])
+    logit = -9 + 0.04 * age + 0.35 * years + 0.03 * hours + 0.7 * (sex == "Male") + gain / 8000
     target = np.where(rng.random(n) < _sigmoid(logit), ">50K", "<=50K")
     return pd.DataFrame(
         {
             "age": age,
             "workclass": _choice(rng, ["Private", "Self-emp-not-inc", "Local-gov", "State-gov"], n),
             "fnlwgt": rng.integers(20_000, 600_000, n),
-            "education": edu,
-            "education_num": num,
+            "education": level,
+            "education_num": years,
             "marital_status": _choice(rng, ["Married-civ-spouse", "Never-married", "Divorced"], n),
             "occupation": _choice(
                 rng,
@@ -163,7 +163,7 @@ MUSHROOM_LEVELS = {
 @factory("mushroom")
 def mushroom(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
-    data = {col: _choice(rng, list(levels), n) for col, levels in MUSHROOM_LEVELS.items()}
+    data = {column: _choice(rng, list(levels), n) for column, levels in MUSHROOM_LEVELS.items()}
     poisonous_odor = np.isin(data["odor"], list("cyfmps"))
     flip = rng.random(n) < 0.03
     data = {"class": np.where(poisonous_odor ^ flip, "p", "e"), **data}
@@ -207,7 +207,7 @@ def insurance_claims(n: int = 200, seed: int = 42) -> pd.DataFrame:
 def covid_symptoms(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     positive = rng.random(n) < 0.08
-    symptom = {
+    symptom_rates = {
         "Cough_symptoms": (0.12, 0.5),
         "Fever": (0.05, 0.45),
         "Sore_throat": (0.005, 0.08),
@@ -220,8 +220,8 @@ def covid_symptoms(n: int = 200, seed: int = 42) -> pd.DataFrame:
             "Test_date": pd.date_range("2020-03-11", periods=n, freq="h").strftime("%d-%m-%Y"),
         }
     )
-    for col, (p_neg, p_pos) in symptom.items():
-        df[col] = rng.random(n) < np.where(positive, p_pos, p_neg)
+    for column, (rate_negative, rate_positive) in symptom_rates.items():
+        df[column] = rng.random(n) < np.where(positive, rate_positive, rate_negative)
     other = rng.random(n) < 0.015
     df["Corona"] = np.where(positive, "positive", np.where(other, "other", "negative"))
     df["Age_60_above"] = _choice(rng, ["No", "Yes", None], n, [0.45, 0.1, 0.45])
@@ -315,9 +315,9 @@ def credit(n: int = 200, seed: int = 42) -> pd.DataFrame:
 def air_passengers(n: int = 144, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     n = max(n, 36)
-    t = np.arange(n)
-    season = 1 + 0.18 * np.sin(2 * np.pi * (t % 12 - 3) / 12)
-    level = 110 * np.exp(0.0105 * t) * season + rng.normal(0, 4, n)
+    month = np.arange(n)
+    season = 1 + 0.18 * np.sin(2 * np.pi * (month % 12 - 3) / 12)
+    level = 110 * np.exp(0.0105 * month) * season + rng.normal(0, 4, n)
     return pd.DataFrame(
         {"month": pd.date_range("1949-01-01", periods=n, freq="MS"), "passengers": level.round()}
     )
@@ -330,8 +330,8 @@ def brfss_2021(n: int = 200, seed: int = 42) -> pd.DataFrame:
     age_group[rng.random(n) < 0.02] = 14  # don't know / refused
     pounds = rng.normal(180, 40, n).clip(90, 400).round()
     weight = pounds.copy()
-    kg = rng.random(n) < 0.02
-    weight[kg] = 9000 + (pounds[kg] / 2.2046).round()  # metric answers are coded 9000 + kg
+    metric = rng.random(n) < 0.02
+    weight[metric] = 9000 + (pounds[metric] / 2.2046).round()  # metric answers are coded 9000 + kg
     weight[rng.random(n) < 0.04] = 9999  # refused
     weight[rng.random(n) < 0.02] = 7777  # don't know
     income = rng.integers(1, 12, n).astype(float)
@@ -341,10 +341,10 @@ def brfss_2021(n: int = 200, seed: int = 42) -> pd.DataFrame:
     fries[rng.random(n) < 0.03] = 777
     fruit = rng.choice([101, 102, 201, 203, 205, 300, 301, 555], n).astype(float)
     logit = -3.2 + 0.25 * age_group.clip(0, 13) + 0.012 * (pounds - 180) - 0.06 * income.clip(0, 11)
-    bp = np.where(rng.random(n) < _sigmoid(logit), 1.0, 3.0)
-    bp[rng.random(n) < 0.01] = 4.0  # borderline
-    bp[rng.random(n) < 0.01] = 2.0  # during pregnancy only
-    bp[rng.random(n) < 0.01] = 7.0
+    blood_pressure = np.where(rng.random(n) < _sigmoid(logit), 1.0, 3.0)
+    blood_pressure[rng.random(n) < 0.01] = 4.0  # borderline
+    blood_pressure[rng.random(n) < 0.01] = 2.0  # during pregnancy only
+    blood_pressure[rng.random(n) < 0.01] = 7.0
     return pd.DataFrame(
         {
             "_STATE": rng.choice([1.0, 6.0, 12.0, 36.0, 48.0], n),
@@ -354,7 +354,7 @@ def brfss_2021(n: int = 200, seed: int = 42) -> pd.DataFrame:
                 [1.0, 2.0, 3.0, 4.0, 5.0, 7.0], n, p=[0.17, 0.33, 0.31, 0.13, 0.05, 0.01]
             ),
             "CHECKUP1": rng.choice([1.0, 2.0, 3.0, 4.0, 8.0], n, p=[0.75, 0.11, 0.06, 0.06, 0.02]),
-            "BPHIGH6": bp,
+            "BPHIGH6": blood_pressure,
             "WEIGHT2": weight,
             "INCOME3": income,
             "FRUIT2": fruit,
@@ -425,7 +425,7 @@ def lego(n: int = 200, seed: int = 42) -> dict[str, pd.DataFrame]:
         }
     )
     inventories = pd.DataFrame({"id": np.arange(1, n_sets + 1), "version": 1, "set_num": set_nums})
-    inv_parts = pd.DataFrame(
+    inventory_parts = pd.DataFrame(
         {
             "inventory_id": rng.choice(inventories["id"], n * 2),
             "part_num": rng.choice(part_nums, n * 2),
@@ -436,21 +436,21 @@ def lego(n: int = 200, seed: int = 42) -> dict[str, pd.DataFrame]:
         }
     )
     with_figs = rng.choice(inventories["id"], n_sets // 2, replace=False)
-    inv_minifigs = pd.DataFrame(
+    inventory_minifigs = pd.DataFrame(
         {
             "inventory_id": with_figs,
             "fig_num": rng.choice(fig_nums, len(with_figs)),
             "quantity": rng.integers(1, 4, len(with_figs)),
         }
     )
-    inv_sets = pd.DataFrame(
+    inventory_sets = pd.DataFrame(
         {"inventory_id": inventories["id"][:3], "set_num": set_nums[-3:], "quantity": 1}
     )
     return {
         "themes": themes, "colors": colors, "part_categories": part_categories, "parts": parts,
         "part_relationships": part_relationships, "elements": elements, "sets": sets,
-        "minifigs": minifigs, "inventories": inventories, "inventory_parts": inv_parts,
-        "inventory_sets": inv_sets, "inventory_minifigs": inv_minifigs,
+        "minifigs": minifigs, "inventories": inventories, "inventory_parts": inventory_parts,
+        "inventory_sets": inventory_sets, "inventory_minifigs": inventory_minifigs,
     }  # fmt: skip
 
 
@@ -467,12 +467,13 @@ def candy_2017(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     countries = ["USA", "United States", "usa", "US", "USA ", "Canada", "canada", "UK", "Mexico",
                  "U.S.", "united states of america", "Netherlands", np.nan]  # fmt: skip
-    country_p = [0.3, 0.2, 0.09, 0.06, 0.04, 0.08, 0.03, 0.04, 0.02, 0.02, 0.04, 0.02, 0.06]
+    country_probs = [0.3, 0.2, 0.09, 0.06, 0.04, 0.08, 0.03, 0.04, 0.02, 0.02, 0.04, 0.02, 0.06]
     ages = np.array(rng.integers(8, 75, n), dtype=object)
-    odd = rng.random(n)
-    ages[odd < 0.04] = "old enough"
-    ages[(odd >= 0.04) & (odd < 0.09)] = np.nan
-    ages[(odd >= 0.09) & (odd < 0.1)] = "1000"
+    # A few odd answers, as in the real survey: text, blanks, and impossible ages.
+    odd_draw = rng.random(n)
+    ages[odd_draw < 0.04] = "old enough"
+    ages[(odd_draw >= 0.04) & (odd_draw < 0.09)] = np.nan
+    ages[(odd_draw >= 0.09) & (odd_draw < 0.1)] = "1000"
     df = pd.DataFrame(
         {
             "Internal ID": rng.integers(90_000_000, 90_400_000, n),
@@ -484,7 +485,7 @@ def candy_2017(n: int = 200, seed: int = 42) -> pd.DataFrame:
                 [0.55, 0.33, 0.04, 0.02, 0.06],
             ),
             "Q3: AGE": ages.astype(str),
-            "Q4: COUNTRY": _choice(rng, countries, n, country_p),
+            "Q4: COUNTRY": _choice(rng, countries, n, country_probs),
             "Q5: STATE, PROVINCE, COUNTY, ETC": _choice(rng, ["CA", "NY", "ON", "TX", np.nan], n),
         }
     )
@@ -496,8 +497,8 @@ def candy_2017(n: int = 200, seed: int = 42) -> pd.DataFrame:
         rating = np.where(score > 0.6, "JOY", np.where(score < -0.6, "DESPAIR", "MEH"))
         rating = np.where(rng.random(n) < 0.08, None, rating)
         df[f"Q6 | {candy}"] = rating
-    dupes = df.sample(n=max(n // 50, 1), random_state=seed)
-    df = pd.concat([df, dupes], ignore_index=True)
+    duplicates = df.sample(n=max(n // 50, 1), random_state=seed)
+    df = pd.concat([df, duplicates], ignore_index=True)
     df["Q10: DRESS"] = _choice(
         rng, ["White and gold", "Blue and black", np.nan], len(df), [0.45, 0.45, 0.1]
     )
@@ -510,28 +511,28 @@ def candy_2017(n: int = 200, seed: int = 42) -> pd.DataFrame:
 def survivor(n: int = 200, seed: int = 42) -> dict[str, pd.DataFrame]:
     rng = np.random.default_rng(seed)
     n_seasons = max(n // 20, 6)
-    per = 16
-    types = ["ENFP", "ISTJ", "ESTP", "INTJ", "ENTJ", "ISFP", "ESFJ", "INFP"]
+    per_season = 16
+    personalities = ["ENFP", "ISTJ", "ESTP", "INTJ", "ENTJ", "ISFP", "ESFJ", "INFP"]
     rows = []
     for season in range(1, n_seasons + 1):
-        for order in range(1, per + 1):
-            cid = (season - 1) * per + order
+        for order in range(1, per_season + 1):
+            castaway_id = (season - 1) * per_season + order
             rows.append(
                 {
                     "Season Name": f"Season {season}",
                     "Season": season,
-                    "Full Name": f"Player {cid}",
-                    "Castaway Id": cid,
-                    "Castaway": f"P{cid}",
+                    "Full Name": f"Player {castaway_id}",
+                    "Castaway Id": castaway_id,
+                    "Castaway": f"P{castaway_id}",
                     "Age": int(rng.integers(20, 65)),
                     "City": "Springfield",
                     "State": "Ohio",
-                    "Personality Type": str(rng.choice(types)),
+                    "Personality Type": str(rng.choice(personalities)),
                     "Episode": min(order, 14),
                     "Day": order * 3,
                     "Order": order,
-                    "Result": "Sole Survivor" if order == per else f"{order} voted out",
-                    "Jury Status": "Jury" if order > per - 9 else np.nan,
+                    "Result": "Sole Survivor" if order == per_season else f"{order} voted out",
+                    "Jury Status": "Jury" if order > per_season - 9 else np.nan,
                     "Original Tribe": str(rng.choice(["Tribe A", "Tribe B"])),
                     "Total Votes Received": int(rng.integers(0, 12)),
                     "Immunity Idols Won": int(rng.integers(0, 4)),
@@ -547,13 +548,15 @@ def survivor(n: int = 200, seed: int = 42) -> dict[str, pd.DataFrame]:
     for _, winner in winners.iterrows():
         season = winner["Season"]
         jurors = castaways[(castaways["Season"] == season) & (castaways["Jury Status"] == "Jury")]
-        finalists = castaways[(castaways["Season"] == season) & (castaways["Order"] >= per - 1)]
+        finalists = castaways[
+            (castaways["Season"] == season) & (castaways["Order"] >= per_season - 1)
+        ]
         unanimous = rng.random() < 0.3
         for _, juror in jurors.iterrows():
-            if juror["Order"] >= per - 1:
+            if juror["Order"] >= per_season - 1:
                 continue
             for _, finalist in finalists.iterrows():
-                is_winner = finalist["Order"] == per
+                is_winner = finalist["Order"] == per_season
                 vote = (
                     int(is_winner) if unanimous else int(rng.random() < (0.7 if is_winner else 0.3))
                 )
@@ -576,8 +579,10 @@ def survivor(n: int = 200, seed: int = 42) -> dict[str, pd.DataFrame]:
         ["Season Name", "Season", "Episode", "Castaway", "Castaway Id"]
     ]
     # each vote targets someone from the same season, as in the real sheet
-    season_ids = {s: g.to_numpy() for s, g in castaways.groupby("Season")["Castaway Id"]}
-    votes["Vote Id"] = [int(rng.choice(season_ids[s])) for s in votes["Season"]]
+    season_ids = {
+        season: ids.to_numpy() for season, ids in castaways.groupby("Season")["Castaway Id"]
+    }
+    votes["Vote Id"] = [int(rng.choice(season_ids[season])) for season in votes["Season"]]
     short_names = dict(zip(castaways["Castaway Id"], castaways["Castaway"], strict=True))
     votes["Vote"] = votes["Vote Id"].map(short_names)
     return {
@@ -595,23 +600,23 @@ def nyc_payroll(n: int = 200, seed: int = 42) -> pd.DataFrame:
     agencies = ["POLICE DEPARTMENT", "DEPT OF ED PEDAGOGICAL", "FIRE DEPARTMENT",
                 "DEPARTMENT OF SANITATION", "DEPT OF HEALTH/MENTAL HYGIENE"]  # fmt: skip
     titles = ["POLICE OFFICER", "TEACHER", "FIREFIGHTER", "SANITATION WORKER", "CLERICAL ASSOCIATE"]
-    idx = rng.integers(0, 5, n)
+    job = rng.integers(0, 5, n)
     basis = _choice(rng, ["per Annum", "per Hour", "per Day"], n, [0.8, 0.15, 0.05])
     salary = np.where(basis == "per Annum", rng.normal(80_000, 20_000, n), rng.normal(35, 8, n))
     regular_hours = np.where(basis == "per Annum", 1825.0, rng.uniform(100, 1800, n)).round(1)
     regular_paid = np.where(basis == "per Annum", salary, salary * regular_hours).round(2)
-    ot_hours = np.where(idx < 3, rng.gamma(2, 120, n), rng.gamma(1, 20, n)).round(2)
+    ot_hours = np.where(job < 3, rng.gamma(2, 120, n), rng.gamma(1, 20, n)).round(2)
     return pd.DataFrame(
         {
             "fiscal_year": rng.choice([2021, 2022, 2023, 2024], n),
             "payroll_number": rng.integers(1, 999, n),
-            "agency_name": np.asarray(agencies, dtype=object)[idx],
+            "agency_name": np.asarray(agencies, dtype=object)[job],
             "agency_start_date": pd.to_datetime("2000-01-01")
             + pd.to_timedelta(rng.integers(0, 8000, n), unit="D"),
             "work_location_borough": _choice(
                 rng, ["MANHATTAN", "BROOKLYN", "QUEENS", "BRONX", "RICHMOND", "Manhattan  "], n
             ),
-            "title_description": np.asarray(titles, dtype=object)[idx],
+            "title_description": np.asarray(titles, dtype=object)[job],
             "leave_status_as_of_june_30": _choice(
                 rng, ["ACTIVE", "CEASED", "ON LEAVE"], n, [0.85, 0.1, 0.05]
             ),
@@ -630,9 +635,10 @@ def nyc_payroll(n: int = 200, seed: int = 42) -> pd.DataFrame:
 def penguins(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     species = _choice(rng, ["Adelie", "Gentoo", "Chinstrap"], n, [0.44, 0.36, 0.2])
-    base = {"Adelie": (38.8, 18.3, 190, 3700), "Gentoo": (47.5, 15.0, 217, 5076),
-            "Chinstrap": (48.8, 18.4, 196, 3733)}  # fmt: skip
-    m = np.array([base[s] for s in species])
+    # Female means of bill length, bill depth, flipper length, and body mass.
+    species_means = {"Adelie": (38.8, 18.3, 190, 3700), "Gentoo": (47.5, 15.0, 217, 5076),
+                     "Chinstrap": (48.8, 18.4, 196, 3733)}  # fmt: skip
+    means = np.array([species_means[name] for name in species])
     sex = _choice(rng, ["Male", "Female"], n)
     male = (sex == "Male").astype(float)
     island = np.where(
@@ -646,10 +652,10 @@ def penguins(n: int = 200, seed: int = 42) -> pd.DataFrame:
         {
             "species": species,
             "island": island,
-            "bill_length_mm": (m[:, 0] + 2 * male + rng.normal(0, 2.5, n)).round(1),
-            "bill_depth_mm": (m[:, 1] + 0.8 * male + rng.normal(0, 0.8, n)).round(1),
-            "flipper_length_mm": (m[:, 2] + 4 * male + rng.normal(0, 6, n)).round(),
-            "body_mass_g": (m[:, 3] + 400 * male + rng.normal(0, 350, n)).round(-1),
+            "bill_length_mm": (means[:, 0] + 2 * male + rng.normal(0, 2.5, n)).round(1),
+            "bill_depth_mm": (means[:, 1] + 0.8 * male + rng.normal(0, 0.8, n)).round(1),
+            "flipper_length_mm": (means[:, 2] + 4 * male + rng.normal(0, 6, n)).round(),
+            "body_mass_g": (means[:, 3] + 400 * male + rng.normal(0, 350, n)).round(-1),
             "sex": sex,
         }
     )
@@ -683,14 +689,14 @@ def mpg(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     cylinders = rng.choice([4, 6, 8], n, p=[0.5, 0.22, 0.28])
     weight = (1400 + 380 * cylinders + rng.normal(0, 300, n)).round().astype(int)
-    hp = (20 + 15 * cylinders + rng.normal(0, 12, n)).round()
-    hp[rng.random(n) < 0.02] = np.nan
+    horsepower = (20 + 15 * cylinders + rng.normal(0, 12, n)).round()
+    horsepower[rng.random(n) < 0.02] = np.nan
     return pd.DataFrame(
         {
             "mpg": (52 - 0.0075 * weight + rng.normal(0, 3, n)).round(1),
             "cylinders": cylinders,
             "displacement": (cylinders * 38 + rng.normal(0, 20, n)).round(),
-            "horsepower": hp,
+            "horsepower": horsepower,
             "weight": weight,
             "acceleration": rng.normal(15.5, 2.7, n).round(1),
             "model_year": rng.integers(70, 83, n),
@@ -713,7 +719,7 @@ def titanic(n: int = 200, seed: int = 42) -> pd.DataFrame:
     logit = 2.2 - 2.5 * (sex == "male") - 0.9 * (pclass - 1) - 0.02 * np.nan_to_num(age, nan=30)
     survived = (rng.random(n) < _sigmoid(logit)).astype(int)
     embarked = _choice(rng, ["S", "C", "Q"], n, [0.72, 0.19, 0.09])
-    town = {"S": "Southampton", "C": "Cherbourg", "Q": "Queenstown"}
+    towns = {"S": "Southampton", "C": "Cherbourg", "Q": "Queenstown"}
     who = np.where(
         np.nan_to_num(age, nan=30) < 16, "child", np.where(sex == "male", "man", "woman")
     )
@@ -724,7 +730,7 @@ def titanic(n: int = 200, seed: int = 42) -> pd.DataFrame:
             "class": pd.Series(pclass).map({1: "First", 2: "Second", 3: "Third"}).to_numpy(),
             "who": who, "adult_male": who == "man",
             "deck": _choice(rng, ["A", "B", "C", "D", "E", np.nan], n, [0.03, 0.05, 0.07, 0.04, 0.04, 0.77]),
-            "embark_town": [town[e] for e in embarked],
+            "embark_town": [towns[port] for port in embarked],
             "alive": np.where(survived == 1, "yes", "no"),
             "alone": (sibsp + parch) == 0,
         }
@@ -763,8 +769,12 @@ def nycflights13(n: int = 200, seed: int = 42) -> pd.DataFrame:
     air_time = (distance / 7.5 + rng.normal(0, 10, n)).round()
     arr_delay = (dep_delay + rng.normal(-5, 10, n)).round()
     cancelled = rng.random(n) < 0.02
-    for arr in (dep_delay, arr_delay, air_time):
-        arr[cancelled] = np.nan
+    for values in (dep_delay, arr_delay, air_time):
+        values[cancelled] = np.nan
+    time_hour = [
+        f"2013-{month_no:02d}-{day_no:02d} {hour_no:02d}:00:00"
+        for month_no, day_no, hour_no in zip(month, day, hour)
+    ]
     return pd.DataFrame(
         {
             "year": 2013, "month": month, "day": day,
@@ -778,7 +788,7 @@ def nycflights13(n: int = 200, seed: int = 42) -> pd.DataFrame:
             "origin": _choice(rng, ["EWR", "JFK", "LGA"], n),
             "dest": _choice(rng, ["ATL", "ORD", "LAX", "BOS", "MCO"], n),
             "air_time": air_time, "distance": distance, "hour": hour, "minute": minute,
-            "time_hour": [f"2013-{m:02d}-{d:02d} {h:02d}:00:00" for m, d, h in zip(month, day, hour)],
+            "time_hour": time_hour,
         }
     )  # fmt: skip
 
@@ -862,16 +872,16 @@ def brown_corpus(n: int = 200, seed: int = 42) -> pd.DataFrame:
     """
     rng = np.random.default_rng(seed)
     rows = []
-    for sent_id in range(n):
+    for sentence_id in range(n):
         state = "START"
         for _ in range(25):
             options = TAG_TRANSITIONS[state]
             state = str(rng.choice(list(options), p=list(options.values())))
-            rows.append((sent_id, str(rng.choice(TAG_WORDS[state])), state))
+            rows.append((sentence_id, str(rng.choice(TAG_WORDS[state])), state))
             if state == "." and rng.random() < 0.6:
                 break
         if rows[-1][2] != ".":
-            rows.append((sent_id, ".", "."))
+            rows.append((sentence_id, ".", "."))
     frame = pd.DataFrame(rows, columns=["sent_id", "word", "tag"])
     genres = np.array(["news", "editorial", "reviews", "fiction"])
     frame.insert(1, "category", genres[frame["sent_id"].to_numpy() % len(genres)])
@@ -894,12 +904,12 @@ def shakespeare(n: int = 200, seed: int = 42) -> pd.DataFrame:
     verbs = ["doth love", "shall see", "hath slain", "must speak", "will not hear", "did command"]
     objects = ["the crown", "thy heart", "my sword", "the morning", "our cause", "his honour"]
     works = []
-    for k in range(12):
+    for play in range(12):
         lines = []
         for _ in range(max(n, 20)):
             line = f"{rng.choice(subjects)} {rng.choice(verbs)} {rng.choice(objects)}"
             lines.append(line[0].upper() + line[1:] + str(rng.choice([".", ",", "!", "?"])))
-        works.append({"work": f"THE TRAGEDY OF PLAY {k + 1}", "text": "\n".join(lines)})
+        works.append({"work": f"THE TRAGEDY OF PLAY {play + 1}", "text": "\n".join(lines)})
     return pd.DataFrame(works)
 
 
@@ -991,14 +1001,17 @@ def customer_feedback(n: int = 200, seed: int = 42) -> pd.DataFrame:
     rows = []
     for day in days:
         progress = day / 730
-        weights = np.array([s + (e - s) * progress for _, s, e, _ in FEEDBACK_THEMES.values()])
+        weights = np.array(
+            [start + (end - start) * progress for _, start, end, _ in FEEDBACK_THEMES.values()]
+        )
         theme = names[rng.choice(len(names), p=weights / weights.sum())]
         team, _, _, phrases = FEEDBACK_THEMES[theme]
         parts = [str(rng.choice(FEEDBACK_FILLER))] if rng.random() < 0.5 else []
-        parts += [p[0].upper() + p[1:] + "." for p in rng.choice(phrases, 2, replace=False)]
+        picked = rng.choice(phrases, 2, replace=False)
+        parts += [phrase[0].upper() + phrase[1:] + "." for phrase in picked]
         if rng.random() < 0.2:
-            other = FEEDBACK_THEMES[names[rng.integers(len(names))]][3]
-            parts.append("Also, " + str(rng.choice(other)) + ".")
+            other_phrases = FEEDBACK_THEMES[names[rng.integers(len(names))]][3]
+            parts.append("Also, " + str(rng.choice(other_phrases)) + ".")
         rows.append(
             {
                 "text": " ".join(parts),
@@ -1019,14 +1032,16 @@ def cifar10(n: int = 200, seed: int = 42) -> dict[str, np.ndarray]:
     rng = np.random.default_rng(seed)
 
     def images(count):
-        y = rng.integers(0, 10, count)
-        x = rng.normal(0, 25, (count, 32, 32, 3))
+        labels = rng.integers(0, 10, count)
+        pixels = rng.normal(0, 25, (count, 32, 32, 3))
         palette = rng.uniform(40, 215, (10, 3))
-        x += palette[y][:, None, None, :]
-        rows = (y * 3) % 24
+        pixels += palette[labels][:, None, None, :]
+
+        # A bright stripe whose height and color channel depend on the class.
+        stripe_top = (labels * 3) % 24
         for i in range(count):
-            x[i, rows[i] : rows[i] + 8, :, y[i] % 3] += 60
-        return np.clip(x, 0, 255).astype("uint8"), y.astype("uint8")
+            pixels[i, stripe_top[i] : stripe_top[i] + 8, :, labels[i] % 3] += 60
+        return np.clip(pixels, 0, 255).astype("uint8"), labels.astype("uint8")
 
     x_train, y_train = images(n)
     x_test, y_test = images(max(n // 5, 20))
@@ -1061,10 +1076,10 @@ def covertype(n: int = 200, seed: int = 42) -> pd.DataFrame:
         }
     )
     area = np.where(rare, 3, rng.choice([0, 1, 2], n, p=[0.5, 0.1, 0.4]))
-    for a in range(4):
-        frame[f"wilderness_area_{a}"] = (area == a).astype(int)
+    for area_id in range(4):
+        frame[f"wilderness_area_{area_id}"] = (area == area_id).astype(int)
     soil = np.where(rare, rng.choice([2, 5, 9], n), rng.choice(np.arange(10, 40), n))
-    for s in range(40):
-        frame[f"soil_type_{s}"] = (soil == s).astype(int)
+    for soil_id in range(40):
+        frame[f"soil_type_{soil_id}"] = (soil == soil_id).astype(int)
     frame["cover_type"] = cover
     return frame.astype("int32")

@@ -62,10 +62,11 @@ def test_predict_proba_and_save_reload(xy, tmp_path):
     model.fit(X, y, epochs=2, batch_size=16, verbose=0)
     proba = keras_tabular.predict_proba(model, X)
     assert proba.shape == (64,) and ((proba >= 0) & (proba <= 1)).all()
-    _reloaded, diff = keras_tabular.save_and_reload(model, X, tmp_path / "m.keras")
-    assert diff < 1e-6 and (tmp_path / "m.keras").exists()
-    _, diff_tmp = keras_tabular.save_and_reload(model, X)
-    assert diff_tmp < 1e-6
+
+    _, gap = keras_tabular.save_and_reload(model, X, tmp_path / "m.keras")
+    assert gap < 1e-6 and (tmp_path / "m.keras").exists()
+    _, temp_file_gap = keras_tabular.save_and_reload(model, X)
+    assert temp_file_gap < 1e-6
     with pytest.raises(ValueError):
         keras_tabular.save_and_reload(model, X, tmp_path / "m.h5")
 
@@ -78,7 +79,7 @@ def test_balanced_class_weights_matches_sklearn():
     weights = training.balanced_class_weights(y)
     expected = compute_class_weight("balanced", classes=np.array([0, 1]), y=y)
     assert np.allclose([weights[0], weights[1]], expected)
-    assert set(weights) == {0, 1} and all(isinstance(k, int) for k in weights)
+    assert set(weights) == {0, 1} and all(isinstance(label, int) for label in weights)
 
 
 def test_set_seed_repeats():
@@ -120,41 +121,46 @@ INIT = dict(
 
 
 def target(X):
+    """The function the tiny network learns."""
     X = np.atleast_2d(X)
     return np.tanh(X[:, 0] - X[:, 1]) + 0.5 * X[:, 2]
 
 
 def test_gradients_match_finite_differences():
-    for x in [(0.8, -0.6, 1.2), (-0.7, 1.2, 0.1), (0.3, -0.4, -2.0)]:
-        y = float(target(np.array(x))[0])
-        analytic = backprop.chain_rule_gradients(INIT, *x, y)
-        numeric = backprop.finite_difference_gradients(INIT, *x, y)
-        assert np.allclose([analytic[k] for k in backprop.PARAM_NAMES],
-                           [numeric[k] for k in backprop.PARAM_NAMES], atol=1e-5)  # fmt: skip
+    for point in [(0.8, -0.6, 1.2), (-0.7, 1.2, 0.1), (0.3, -0.4, -2.0)]:
+        y = float(target(np.array(point))[0])
+        analytic = backprop.chain_rule_gradients(INIT, *point, y)
+        numeric = backprop.finite_difference_gradients(INIT, *point, y)
+        analytic_list = [analytic[name] for name in backprop.PARAM_NAMES]
+        numeric_list = [numeric[name] for name in backprop.PARAM_NAMES]
+        assert np.allclose(analytic_list, numeric_list, atol=1e-5)
 
 
 def test_array_version_matches_named_version():
     rng = np.random.default_rng(1)
     X = rng.normal(size=(20, 3))
     y = target(X)
-    p_n, hist_n = backprop.sgd_by_name(X, y, 5, INIT, lr=0.02)
-    p_a, hist_a = backprop.sgd_with_arrays(X, y, 5, INIT, lr=0.02)
+    named_params, named_losses = backprop.sgd_by_name(X, y, 5, INIT, lr=0.02)
+    array_params, array_losses = backprop.sgd_with_arrays(X, y, 5, INIT, lr=0.02)
     assert np.allclose(
-        [p_n[k] for k in backprop.PARAM_NAMES], [p_a[k] for k in backprop.PARAM_NAMES]
+        [named_params[name] for name in backprop.PARAM_NAMES],
+        [array_params[name] for name in backprop.PARAM_NAMES],
     )
-    assert np.allclose(hist_n, hist_a)
-    assert hist_n[-1] < hist_n[0]  # training reduces the loss
+    assert np.allclose(named_losses, array_losses)
+    assert named_losses[-1] < named_losses[0]  # training reduces the loss
 
 
 def test_array_round_trip_and_predict():
-    m = backprop.to_arrays(INIT)
-    assert backprop.from_arrays(m) == {k: float(v) for k, v in INIT.items()}
+    arrays = backprop.to_arrays(INIT)
+    assert backprop.from_arrays(arrays) == {name: float(value) for name, value in INIT.items()}
+
     X = np.array([[1.0, 0.5, -0.2], [-0.7, 1.2, 0.4]])
     named = [backprop.predict_one(INIT, *row)["out"] for row in X]
-    assert np.allclose(backprop.predict(m, X), named)
-    y0 = float(target(X[0])[0])
-    grads = backprop.array_gradients(m, X[0], y0)
-    by_name = backprop.chain_rule_gradients(INIT, *X[0], y0)
+    assert np.allclose(backprop.predict(arrays, X), named)
+
+    first_target = float(target(X[0])[0])
+    grads = backprop.array_gradients(arrays, X[0], first_target)
+    by_name = backprop.chain_rule_gradients(INIT, *X[0], first_target)
     assert np.allclose(backprop.from_arrays(grads)["v22"], by_name["v22"])
 
 

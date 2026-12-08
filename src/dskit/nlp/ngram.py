@@ -100,26 +100,31 @@ class AddKBackoffLM:
 
     def fit(self, sequences: Iterable[Sequence]) -> AddKBackoffLM:
         """Count the n-grams in ``sequences`` (lists of tokens) and return the model."""
-        sequences = [list(s) for s in sequences]
-        counts = Counter(token for s in sequences for token in s)
-        self.vocab = {t for t, c in counts.items() if c >= self.min_count} | {EOS, UNK}
-        # tables[m][history of length m] -> Counter of next tokens
+        sequences = [list(sequence) for sequence in sequences]
+        counts = Counter(token for sequence in sequences for token in sequence)
+        kept = {token for token, count in counts.items() if count >= self.min_count}
+        self.vocab = kept | {EOS, UNK}
+
+        # tables[order][history of that length] -> Counter of next tokens
         self.tables = [collections.defaultdict(Counter) for _ in range(self.n)]
-        for seq in sequences:
-            padded = self._pad(seq)
+        for sequence in sequences:
+            padded = self._pad(sequence)
             for i in range(self.n - 1, len(padded)):
                 word = padded[i]
-                for m in range(self.n):
-                    self.tables[m][tuple(padded[i - m : i])][word] += 1
-        self.totals = [{h: sum(c.values()) for h, c in table.items()} for table in self.tables]
+                for order in range(self.n):
+                    self.tables[order][tuple(padded[i - order : i])][word] += 1
+        self.totals = [
+            {history: sum(next_counts.values()) for history, next_counts in table.items()}
+            for table in self.tables
+        ]
         self._alpha = {}
         return self
 
     def _map(self, token):
         return token if token in self.vocab or token == BOS else UNK
 
-    def _pad(self, seq: Sequence) -> list:
-        return [BOS] * (self.n - 1) + [self._map(t) for t in seq] + [EOS]
+    def _pad(self, tokens: Sequence) -> list:
+        return [BOS] * (self.n - 1) + [self._map(token) for token in tokens] + [EOS]
 
     @property
     def vocab_size(self) -> int:
@@ -127,14 +132,14 @@ class AddKBackoffLM:
         return len(self.vocab)
 
     def _history(self, context: Sequence) -> tuple:
-        context = [self._map(t) for t in context][-(self.n - 1) :] if self.n > 1 else []
+        context = [self._map(token) for token in context][-(self.n - 1) :] if self.n > 1 else []
         return tuple([BOS] * (self.n - 1 - len(context)) + context)
 
     def _seen_order(self, history: tuple) -> int:
         """Return the length of the longest tail of ``history`` seen in training."""
-        for m in range(len(history), 0, -1):
-            if history[len(history) - m :] in self.totals[m]:
-                return m
+        for order in range(len(history), 0, -1):
+            if history[len(history) - order :] in self.totals[order]:
+                return order
         return 0
 
     def prob(self, word, context: Sequence = ()) -> float:
@@ -142,16 +147,16 @@ class AddKBackoffLM:
         return self._prob(self._map(word), self._history(context))
 
     def _prob(self, word, h: tuple) -> float:
-        m = len(h)
+        order = len(h)
         V = self.vocab_size
-        if m == 0:
+        if order == 0:
             denominator = self.totals[0].get((), 0) + self.k * V
             return (self.tables[0][()][word] + self.k) / denominator if denominator else 0.0
-        if h not in self.totals[m]:
+        if h not in self.totals[order]:
             return self._prob(word, h[1:])
-        count = self.tables[m][h][word]
+        count = self.tables[order][h][word]
         if count > 0:
-            return (count + self.k) / (self.totals[m][h] + self.k * V)
+            return (count + self.k) / (self.totals[order][h] + self.k * V)
         return self._backoff_weight(h) * self._prob(word, h[1:])
 
     def _backoff_weight(self, h: tuple) -> float:
@@ -160,14 +165,14 @@ class AddKBackoffLM:
             seen = self.tables[len(h)][h]
             reserved = self.k * (self.vocab_size - len(seen))
             reserved /= self.totals[len(h)][h] + self.k * self.vocab_size
-            lower_unseen = 1.0 - sum(self._prob(w, h[1:]) for w in seen)
+            lower_unseen = 1.0 - sum(self._prob(word, h[1:]) for word in seen)
             self._alpha[h] = reserved / lower_unseen if lower_unseen > 1e-12 else 0.0
         return self._alpha[h]
 
     def logprob(self, word, context: Sequence = ()) -> float:
         """Return the natural log of ``P(word | context)``, or -inf when it is 0."""
-        p = self.prob(word, context)
-        return math.log(p) if p > 0 else -math.inf
+        probability = self.prob(word, context)
+        return math.log(probability) if probability > 0 else -math.inf
 
     def predict_next(self, context: Sequence = (), top_n: int = 1) -> list:
         """Return the ``top_n`` most frequent next tokens after the longest history seen.
@@ -177,10 +182,14 @@ class AddKBackoffLM:
         history = self._history(context)
         # Without backoff, only the full history counts. If it was never seen: <UNK>.
         orders = range(self._seen_order(history), -1, -1) if self.backoff else [len(history)]
-        for m in orders:
-            h = history[len(history) - m :]
-            continuations = self.tables[m].get(h, Counter())
-            candidates = [w for w, _ in continuations.most_common(top_n + 2) if w not in (UNK, EOS)]
+        for order in orders:
+            tail = history[len(history) - order :]
+            continuations = self.tables[order].get(tail, Counter())
+            candidates = [
+                token
+                for token, _ in continuations.most_common(top_n + 2)
+                if token not in (UNK, EOS)
+            ]
             if candidates:
                 return candidates[:top_n]
         return [UNK]
@@ -196,8 +205,8 @@ class AddKBackoffLM:
     def next_token_accuracy(self, sequences: Iterable[Sequence]) -> float:
         """Return the share of tokens (not counting ``</s>``) that ``predict_next`` gets right."""
         correct = total = 0
-        for seq in sequences:
-            padded = self._pad(seq)[:-1]
+        for sequence in sequences:
+            padded = self._pad(sequence)[:-1]
             for i in range(self.n - 1, len(padded)):
                 history = padded[i - self.n + 1 : i] if self.n > 1 else ()
                 correct += self.predict_next(history)[0] == padded[i]
@@ -207,8 +216,8 @@ class AddKBackoffLM:
     def perplexity(self, sequences: Iterable[Sequence]) -> float:
         """Return the perplexity, ``exp(-mean log P)`` over every predicted token (lower is better)."""
         total, count = 0.0, 0
-        for seq in sequences:
-            lp, c = self.sequence_logprob(seq)
-            total += lp
-            count += c
+        for sequence in sequences:
+            log_prob, length = self.sequence_logprob(sequence)
+            total += log_prob
+            count += length
         return math.exp(-total / count) if count else math.nan

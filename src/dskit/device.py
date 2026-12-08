@@ -33,8 +33,11 @@ TF_WINDOWS = (
 
 def setting(value: str = "auto") -> tuple[str, str]:
     """Return the setting in force and where it came from (``DSKIT_DEVICE`` wins)."""
-    env = os.environ.get("DSKIT_DEVICE", "").strip().lower()
-    chosen, source = (env, "DSKIT_DEVICE") if env else (str(value).strip().lower(), "DEVICE")
+    from_env = os.environ.get("DSKIT_DEVICE", "").strip().lower()
+    if from_env:
+        chosen, source = from_env, "DSKIT_DEVICE"
+    else:
+        chosen, source = str(value).strip().lower(), "DEVICE"
     if chosen not in SETTINGS:
         raise ValueError(
             f"{source} is {chosen!r}, which is not a device setting. Use one of: auto, cpu, gpu."
@@ -45,14 +48,16 @@ def setting(value: str = "auto") -> tuple[str, str]:
 @cache
 def nvidia_gpu() -> bool:
     """Return True when an NVIDIA driver reports a GPU. Needs no Python library."""
-    smi = shutil.which("nvidia-smi")
-    if smi is None:
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi is None:
         return False
     try:
-        out = subprocess.run([smi, "-L"], capture_output=True, text=True, timeout=20, check=False)
+        listing = subprocess.run(
+            [nvidia_smi, "-L"], capture_output=True, text=True, timeout=20, check=False
+        )
     except (OSError, subprocess.SubprocessError):
         return False
-    return out.returncode == 0 and bool(out.stdout.strip())
+    return listing.returncode == 0 and bool(listing.stdout.strip())
 
 
 def _torch_gpu() -> tuple[str | None, str]:

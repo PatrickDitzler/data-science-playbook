@@ -23,10 +23,10 @@ import pandas as pd
 from dskit.timeseries.trend import future_index
 
 CALENDAR = {
-    "month": lambda idx: idx.month,
-    "day_of_week": lambda idx: idx.day_of_week,
-    "day_of_year": lambda idx: idx.day_of_year,
-    "quarter": lambda idx: idx.quarter,
+    "month": lambda index: index.month,
+    "day_of_week": lambda index: index.day_of_week,
+    "day_of_year": lambda index: index.day_of_year,
+    "quarter": lambda index: index.quarter,
 }
 
 
@@ -59,7 +59,7 @@ def feature_table(
 
 
 def _features(table: pd.DataFrame) -> list[str]:
-    return [c for c in table.columns if c != "target"]
+    return [column for column in table.columns if column != "target"]
 
 
 def backtest(
@@ -93,7 +93,7 @@ def backtest(
         train = table.iloc[:end].dropna()
         test = table.iloc[end : end + horizon]
         model = make_model().fit(train[features], train["target"])
-        out = pd.DataFrame(
+        forecast = pd.DataFrame(
             {
                 "origin": series.index[end],
                 "actual": series.iloc[end : end + horizon],
@@ -102,10 +102,10 @@ def backtest(
                 "naive": float(series.iloc[end - 1]),
             }
         )
-        forecasts.append(out)
+        forecasts.append(forecast)
         row = {"origin": series.index[end]}
         for name in ["model", "seasonal naive", "naive"]:
-            row[name] = float(np.mean(np.abs(out[name] - out["actual"])))
+            row[name] = float(np.mean(np.abs(forecast[name] - forecast["actual"])))
         scores.append(row)
     return pd.DataFrame(scores).set_index("origin").sort_index(), pd.concat(forecasts).sort_index()
 

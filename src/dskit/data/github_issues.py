@@ -136,19 +136,19 @@ def tidy(text: str) -> str:
 
 def mostly_latin(text: str, share: float = 0.9) -> bool:
     """Return True when at least ``share`` of the letters are plain A to Z."""
-    letters = [c for c in text if c.isalpha()]
-    return bool(letters) and sum(c.isascii() for c in letters) / len(letters) >= share
+    letters = [char for char in text if char.isalpha()]
+    return bool(letters) and sum(char.isascii() for char in letters) / len(letters) >= share
 
 
 def windows(first_month: date, months: int = 12):
     """Yield (start, end) dates of the search windows, month by month."""
-    for m in range(months):
-        year = first_month.year + (first_month.month - 1 + m) // 12
-        month = (first_month.month - 1 + m) % 12 + 1
+    for offset in range(months):
+        year = first_month.year + (first_month.month - 1 + offset) // 12
+        month = (first_month.month - 1 + offset) % 12 + 1
         next_month = date(year + month // 12, month % 12 + 1, 1)
-        starts = [date(year, month, d) for d in WINDOW_STARTS]
-        for k, start in enumerate(starts):
-            end = starts[k + 1] - timedelta(days=1) if k + 1 < len(starts) else next_month
+        starts = [date(year, month, day) for day in WINDOW_STARTS]
+        for i, start in enumerate(starts):
+            end = starts[i + 1] - timedelta(days=1) if i + 1 < len(starts) else next_month
             end = min(end, next_month - timedelta(days=1))
             yield start, end
 

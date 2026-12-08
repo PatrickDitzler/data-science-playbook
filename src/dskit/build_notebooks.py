@@ -55,22 +55,22 @@ def main() -> int:
     os.environ["DSKIT_BUILD"] = "1"  # the kernels inherit it; see the module docstring
     problems = []
     for source in nbrun.notebook_sources():
-        rel = source.relative_to(settings.ROOT).as_posix()
-        if args.only not in rel:
+        relative = source.relative_to(settings.ROOT).as_posix()
+        if args.only not in relative:
             continue
         missing = nbrun.missing_optional(source)
         if missing:
-            problems.append(f"{rel}: extra not installed {missing}")
+            problems.append(f"{relative}: extra not installed {missing}")
             continue
-        print(f"building {rel} ...", flush=True)
+        print(f"building {relative} ...", flush=True)
         # The time limit is per cell. Fine-tuning on a CPU can take over an hour.
         result = nbrun.execute(source, fast=args.fast, timeout=3 * 3600)
         scrub_metadata(result.notebook)
         text = nbformat.writes(result.notebook)
         if result.warnings:
-            problems.append(f"{rel}: warnings\n    " + "\n    ".join(result.warnings))
+            problems.append(f"{relative}: warnings\n    " + "\n    ".join(result.warnings))
         if LOCAL_PATH.search(text):
-            problems.append(f"{rel}: output contains a local path")
+            problems.append(f"{relative}: output contains a local path")
         target = source.with_suffix(".ipynb")
         target.write_text(text, encoding="utf-8", newline="\n")
         print(f"  wrote {target.relative_to(settings.ROOT).as_posix()} in {result.seconds:.0f}s")

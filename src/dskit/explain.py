@@ -19,7 +19,7 @@ Typical use::
     additivity_gap(result)                   # about 0 when the numbers add up
     lime_tabular_row(model, X_train, X_test.iloc[0], seed=0)
     lime_text(pipeline.predict_proba, "a slow, dull film", seed=0)
-    lime_stability(lambda s: lime_tabular_row(model, X_train, X_test.iloc[0], seed=s))
+    lime_stability(lambda seed: lime_tabular_row(model, X_train, X_test.iloc[0], seed=seed))
 
 Every function returns a pandas table. Plotting is up to you.
 """
@@ -104,31 +104,33 @@ class _Codes:
         self.columns = list(frame.columns)
         self.dtypes = frame.dtypes
         self.categories = {
-            c: pd.Index(pd.unique(frame[c].dropna()))
-            for c in frame.columns
-            if not pd.api.types.is_numeric_dtype(frame[c]) or pd.api.types.is_bool_dtype(frame[c])
+            column: pd.Index(pd.unique(frame[column].dropna()))
+            for column in frame.columns
+            if not pd.api.types.is_numeric_dtype(frame[column])
+            or pd.api.types.is_bool_dtype(frame[column])
         }
 
     def encode(self, frame: pd.DataFrame) -> np.ndarray:
         """Return ``frame`` as a number array, with text replaced by its codes."""
-        out = frame[self.columns].copy()
-        for c, cats in self.categories.items():
-            out[c] = cats.get_indexer(out[c])  # unseen or missing -> -1
-        return out.to_numpy(dtype=float)
+        encoded = frame[self.columns].copy()
+        for column, categories in self.categories.items():
+            encoded[column] = categories.get_indexer(encoded[column])  # unseen or missing -> -1
+        return encoded.to_numpy(dtype=float)
 
     def decode(self, codes: np.ndarray) -> pd.DataFrame:
         """Return a number array as a table, with codes turned back into text."""
         frame = pd.DataFrame(np.asarray(codes, dtype=float), columns=self.columns)
-        for c, cats in self.categories.items():
-            idx = frame[c].round().astype(int).clip(-1, len(cats) - 1)
-            values = np.where(idx >= 0, cats.to_numpy()[idx.clip(0)], None)
-            frame[c] = pd.Series(values, dtype=self.dtypes[c] if self.dtypes[c] != bool else object)
+        for column, categories in self.categories.items():
+            code = frame[column].round().astype(int).clip(-1, len(categories) - 1)
+            values = np.where(code >= 0, categories.to_numpy()[code.clip(0)], None)
+            dtype = self.dtypes[column] if self.dtypes[column] != bool else object
+            frame[column] = pd.Series(values, dtype=dtype)
         return frame
 
     @property
     def categorical_positions(self) -> list[int]:
         """Return the positions of the text columns."""
-        return [self.columns.index(c) for c in self.categories]
+        return [self.columns.index(column) for column in self.categories]
 
 
 def _predict_fn(model, class_index):
@@ -211,23 +213,23 @@ def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None
     codes = _Codes(pd.concat([background, X]))
     predict = _predict_fn(model, class_index)
 
-    def f(matrix):
+    def predict_codes(matrix):
         return np.asarray(predict(codes.decode(matrix)), dtype=float)
 
     masker = shap.maskers.Independent(codes.encode(background), max_samples=BACKGROUND_ROWS)
     n_inputs = X.shape[1]
     if n_inputs <= 10:
-        explainer = shap.explainers.Exact(f, masker)
+        explainer = shap.explainers.Exact(predict_codes, masker)
         explained = explainer(codes.encode(X), silent=True)
     else:
-        explainer = shap.explainers.Permutation(f, masker, seed=seed)
+        explainer = shap.explainers.Permutation(predict_codes, masker, seed=seed)
         explained = explainer(
             codes.encode(X), max_evals=max_evals or 10 * (2 * n_inputs + 1), silent=True
         )
     base = float(np.ravel(explained.base_values)[0])
     unit = "probability" if class_index is not None else "prediction"
     return ShapResult(
-        np.asarray(explained.values), base, list(X.columns), X, unit, f(codes.encode(X))
+        np.asarray(explained.values), base, list(X.columns), X, unit, predict_codes(codes.encode(X))
     )
 
 
@@ -277,9 +279,9 @@ def shap_by_group(result: ShapResult, groups) -> pd.DataFrame:
 
 def dependence_table(result: ShapResult, feature: str) -> pd.DataFrame:
     """Return each row's value of ``feature`` next to its contribution, for a dependence plot."""
-    i = result.feature_names.index(feature)
+    position = result.feature_names.index(feature)
     return pd.DataFrame({feature: result.data[feature].to_numpy(),
-                         "contribution": result.values[:, i]})  # fmt: skip
+                         "contribution": result.values[:, position]})  # fmt: skip
 
 
 # --------------------------------------------------------------------------- LIME
@@ -313,8 +315,10 @@ def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
     class_index = _pick_class(model, class_index)
     codes = _Codes(pd.concat([X_train, row]))
     # A gap in a text column has code -1, which LIME looks up as the last name.
-    names = {codes.columns.index(c): [str(v) for v in cats] + ["(missing)"]
-             for c, cats in codes.categories.items()}  # fmt: skip
+    names = {
+        codes.columns.index(column): [str(value) for value in categories] + ["(missing)"]
+        for column, categories in codes.categories.items()
+    }
     explainer = LimeTabularExplainer(
         codes.encode(X_train),
         feature_names=codes.columns,
@@ -347,9 +351,9 @@ def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
     rule_names = list(rules)
     table = pd.DataFrame(
         {
-            "feature": [codes.columns[i] for i, _ in pairs],
-            "rule": [rule_names[k] for k in range(len(pairs))],
-            "weight": [w for _, w in pairs],
+            "feature": [codes.columns[position] for position, _ in pairs],
+            "rule": [rule_names[i] for i in range(len(pairs))],
+            "weight": [weight for _, weight in pairs],
         }
     )
     return table.reindex(table["weight"].abs().sort_values(ascending=False).index).reset_index(
@@ -395,10 +399,10 @@ def lime_stability(explain_once, seeds=range(5), *, top: int = 3) -> pd.DataFram
         key = "feature" if "feature" in table.columns else "word"
         tops[seed] = list(table[key].head(top))
     rows = []
-    for a, b in combinations(tops, 2):
-        shared = len(set(tops[a]) & set(tops[b]))
-        n = max(1, min(len(tops[a]), len(tops[b])))
-        rows.append({"seed_a": a, "seed_b": b, "top": n, "shared": shared,
+    for seed_a, seed_b in combinations(tops, 2):
+        shared = len(set(tops[seed_a]) & set(tops[seed_b]))
+        n = max(1, min(len(tops[seed_a]), len(tops[seed_b])))
+        rows.append({"seed_a": seed_a, "seed_b": seed_b, "top": n, "shared": shared,
                      "agreement": shared / n})  # fmt: skip
     return pd.DataFrame(rows)
 
@@ -419,7 +423,7 @@ def lime_weight_spread(explain_once, seeds=range(5)) -> pd.DataFrame:
         tables.append(table.set_index(key)["weight"].rename(seed))
     weights = pd.concat(tables, axis=1).fillna(0.0)
     mean = weights.mean(axis=1)
-    out = pd.DataFrame(
+    spread = pd.DataFrame(
         {
             "mean": mean,
             "low": weights.min(axis=1),
@@ -427,8 +431,8 @@ def lime_weight_spread(explain_once, seeds=range(5)) -> pd.DataFrame:
             "same_sign": np.sign(weights).eq(np.sign(mean), axis=0).mean(axis=1),
         }
     )
-    out.index.name = key
-    return out.reindex(mean.abs().sort_values(ascending=False).index).reset_index()
+    spread.index.name = key
+    return spread.reindex(mean.abs().sort_values(ascending=False).index).reset_index()
 
 
 def top_inputs_agree(shap_table: pd.DataFrame, other: pd.DataFrame, *, top: int = 3,
@@ -438,6 +442,6 @@ def top_inputs_agree(shap_table: pd.DataFrame, other: pd.DataFrame, *, top: int 
     Use it to compare SHAP with permutation importance or with LIME. With fewer than
     ``top`` inputs in either table, the share is of the inputs there are.
     """
-    a = list(shap_table[column].head(top))
-    b = list(other[column].head(top))
-    return len(set(a) & set(b)) / max(1, min(len(a), len(b)))
+    shap_top = list(shap_table[column].head(top))
+    other_top = list(other[column].head(top))
+    return len(set(shap_top) & set(other_top)) / max(1, min(len(shap_top), len(other_top)))

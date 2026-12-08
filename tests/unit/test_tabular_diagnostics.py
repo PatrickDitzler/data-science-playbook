@@ -41,34 +41,34 @@ def test_vif_matches_one_over_one_minus_r2(credit, full_model):
 
 
 def test_standardized_coefficients_match_scaled_fit(credit, full_model):
-    cols = ["Income", "Limit", "Rating", "Age", "Student"]
-    z = (credit[cols + ["Balance"]] - credit[cols + ["Balance"]].mean()) / credit[
-        cols + ["Balance"]
-    ].std()
-    scaled = LinearRegression().fit(z[cols], z["Balance"])
+    features = ["Income", "Limit", "Rating", "Age", "Student"]
+    table = credit[features + ["Balance"]]
+    standardized = (table - table.mean()) / table.std()
+    scaled = LinearRegression().fit(standardized[features], standardized["Balance"])
     betas = diagnostics.standardized_coefficients(full_model)
-    assert np.allclose(betas[cols].to_numpy(), scaled.coef_)
+    assert np.allclose(betas[features].to_numpy(), scaled.coef_)
 
 
 def test_standardized_residuals_and_plots(full_model):
-    res = diagnostics.standardized_residuals(full_model)
-    manual = full_model.resid / np.sqrt(
-        full_model.scale * (1 - full_model.get_influence().hat_matrix_diag)
-    )
-    assert np.allclose(res, manual)
+    residuals = diagnostics.standardized_residuals(full_model)
+    leverage = full_model.get_influence().hat_matrix_diag
+    manual = full_model.resid / np.sqrt(full_model.scale * (1 - leverage))
+    assert np.allclose(residuals, manual)
     axes = diagnostics.residual_diagnostic_plots(full_model, title="(test)")
     assert axes[1].get_ylabel() == "Standardized residuals"
     plt.close("all")
 
 
 def test_prediction_table(credit, full_model):
-    new = credit.head(3)[["Income", "Limit", "Rating", "Age", "Student"]]
-    table = diagnostics.prediction_table(full_model, new)
-    assert np.allclose(table["predicted"], full_model.predict(new))
+    new_rows = credit.head(3)[["Income", "Limit", "Rating", "Age", "Student"]]
+    table = diagnostics.prediction_table(full_model, new_rows)
+    assert np.allclose(table["predicted"], full_model.predict(new_rows))
     assert (table["PI low"] < table["mean CI low"]).all()
     assert (table["PI high"] > table["mean CI high"]).all()
-    narrow = diagnostics.prediction_table(full_model, new, level=0.5)
-    assert ((narrow["PI high"] - narrow["PI low"]) < (table["PI high"] - table["PI low"])).all()
+
+    narrow = diagnostics.prediction_table(full_model, new_rows, level=0.5)
+    narrow_width = narrow["PI high"] - narrow["PI low"]
+    assert (narrow_width < (table["PI high"] - table["PI low"])).all()
 
 
 def test_iqr_outliers():

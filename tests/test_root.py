@@ -41,10 +41,10 @@ HIDDEN = {
 def tracked_top_level() -> set[str]:
     if shutil.which("git") is None or not (settings.ROOT / ".git").exists():
         pytest.skip("not a git checkout")
-    out = subprocess.run(
+    listing = subprocess.run(
         ["git", "ls-files", "-z"], cwd=settings.ROOT, capture_output=True, check=True
     ).stdout.decode("utf-8")
-    return {path.split("/", 1)[0] for path in out.split("\0") if path}
+    return {path.split("/", 1)[0] for path in listing.split("\0") if path}
 
 
 def test_root_holds_only_the_allowed_entries():

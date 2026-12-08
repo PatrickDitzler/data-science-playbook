@@ -53,7 +53,7 @@ class LoraRun:
 
 
 def _config(config: dict) -> dict:
-    return {**DEFAULTS, **{k: v for k, v in config.items() if v is not None}}
+    return {**DEFAULTS, **{key: value for key, value in config.items() if value is not None}}
 
 
 def _prepare_tokenizer(tokenizer):
@@ -97,16 +97,16 @@ def attach_lora(
 
 def trainable_summary(model) -> dict:
     """Return the trainable and total parameter counts, and the share that is trainable."""
-    total = sum(p.numel() for p in model.parameters())
-    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    total = sum(param.numel() for param in model.parameters())
+    trainable = sum(param.numel() for param in model.parameters() if param.requires_grad)
     return {"trainable": trainable, "total": total, "trainable_share": trainable / total}
 
 
 def _history(log_history: list[dict]) -> pd.DataFrame:
     rows = [
-        {"step": e["step"], "epoch": round(e["epoch"], 2), "train_loss": e["loss"]}
-        for e in log_history
-        if "loss" in e
+        {"step": entry["step"], "epoch": round(entry["epoch"], 2), "train_loss": entry["loss"]}
+        for entry in log_history
+        if "loss" in entry
     ]
     return pd.DataFrame(rows, columns=["step", "epoch", "train_loss"])
 
@@ -127,35 +127,35 @@ def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=No
         TrainingArguments,
     )
 
-    cfg = _config(config)
+    config = _config(config)
     if model is None or tokenizer is None:
-        model, tokenizer = load_causal_lm(cfg["BASE_MODEL"])
+        model, tokenizer = load_causal_lm(config["BASE_MODEL"])
     tokenizer = _prepare_tokenizer(tokenizer)
     if not hasattr(model, "peft_config"):
         model = attach_lora(
             model,
-            cfg["LORA_RANK"],
-            alpha=cfg["LORA_ALPHA"],
-            dropout=cfg["LORA_DROPOUT"],
-            target_modules=cfg["TARGET_MODULES"],
+            config["LORA_RANK"],
+            alpha=config["LORA_ALPHA"],
+            dropout=config["LORA_DROPOUT"],
+            target_modules=config["TARGET_MODULES"],
         )
     model.config.use_cache = False
     tokenizer.padding_side = "right"
-    train_ds = chat_dataset(
-        train_df, tokenizer, cfg["PROMPT_COLUMN"], cfg["RESPONSE_COLUMN"],
-        max_length=cfg["MAX_LENGTH"],
+    train_data = chat_dataset(
+        train_df, tokenizer, config["PROMPT_COLUMN"], config["RESPONSE_COLUMN"],
+        max_length=config["MAX_LENGTH"],
     )  # fmt: skip
 
-    out = resolve_output_dir(cfg["OUTPUT_DIR"])
-    steps = ceil(len(train_df) / cfg["BATCH_SIZE"]) * cfg["EPOCHS"]
-    max_steps = cfg["MAX_STEPS"] if cfg["MAX_STEPS"] and cfg["MAX_STEPS"] < steps else -1
+    output_dir = resolve_output_dir(config["OUTPUT_DIR"])
+    steps = ceil(len(train_df) / config["BATCH_SIZE"]) * config["EPOCHS"]
+    max_steps = config["MAX_STEPS"] if config["MAX_STEPS"] and config["MAX_STEPS"] < steps else -1
     on_cpu = next(model.parameters()).device.type == "cpu"
     args = TrainingArguments(
-        output_dir=str(out / "checkpoints"),
-        num_train_epochs=cfg["EPOCHS"],
+        output_dir=str(output_dir / "checkpoints"),
+        num_train_epochs=config["EPOCHS"],
         max_steps=max_steps,
-        per_device_train_batch_size=cfg["BATCH_SIZE"],
-        learning_rate=cfg["LEARNING_RATE"],
+        per_device_train_batch_size=config["BATCH_SIZE"],
+        learning_rate=config["LEARNING_RATE"],
         warmup_steps=steps // 20,
         lr_scheduler_type="linear",
         logging_strategy="steps",
@@ -170,7 +170,7 @@ def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=No
     trainer = Trainer(
         model=model,
         args=args,
-        train_dataset=train_ds,
+        train_dataset=train_data,
         processing_class=tokenizer,
         data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
     )
@@ -179,13 +179,13 @@ def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=No
     trainer.train()
     seconds = time.perf_counter() - start
     model.config.use_cache = True
-    if cfg["SAVE"]:
+    if config["SAVE"]:
         # Save the adapter only.
         # Skipping embedding layers avoids a Hugging Face Hub lookup.
-        model.save_pretrained(str(out), save_embedding_layers=False)
-        tokenizer.save_pretrained(str(out))
+        model.save_pretrained(str(output_dir), save_embedding_layers=False)
+        tokenizer.save_pretrained(str(output_dir))
     return LoraRun(model, tokenizer, trainer, _history(trainer.state.log_history), seconds,
-                   show_path(out))  # fmt: skip
+                   show_path(output_dir))  # fmt: skip
 
 
 def generate(
@@ -208,7 +208,9 @@ def generate(
     tokenizer = _prepare_tokenizer(tokenizer)
     device = next(model.parameters()).device
     budget = prompt_token_budget(tokenizer, max_length - max_new_tokens, "")
-    texts = [chat_prompt(clip_prompt(str(p), tokenizer, budget), tokenizer) for p in prompts]
+    texts = [
+        chat_prompt(clip_prompt(str(prompt), tokenizer, budget), tokenizer) for prompt in prompts
+    ]
     gen_config = GenerationConfig(
         max_new_tokens=max_new_tokens,
         do_sample=False,
@@ -222,18 +224,19 @@ def generate(
     try:
         with torch.inference_mode():
             for i in range(0, len(texts), batch_size):
-                enc = tokenizer(
+                encoded = tokenizer(
                     texts[i : i + batch_size],
                     return_tensors="pt",
                     padding=True,
                     add_special_tokens=False,
                 ).to(device)
-                out = model.generate(**enc, generation_config=gen_config)
-                new = out[:, enc["input_ids"].shape[1] :]
-                answers.extend(tokenizer.batch_decode(new, skip_special_tokens=True))
+                generated = model.generate(**encoded, generation_config=gen_config)
+                # Drop the prompt tokens, which come back at the start of every row.
+                new_tokens = generated[:, encoded["input_ids"].shape[1] :]
+                answers.extend(tokenizer.batch_decode(new_tokens, skip_special_tokens=True))
     finally:
         tokenizer.padding_side = previous_side
-    return [a.strip() for a in answers]
+    return [answer.strip() for answer in answers]
 
 
 def load_adapter(base_model: str, adapter_dir: str):

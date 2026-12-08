@@ -12,9 +12,9 @@ from dskit.timeseries import features
 @pytest.fixture
 def monthly():
     """Six years of a rising series with a repeating 12-month pattern."""
-    idx = pd.date_range("2000-01-01", periods=72, freq="MS")
-    t = np.arange(72)
-    return pd.Series(100 + 2 * t + 10 * np.sin(2 * np.pi * t / 12), index=idx)
+    months = pd.date_range("2000-01-01", periods=72, freq="MS")
+    step = np.arange(72)
+    return pd.Series(100 + 2 * step + 10 * np.sin(2 * np.pi * step / 12), index=months)
 
 
 def test_feature_table_lags_and_target(monthly):
@@ -59,5 +59,6 @@ def test_backtest_needs_enough_history(monthly):
 def test_forecast_ahead_continues_the_dates(monthly):
     ahead = features.forecast_ahead(monthly, LinearRegression(), horizon=6, period=12, n_lags=3)
     assert len(ahead) == 6 and ahead.index[0] == pd.Timestamp("2006-01-01")
-    expected = 100 + 2 * np.arange(72, 78) + 10 * np.sin(2 * np.pi * np.arange(72, 78) / 12)
+    step = np.arange(72, 78)
+    expected = 100 + 2 * step + 10 * np.sin(2 * np.pi * step / 12)
     assert np.allclose(ahead.to_numpy(), expected, atol=1)

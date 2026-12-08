@@ -73,12 +73,12 @@ def install_command(extra: str) -> str:
 
 def standard_command() -> str:
     """Return the command that installs the standard setup."""
-    return "uv sync --inexact " + " ".join(f"--extra {e}" for e in STANDARD)
+    return "uv sync --inexact " + " ".join(f"--extra {extra}" for extra in STANDARD)
 
 
 def installed(extra: str) -> bool:
     """Return True when every library of the extra can be imported."""
-    return all(importlib.util.find_spec(m) is not None for m in MODULES[extra])
+    return all(importlib.util.find_spec(module) is not None for module in MODULES[extra])
 
 
 def require(*extras: str) -> None:
@@ -101,7 +101,7 @@ def extras_used(source: Path) -> set[str]:
     found = set()
     for module in _IMPORT.findall(source.read_text(encoding="utf-8")):
         top = module.split(".")[0]
-        found |= {extra for extra, mods in MODULES.items() if top in mods}
+        found |= {extra for extra, modules in MODULES.items() if top in modules}
         found |= {extra for prefix, extra in DSKIT_MODULES.items() if module.startswith(prefix)}
     if "finetune" in found:
         found.discard("transformers")  # finetune already includes the transformers libraries

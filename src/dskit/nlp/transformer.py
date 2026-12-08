@@ -61,7 +61,7 @@ def predict_sentiment(
     start = time.perf_counter()
     outputs = pipe(list(texts), batch_size=batch_size, truncation=True)
     seconds = time.perf_counter() - start
-    labels = np.array([int(o["label"].upper() == positive_label) for o in outputs])
-    confidence = np.array([o["score"] for o in outputs], dtype=float)
+    labels = np.array([int(output["label"].upper() == positive_label) for output in outputs])
+    confidence = np.array([output["score"] for output in outputs], dtype=float)
     p_positive = np.where(labels == 1, confidence, 1 - confidence)
     return {"label": labels, "score": p_positive, "seconds": seconds}

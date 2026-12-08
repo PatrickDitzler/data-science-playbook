@@ -182,7 +182,7 @@ def fit(
             losses.append(loss.item())
     finally:
         torch.set_num_threads(threads)
-    values = {name: float(p.detach().cpu()) for name, p in learned.items()}
+    values = {name: float(parameter.detach().cpu()) for name, parameter in learned.items()}
     return Fit(model=model, device=device, unknowns=values, losses=losses)
 
 

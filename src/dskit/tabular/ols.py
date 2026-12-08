@@ -39,8 +39,8 @@ def sse_curve(x, y, slopes=None, intercepts=None, *, slope=None, intercept=None)
             "Pass one of them, with the other setting fixed."
         )
     if slopes is not None:
-        return np.array([sse(x, y, a, intercept) for a in slopes])
-    return np.array([sse(x, y, slope, b) for b in intercepts])
+        return np.array([sse(x, y, candidate, intercept) for candidate in slopes])
+    return np.array([sse(x, y, slope, candidate) for candidate in intercepts])
 
 
 def sse_surface(x, y, slopes, intercepts) -> np.ndarray:

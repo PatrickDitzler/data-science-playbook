@@ -33,16 +33,16 @@ def make_estimator(kind: str, gamma: float | None = None):
 
     kind = kind.lower()
     if kind == "mle":
-        return lambda fd, bins: MLEProbDist(fd)
+        return lambda freqdist, bins: MLEProbDist(freqdist)
     if kind == "ele":
-        return lambda fd, bins: ELEProbDist(fd, bins)
+        return lambda freqdist, bins: ELEProbDist(freqdist, bins)
     if kind == "lidstone":
         if gamma is None or gamma <= 0:
             raise ValueError(
                 f"gamma is {gamma}, but lidstone adds gamma to every count, so it must be "
                 "above 0. Pass gamma > 0."
             )
-        return lambda fd, bins: LidstoneProbDist(fd, gamma, bins)
+        return lambda freqdist, bins: LidstoneProbDist(freqdist, gamma, bins)
     raise ValueError(
         f"unknown estimator {kind!r}: only three are built in. Use 'mle', 'ele', or 'lidstone'."
     )
@@ -109,11 +109,17 @@ class LogSpaceHMM:
         def ln(dist, item):
             return dist.logprob(item) * LN2  # NLTK stores log base 2
 
-        log_start = np.array([ln(tagger._priors, s) for s in states])
-        log_trans = np.array([[ln(tagger._transitions[a], b) for b in states] for a in states])
-        emission = {w: np.array([ln(tagger._outputs[s], w) for s in states]) for w in symbols}
+        def emission_row(word):
+            return np.array([ln(tagger._outputs[state], word) for state in states])
+
+        def transition_row(from_state):
+            return [ln(tagger._transitions[from_state], to_state) for to_state in states]
+
+        log_start = np.array([ln(tagger._priors, state) for state in states])
+        log_trans = np.array([transition_row(from_state) for from_state in states])
+        emission = {word: emission_row(word) for word in symbols}
         unseen = object()  # a symbol no estimator has seen
-        unknown = np.array([ln(tagger._outputs[s], unseen) for s in states])
+        unknown = emission_row(unseen)
         return cls(states, log_start, log_trans, emission, unknown)
 
     def emission_logprob(self, word) -> np.ndarray:
@@ -126,15 +132,15 @@ class LogSpaceHMM:
 
     def decode(self, words: Sequence) -> tuple[list, float]:
         """Return the best tags and their natural-log probability."""
-        log_emit = np.array([self.emission_logprob(w) for w in words]).reshape(
+        log_emit = np.array([self.emission_logprob(word) for word in words]).reshape(
             len(words), len(self.states)
         )
         path, score = viterbi(self.log_start, self.log_trans, log_emit)
-        return [self.states[i] for i in path], score
+        return [self.states[state] for state in path], score
 
     def tag_sents(self, sentences: Sequence[Sequence]) -> list[list[tuple]]:
         """Return ``[(word, tag), ...]`` for every sentence."""
-        return [list(zip(s, self.best_path(s))) for s in sentences]
+        return [list(zip(sentence, self.best_path(sentence))) for sentence in sentences]
 
 
 def flatten_tags(tagged_sents: Sequence[Sequence[tuple]]) -> list:
@@ -154,8 +160,8 @@ def tag_confusion(
     labels = sorted(set(gold) | set(predicted)) if labels is None else list(labels)
     index = {tag: i for i, tag in enumerate(labels)}
     matrix = np.zeros((len(labels), len(labels)), dtype=int)
-    for g, p in zip(gold, predicted):
-        matrix[index[g], index[p]] += 1
+    for true_tag, predicted_tag in zip(gold, predicted):
+        matrix[index[true_tag], index[predicted_tag]] += 1
     return pd.DataFrame(
         matrix,
         index=pd.Index(labels, name="true"),
@@ -170,19 +176,19 @@ def tag_report(gold: Sequence, predicted: Sequence, labels: Sequence | None = No
     F1 balances the two. Support: how often the tag truly appears.
     """
     confusion = tag_confusion(gold, predicted, labels).to_numpy()
-    tp = np.diag(confusion).astype(float)
+    true_positives = np.diag(confusion).astype(float)
     predicted_totals = confusion.sum(axis=0)
     support = confusion.sum(axis=1)
     with np.errstate(invalid="ignore", divide="ignore"):
-        precision = np.where(predicted_totals > 0, tp / predicted_totals, 0.0)
-        recall = np.where(support > 0, tp / support, 0.0)
+        precision = np.where(predicted_totals > 0, true_positives / predicted_totals, 0.0)
+        recall = np.where(support > 0, true_positives / support, 0.0)
         f1 = np.where(precision + recall > 0, 2 * precision * recall / (precision + recall), 0.0)
     labels = sorted(set(gold) | set(predicted)) if labels is None else list(labels)
     report = pd.DataFrame(
         {"precision": precision, "recall": recall, "f1": f1, "support": support},
         index=pd.Index(labels, name="tag"),
     )
-    accuracy = tp.sum() / max(len(gold), 1)
+    accuracy = true_positives.sum() / max(len(gold), 1)
     report.loc["micro avg"] = [accuracy, accuracy, accuracy, len(gold)]
     observed = support > 0
     report.loc["macro avg"] = [

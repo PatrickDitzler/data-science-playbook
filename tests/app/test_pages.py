@@ -27,10 +27,10 @@ def offline(monkeypatch):
 
 
 def run(page: str) -> AppTest:
-    at = AppTest.from_file(str(APP / page), default_timeout=TIMEOUT)
-    at.run()
-    assert not at.exception, at.exception
-    return at
+    app = AppTest.from_file(str(APP / page), default_timeout=TIMEOUT)
+    app.run()
+    assert not app.exception, app.exception
+    return app
 
 
 def guide_modules():
@@ -54,10 +54,10 @@ GUIDED = {
 
 def test_home_lists_every_section():
     content, _ = guide_modules()
-    at = run("Home.py")
-    assert at.title[0].value == "Data Science Playbook"
+    app = run("Home.py")
+    assert app.title[0].value == "Data Science Playbook"
     assert len(content.SECTIONS) == 11
-    shown = " ".join(m.value for m in at.markdown)
+    shown = " ".join(block.value for block in app.markdown)
     for number, section in enumerate(content.SECTIONS, start=1):
         assert f"{number:02d}. {section['title']}" in shown
 
@@ -65,11 +65,11 @@ def test_home_lists_every_section():
 def test_goal_chooser_points_to_a_section_for_every_goal():
     content, _ = guide_modules()
     keys = {section["key"]: section["title"] for section in content.SECTIONS}
-    at = run("Home.py")
+    app = run("Home.py")
     for goal, (key, *_) in content.GOALS.items():
-        at.selectbox[0].set_value(goal).run()
-        assert not at.exception
-        assert keys[key] in at.success[0].value
+        app.selectbox[0].set_value(goal).run()
+        assert not app.exception
+        assert keys[key] in app.success[0].value
 
 
 def test_every_category_has_a_color_and_an_icon():
@@ -80,7 +80,8 @@ def test_every_category_has_a_color_and_an_icon():
         assert section["color"] in guide.EDGES
         assert section["icon"].startswith(":material/") and section["icon"].endswith(":")
     for family in {section["family"] for section in content.SECTIONS}:  # one color a family
-        assert len({s["color"] for s in content.SECTIONS if s["family"] == family}) == 1
+        members = [section for section in content.SECTIONS if section["family"] == family]
+        assert len({section["color"] for section in members}) == 1
     for page in content.PAGES.values():  # every page header takes its section's look
         assert page["section"] in guide.BY_KEY
 
@@ -88,8 +89,8 @@ def test_every_category_has_a_color_and_an_icon():
 @pytest.mark.parametrize("key", list(GUIDED))
 def test_page_has_guide_blocks(key):
     _, guide = guide_modules()
-    at = run(GUIDED[key])
-    headings = [s.value for s in at.subheader]
+    app = run(GUIDED[key])
+    headings = [subheader.value for subheader in app.subheader]
     for heading in guide.OPENING + guide.CLOSING:
         assert heading in headings, heading
     assert headings.index(guide.OPENING[-1]) < headings.index(guide.CLOSING[0])
@@ -104,13 +105,13 @@ def test_every_page_word_is_in_the_glossary():
 
 
 def test_survival_predictor():
-    at = run("pages/1_Survival_predictor.py")
-    first = at.metric[0].value
-    at.radio[0].set_value("male").run()
-    at.selectbox[0].set_value(3).run()
-    at.number_input[0].set_value(60.0).run()
-    assert not at.exception
-    assert at.metric[0].value.endswith("%") and at.metric[0].value != first
+    app = run("pages/1_Survival_predictor.py")
+    first = app.metric[0].value
+    app.radio[0].set_value("male").run()
+    app.selectbox[0].set_value(3).run()
+    app.number_input[0].set_value(60.0).run()
+    assert not app.exception
+    assert app.metric[0].value.endswith("%") and app.metric[0].value != first
 
 
 def test_glossary_lookup_needs_the_exact_heading(monkeypatch):
@@ -128,140 +129,147 @@ def test_explanation_panels_have_guide_blocks():
         assert block["try"], key
 
 
-def texts(at: AppTest) -> str:
-    return " ".join(m.value for m in [*at.markdown, *at.caption])
+def texts(app: AppTest) -> str:
+    return " ".join(block.value for block in [*app.markdown, *app.caption])
 
 
-def survival_panel_matches_the_tile(at: AppTest) -> None:
+def plain_words_line(app: AppTest) -> str:
+    """The survival panel's "In plain words" sentence."""
+    prefix = "In plain words: the average"
+    return next(block.value for block in app.markdown if block.value.startswith(prefix))
+
+
+def survival_panel_matches_the_tile(app: AppTest) -> None:
     """The panel explains the passenger on the tile: the average plus the pushes is the tile."""
-    tile = float(at.metric[0].value.rstrip("%"))
-    plain = next(m.value for m in at.markdown if m.value.startswith("In plain words: the average"))
-    base, total, chance = (float(n) for n in re.findall(r"[-+]?\d+\.?\d*", plain))
+    tile = float(app.metric[0].value.rstrip("%"))
+    plain = plain_words_line(app)
+    base, total, chance = (float(number) for number in re.findall(r"[-+]?\d+\.?\d*", plain))
     assert chance == tile
     assert abs(base + total - tile) <= 1  # the shown numbers are rounded
-    assert abs(base + at.dataframe[0].value["shap_points"].sum() - tile) <= 1
+    assert abs(base + app.dataframe[0].value["shap_points"].sum() - tile) <= 1
 
 
 def test_survival_why_panel_changes_with_the_passenger():
-    at = run("pages/1_Survival_predictor.py")
-    shown = texts(at)
+    app = run("pages/1_Survival_predictor.py")
+    shown = texts(app)
     for part in ["Why this prediction?", "Across everyone", "What to look for"]:
         assert part in shown, part
     assert "learned from" in shown  # the ranking says it uses the training passengers
-    survival_panel_matches_the_tile(at)
-    numbers = at.dataframe[0].value
+    survival_panel_matches_the_tile(app)
+    numbers = app.dataframe[0].value
     assert list(numbers["fact"]) and numbers["shap_points"].notna().all()
-    plain = next(m.value for m in at.markdown if m.value.startswith("In plain words: the average"))
-    at.radio[0].set_value("male").run()
-    at.selectbox[0].set_value(3).run()
-    at.number_input[0].set_value(60.0).run()
-    assert not at.exception
-    survival_panel_matches_the_tile(at)
-    after = at.dataframe[0].value
+    plain = plain_words_line(app)
+
+    app.radio[0].set_value("male").run()
+    app.selectbox[0].set_value(3).run()
+    app.number_input[0].set_value(60.0).run()
+    assert not app.exception
+    survival_panel_matches_the_tile(app)
+    after = app.dataframe[0].value
     sex = after.set_index("fact").loc["Sex"]
     assert sex["value"] == "male" and sex["shap_points"] < 0  # being male lowers the chance
     assert after.set_index("fact").loc["Age", "value"] == "60.0"
     assert not numbers.equals(after)
-    assert plain not in texts(at)
+    assert plain not in texts(app)
 
 
 def test_threshold_explorer():
-    at = run("pages/2_Threshold_explorer.py")
-    recall_default = at.metric[1].value
-    at.slider[0].set_value(0.2).run()
-    assert not at.exception
-    assert float(at.metric[1].value) >= float(recall_default)
-    assert "no longer a fair test" in texts(at)
+    app = run("pages/2_Threshold_explorer.py")
+    recall_default = app.metric[1].value
+    app.slider[0].set_value(0.2).run()
+    assert not app.exception
+    assert float(app.metric[1].value) >= float(recall_default)
+    assert "no longer a fair test" in texts(app)
 
 
 def test_segmentation_explorer():
-    at = run("pages/3_Segmentation_explorer.py")
-    assert len(at.dataframe) == 1
-    assert "EmployeeNumber" not in at.multiselect[0].options  # an ID is not a feature
-    at.slider[0].set_value(3).run()
-    assert not at.exception
-    assert len(at.dataframe[0].value) == 4  # three clusters plus the overall row
-    at.multiselect[0].set_value(["Age"]).run()
-    assert at.warning
+    app = run("pages/3_Segmentation_explorer.py")
+    assert len(app.dataframe) == 1
+    assert "EmployeeNumber" not in app.multiselect[0].options  # an ID is not a feature
+    app.slider[0].set_value(3).run()
+    assert not app.exception
+    assert len(app.dataframe[0].value) == 4  # three clusters plus the overall row
+    app.multiselect[0].set_value(["Age"]).run()
+    assert app.warning
 
 
 def test_forecast_playground():
-    at = run("pages/4_Forecast_playground.py")
-    table = at.dataframe[0].value
+    app = run("pages/4_Forecast_playground.py")
+    table = app.dataframe[0].value
     assert {"Last value", "Same month last year"} <= set(table.index) and len(table) == 5
     assert "MSE" not in table.columns  # every column shown is explained in the caption
-    at.radio[0].set_value("Airline passengers (yearly totals)").run()
-    at.slider[0].set_value(0.7).run()
-    assert not at.exception
-    table = at.dataframe[0].value
+    app.radio[0].set_value("Airline passengers (yearly totals)").run()
+    app.slider[0].set_value(0.7).run()
+    assert not app.exception
+    table = app.dataframe[0].value
     assert "Last value" in table.index and len(table) == 4
     best = table["MAE"].idxmin()  # the winner sentence can name a naive forecast
-    assert any(m.value.startswith(f"In plain words: **{best}**") for m in at.markdown)
-    assert "no longer a fair test" in texts(at)
+    assert any(block.value.startswith(f"In plain words: **{best}**") for block in app.markdown)
+    assert "no longer a fair test" in texts(app)
 
 
 def test_physics_informed_network():
     pytest.importorskip("torch")
-    at = run("pages/8_Physics_informed_network.py")
-    labels = [m.label for m in at.metric]
+    app = run("pages/8_Physics_informed_network.py")
+    labels = [metric.label for metric in app.metric]
     assert labels[:2] == ["plain network: error beyond the data", "PINN: error beyond the data"]
-    at.select_slider[0].set_value(0.0)
-    at.slider[0].set_value(5)
-    at.button[0].click().run()  # Retrain
-    assert not at.exception
-    at.button[1].click().run()  # Find the friction
-    assert not at.exception
-    assert "Friction estimate" in [m.label for m in at.metric]
+    app.select_slider[0].set_value(0.0)
+    app.slider[0].set_value(5)
+    app.button[0].click().run()  # Retrain
+    assert not app.exception
+    app.button[1].click().run()  # Find the friction
+    assert not app.exception
+    assert "Friction estimate" in [metric.label for metric in app.metric]
 
 
 def test_sentiment():
-    at = run("pages/5_Sentiment.py")
-    at.text_area[0].set_value("wonderful brilliant superb film, loved it").run()
-    assert not at.exception
-    assert at.metric[0].value == "positive"
-    at.text_area[0].set_value("awful boring waste, the worst").run()
-    assert at.metric[0].value == "negative"
-    assert "held-out reviews" in texts(at)
+    app = run("pages/5_Sentiment.py")
+    app.text_area[0].set_value("wonderful brilliant superb film, loved it").run()
+    assert not app.exception
+    assert app.metric[0].value == "positive"
+    app.text_area[0].set_value("awful boring waste, the worst").run()
+    assert app.metric[0].value == "negative"
+    assert "held-out reviews" in texts(app)
 
 
 def test_sentiment_text_with_no_words_gets_a_plain_sentence():
-    at = run("pages/5_Sentiment.py")
-    at.text_area[0].set_value("!!! ... ???").run()
-    assert not at.exception
-    assert "There are no words to explain in this text." in texts(at)
+    app = run("pages/5_Sentiment.py")
+    app.text_area[0].set_value("!!! ... ???").run()
+    assert not app.exception
+    assert "There are no words to explain in this text." in texts(app)
 
 
 def test_sentiment_why_panel_marks_the_words_and_changes_with_the_text():
-    at = run("pages/5_Sentiment.py")
-    shown = texts(at)
+    app = run("pages/5_Sentiment.py")
+    shown = texts(app)
     assert "Why this score?" in shown and "500 copies" in shown
-    marked = next(m.value for m in at.markdown if "-background[" in m.value)
+    marked = next(block.value for block in app.markdown if "-background[" in block.value)
     assert ":blue-background[**beautiful**]" in marked
-    lime_words = at.dataframe[0].value
-    at.text_area[0].set_value("awful boring waste, the worst [link](x) $5").run()
-    assert not at.exception
-    new = next(m.value for m in at.markdown if "-background[" in m.value)
-    assert new != marked and ":orange-background[" in new
-    assert r"\]\(x\)" in new and r"\$5" in new  # no link or maths: the text shows as typed
-    assert not lime_words.equals(at.dataframe[0].value)
-    assert any("Where they agree" in m.value for m in at.markdown)
+    lime_words = app.dataframe[0].value
+    app.text_area[0].set_value("awful boring waste, the worst [link](x) $5").run()
+    assert not app.exception
+    remarked = next(block.value for block in app.markdown if "-background[" in block.value)
+    assert remarked != marked and ":orange-background[" in remarked
+    assert r"\]\(x\)" in remarked and r"\$5" in remarked  # no link or math: shown as typed
+    assert not lime_words.equals(app.dataframe[0].value)
+    assert any("Where they agree" in block.value for block in app.markdown)
 
 
 def test_about():
-    at = run("pages/7_About.py")
-    assert at.title[0].value == "About"
-    assert any("SHAP" in m.value and "LIME" in m.value for m in at.markdown)
+    app = run("pages/7_About.py")
+    assert app.title[0].value == "About"
+    assert any("SHAP" in block.value and "LIME" in block.value for block in app.markdown)
 
 
 def test_feedback_themes_example_and_upload(tmp_path):
-    at = run("pages/6_Feedback_themes.py")
-    assert len(at.dataframe) == 3  # themes, examples, growth
-    assert len(at.dataframe[0].value) == 6
-    at.slider[0].set_value(4).run()
-    assert not at.exception
-    assert len(at.dataframe[0].value) == 4
-    at.radio[1].set_value("kmeans").run()
-    assert not at.exception
+    app = run("pages/6_Feedback_themes.py")
+    assert len(app.dataframe) == 3  # themes, examples, growth
+    assert len(app.dataframe[0].value) == 6
+    app.slider[0].set_value(4).run()
+    assert not app.exception
+    assert len(app.dataframe[0].value) == 4
+    app.radio[1].set_value("kmeans").run()
+    assert not app.exception
 
 
 def test_feedback_themes_upload_is_capped():
@@ -269,29 +277,29 @@ def test_feedback_themes_upload_is_capped():
 
     sample = synthetic.make("customer_feedback", n=400)
     big = pd.concat([sample] * 51, ignore_index=True)  # 20,400 rows, over the cap
-    at = run("pages/6_Feedback_themes.py")
-    at.radio[0].set_value("Upload my own CSV").run()
-    at.file_uploader[0].set_value(("mine.csv", big.to_csv(index=False).encode(), "text/csv"))
-    at.run()
-    assert not at.exception
-    assert "20,000" in at.warning[0].value
-    at.selectbox[1].set_value("date").run()
-    assert not at.exception
-    assert len(at.dataframe[0].value) == 6
-    assert any("grew the most" in m.value for m in at.markdown)
+    app = run("pages/6_Feedback_themes.py")
+    app.radio[0].set_value("Upload my own CSV").run()
+    app.file_uploader[0].set_value(("mine.csv", big.to_csv(index=False).encode(), "text/csv"))
+    app.run()
+    assert not app.exception
+    assert "20,000" in app.warning[0].value
+    app.selectbox[1].set_value("date").run()
+    assert not app.exception
+    assert len(app.dataframe[0].value) == 6
+    assert any("grew the most" in block.value for block in app.markdown)
 
 
-def upload(at: AppTest, data: bytes) -> AppTest:
-    at.radio[0].set_value("Upload my own CSV").run()
-    at.file_uploader[0].set_value(("mine.csv", data, "text/csv"))
-    at.run()
-    assert not at.exception, at.exception
-    return at
+def upload(app: AppTest, data: bytes) -> AppTest:
+    app.radio[0].set_value("Upload my own CSV").run()
+    app.file_uploader[0].set_value(("mine.csv", data, "text/csv"))
+    app.run()
+    assert not app.exception, app.exception
+    return app
 
 
 def test_feedback_themes_empty_file_gets_a_plain_sentence():
-    at = upload(run("pages/6_Feedback_themes.py"), b"")
-    assert "could not be read" in at.error[0].value
+    app = upload(run("pages/6_Feedback_themes.py"), b"")
+    assert "could not be read" in app.error[0].value
 
 
 def test_feedback_themes_reads_a_latin_1_file():
@@ -299,19 +307,19 @@ def test_feedback_themes_reads_a_latin_1_file():
 
     sample = synthetic.make("customer_feedback", n=400)
     sample["text"] = sample["text"] + " café"
-    at = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode("latin-1"))
-    assert not at.error
-    assert len(at.dataframe[0].value) == 6
+    app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode("latin-1"))
+    assert not app.error
+    assert len(app.dataframe[0].value) == 6
 
 
 def test_theme_names_do_not_repeat_words():
-    at = run("pages/6_Feedback_themes.py")
+    app = run("pages/6_Feedback_themes.py")
     for method in ["nmf", "kmeans"]:
-        at.radio[1].set_value(method).run()
-        for name in at.dataframe[0].value["name"]:
+        app.radio[1].set_value(method).run()
+        for name in app.dataframe[0].value["name"]:
             words = name.replace(" / ", " ").split()
             assert len(words) == len(set(words)), name
-        assert "{" not in texts(at)  # every caption filled in
+        assert "{" not in texts(app)  # every caption filled in
 
 
 def test_feedback_themes_uses_downloaded_issues(tmp_path, monkeypatch):
@@ -326,7 +334,7 @@ def test_feedback_themes_uses_downloaded_issues(tmp_path, monkeypatch):
     fake = SimpleNamespace(is_cached=lambda: True, raw_path=path)
     monkeypatch.setattr(registry, "get", lambda name: fake)
     monkeypatch.setattr(settings, "FAST", False)
-    at = run("pages/6_Feedback_themes.py")
-    assert at.radio[0].value == "VS Code issues (real)"
-    assert any("300 issues" in c.value for c in at.caption)
-    assert any("grew the most" in m.value for m in at.markdown)
+    app = run("pages/6_Feedback_themes.py")
+    assert app.radio[0].value == "VS Code issues (real)"
+    assert any("300 issues" in caption.value for caption in app.caption)
+    assert any("grew the most" in block.value for block in app.markdown)

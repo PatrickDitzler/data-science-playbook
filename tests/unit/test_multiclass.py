@@ -32,5 +32,5 @@ def test_confused_pairs_lists_mix_ups_by_count():
     assert len(pairs) == 3
     assert set(pairs.columns) == {"actual", "predicted", "count", "share of class"}
     assert pairs["count"].sum() == int(np.sum(np.array(Y_TRUE) != np.array(Y_PRED)))
-    c_row = pairs[pairs["actual"] == "c"].iloc[0]
-    assert c_row["predicted"] == "a" and c_row["share of class"] == 1.0
+    rare_row = pairs[pairs["actual"] == "c"].iloc[0]
+    assert rare_row["predicted"] == "a" and rare_row["share of class"] == 1.0

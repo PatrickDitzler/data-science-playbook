@@ -12,14 +12,11 @@ def _read(name: str) -> str:
 
 
 def _ending(text: str) -> list[str]:
+    """The closing message, from "Setup finished." to the last next step."""
     start = text.index("Setup finished.")
     lines = text[start:].splitlines()
-    return [
-        line.rstrip()
-        for line in lines[
-            : lines.index("  3. uv run poe doctor    check the setup again at any time") + 1
-        ]
-    ]
+    end = lines.index("  3. uv run poe doctor    check the setup again at any time") + 1
+    return [line.rstrip() for line in lines[:end]]
 
 
 def test_both_scripts_end_with_the_same_next_steps():

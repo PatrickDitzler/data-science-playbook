@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn import metrics as skm
+from sklearn import metrics as sk_metrics
 from sklearn.linear_model import LogisticRegression
 
 from dskit.data import synthetic
@@ -41,8 +41,8 @@ def test_to_binary_and_apply_threshold():
     assert metrics.to_binary(["a", "b", "a"], "a").tolist() == [1, 0, 1]
     assert metrics.apply_threshold([0.2, 0.5, 0.9], 0.5) == [0, 1, 1]
     # works on pandas objects with a shuffled index (position, not label, matters)
-    s = pd.Series([0.9, 0.1], index=[5, 0])
-    assert metrics.apply_threshold(s, 0.5) == [1, 0]
+    shuffled = pd.Series([0.9, 0.1], index=[5, 0])
+    assert metrics.apply_threshold(shuffled, 0.5) == [1, 0]
 
 
 def test_worked_example_by_hand():
@@ -59,19 +59,21 @@ def test_worked_example_by_hand():
 
 def test_pointwise_metrics_match_sklearn(scored):
     y, proba = scored
-    for t in (0.2, 0.5, 0.7):
-        flags = metrics.apply_threshold(proba, t)
-        assert np.isclose(metrics.accuracy(y, flags), skm.accuracy_score(y, flags))
-        tn, fp, fn, tp = skm.confusion_matrix(y, flags, labels=[0, 1]).ravel()
+    for threshold in (0.2, 0.5, 0.7):
+        flags = metrics.apply_threshold(proba, threshold)
+        assert np.isclose(metrics.accuracy(y, flags), sk_metrics.accuracy_score(y, flags))
+        tn, fp, fn, tp = sk_metrics.confusion_matrix(y, flags, labels=[0, 1]).ravel()
         assert metrics.confusion_counts(y, flags) == {"tp": tp, "fp": fp, "fn": fn, "tn": tn}
-        assert np.array_equal(metrics.confusion_array(y, flags), skm.confusion_matrix(y, flags))
+        assert np.array_equal(
+            metrics.confusion_array(y, flags), sk_metrics.confusion_matrix(y, flags)
+        )
         precision, recall = metrics.precision_and_recall(y, flags)
-        assert np.isclose(precision, skm.precision_score(y, flags, zero_division=0))
-        assert np.isclose(recall, skm.recall_score(y, flags))
+        assert np.isclose(precision, sk_metrics.precision_score(y, flags, zero_division=0))
+        assert np.isclose(recall, sk_metrics.recall_score(y, flags))
         for beta in (0.5, 1, 2):
             assert np.isclose(
                 metrics.f_score(y, flags, beta),
-                skm.fbeta_score(y, flags, beta=beta, zero_division=0),
+                sk_metrics.fbeta_score(y, flags, beta=beta, zero_division=0),
             )
 
 
@@ -88,11 +90,11 @@ def test_zero_division_guards():
 
 def test_roc_curve_and_auc_match_sklearn(scored):
     y, proba = scored
-    fpr_sk, tpr_sk, thr_sk = skm.roc_curve(y, proba)
+    sk_fpr, sk_tpr, sk_thresholds = sk_metrics.roc_curve(y, proba)
     # the same thresholds as scikit-learn (its first one is +inf: predict nothing)
-    fpr, tpr = metrics.roc_points(y, proba, thr_sk)
-    assert np.allclose(tpr, tpr_sk) and np.allclose(fpr, fpr_sk)
-    assert np.isclose(metrics.auc_from_points(fpr, tpr), skm.roc_auc_score(y, proba))
+    fpr, tpr = metrics.roc_points(y, proba, sk_thresholds)
+    assert np.allclose(tpr, sk_tpr) and np.allclose(fpr, sk_fpr)
+    assert np.isclose(metrics.auc_from_points(fpr, tpr), sk_metrics.roc_auc_score(y, proba))
 
 
 def test_auc_adds_both_corners():
@@ -104,9 +106,9 @@ def test_classification_summary(scored):
     y, proba = scored
     flags = metrics.apply_threshold(proba, 0.4)
     summary = metrics.classification_summary(y, flags)
-    tn, fp, _, _ = skm.confusion_matrix(y, flags).ravel()
+    tn, fp, _, _ = sk_metrics.confusion_matrix(y, flags).ravel()
     assert np.isclose(summary["specificity"], tn / (tn + fp))
-    assert np.isclose(summary["F1"], skm.f1_score(y, flags))
+    assert np.isclose(summary["F1"], sk_metrics.f1_score(y, flags))
 
 
 def test_threshold_table(scored):
@@ -116,9 +118,10 @@ def test_threshold_table(scored):
     assert (table[["tp", "fp", "tn", "fn"]].sum(axis=1) == len(y)).all()
     row = table.iloc[1]
     flags = metrics.apply_threshold(proba, 0.5)
-    assert np.isclose(row["precision"], skm.precision_score(y, flags, zero_division=0))
-    assert np.isclose(row["f1"], skm.f1_score(y, flags))
+    assert np.isclose(row["precision"], sk_metrics.precision_score(y, flags, zero_division=0))
+    assert np.isclose(row["f1"], sk_metrics.f1_score(y, flags))
     assert table["recall"].is_monotonic_decreasing
+
     # string labels and the default grid
     labels = np.where(y == 1, "yes", "no")
     default = thresholds.threshold_table(labels, proba, pos_label="yes")
@@ -148,10 +151,11 @@ def test_threshold_pickers(scored):
 def test_precision_recall_and_ranking(scored):
     y, proba = scored
     points = thresholds.precision_recall_points(y, proba)
-    p, r, _ = skm.precision_recall_curve(y, proba)
-    assert np.allclose(points["precision"], p) and np.allclose(points["recall"], r)
+    sk_precision, sk_recall, _ = sk_metrics.precision_recall_curve(y, proba)
+    assert np.allclose(points["precision"], sk_precision)
+    assert np.allclose(points["recall"], sk_recall)
     scores = thresholds.ranking_scores(y, proba)
-    assert np.isclose(scores["roc_auc"], skm.roc_auc_score(y, proba))
+    assert np.isclose(scores["roc_auc"], sk_metrics.roc_auc_score(y, proba))
     assert 0 < scores["positive_rate"] < 1
 
 
@@ -173,9 +177,10 @@ def test_upsample_and_weights():
     counts = y_up.value_counts()
     assert counts.nunique() == 1 and counts.iloc[0] == y.value_counts().max()
     assert len(X_up) == len(y_up) and list(X_up.columns) == list(X.columns)
-    weights = thresholds.balanced_weights(y)
+
     from sklearn.utils.class_weight import compute_sample_weight
 
+    weights = thresholds.balanced_weights(y)
     assert np.allclose(weights, compute_sample_weight("balanced", y))
 
 

@@ -17,24 +17,30 @@ LEGO_SETS = 500
 def _lego_subset(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     """Return the LEGO tables cut to ``LEGO_SETS`` sets, with every link between tables intact."""
     sets = tables["sets"]
-    with_figs = tables["inventories"].merge(
+    with_minifigs = tables["inventories"].merge(
         tables["inventory_minifigs"], left_on="id", right_on="inventory_id"
     )
-    fig_sets = (
-        with_figs["set_num"].drop_duplicates().sample(n=LEGO_SETS // 2, random_state=settings.SEED)
+    minifig_sets = (
+        with_minifigs["set_num"]
+        .drop_duplicates()
+        .sample(n=LEGO_SETS // 2, random_state=settings.SEED)
     )
-    others = sets.loc[~sets["set_num"].isin(fig_sets), "set_num"].sample(
-        n=LEGO_SETS - len(fig_sets), random_state=settings.SEED
+    others = sets.loc[~sets["set_num"].isin(minifig_sets), "set_num"].sample(
+        n=LEGO_SETS - len(minifig_sets), random_state=settings.SEED
     )
-    keep_sets = sets[sets["set_num"].isin(pd.concat([fig_sets, others]))]
+    keep_sets = sets[sets["set_num"].isin(pd.concat([minifig_sets, others]))]
     inventories = tables["inventories"][tables["inventories"]["set_num"].isin(keep_sets["set_num"])]
-    inv_ids = inventories["id"]
-    inv_parts = tables["inventory_parts"][tables["inventory_parts"]["inventory_id"].isin(inv_ids)]
-    inv_figs = tables["inventory_minifigs"][
-        tables["inventory_minifigs"]["inventory_id"].isin(inv_ids)
+    inventory_ids = inventories["id"]
+    inventory_parts = tables["inventory_parts"][
+        tables["inventory_parts"]["inventory_id"].isin(inventory_ids)
     ]
-    inv_sets = tables["inventory_sets"][tables["inventory_sets"]["inventory_id"].isin(inv_ids)]
-    parts = tables["parts"][tables["parts"]["part_num"].isin(inv_parts["part_num"])]
+    inventory_minifigs = tables["inventory_minifigs"][
+        tables["inventory_minifigs"]["inventory_id"].isin(inventory_ids)
+    ]
+    inventory_sets = tables["inventory_sets"][
+        tables["inventory_sets"]["inventory_id"].isin(inventory_ids)
+    ]
+    parts = tables["parts"][tables["parts"]["part_num"].isin(inventory_parts["part_num"])]
     elements = tables["elements"][tables["elements"]["part_num"].isin(parts["part_num"])]
     relationships = tables["part_relationships"][
         tables["part_relationships"]["child_part_num"].isin(parts["part_num"])
@@ -48,18 +54,20 @@ def _lego_subset(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         "part_relationships": relationships,
         "elements": elements,
         "sets": keep_sets,
-        "minifigs": tables["minifigs"][tables["minifigs"]["fig_num"].isin(inv_figs["fig_num"])],
+        "minifigs": tables["minifigs"][
+            tables["minifigs"]["fig_num"].isin(inventory_minifigs["fig_num"])
+        ],
         "inventories": inventories,
-        "inventory_parts": inv_parts,
-        "inventory_sets": inv_sets,
-        "inventory_minifigs": inv_figs,
+        "inventory_parts": inventory_parts,
+        "inventory_sets": inventory_sets,
+        "inventory_minifigs": inventory_minifigs,
     }
 
 
 def make_sample(name: str, data):
     """Return the small sample of ``data`` that gets saved to git for dataset ``name``."""
-    ds = registry.get(name)
-    if not ds.commit_sample:
+    dataset = registry.get(name)
+    if not dataset.commit_sample:
         raise ValueError(
             f"{name} cannot be shared in git: its license does not allow it "
             "(commit_sample = false in datasets.toml). Keep its data in data/raw only."
@@ -70,8 +78,8 @@ def make_sample(name: str, data):
         test = data[data["split"] == "test"]
         return pd.concat(
             [
-                g.sample(n=SAMPLE_ROWS[name] // 2, random_state=settings.SEED)
-                for _, g in test.groupby("label")
+                group.sample(n=SAMPLE_ROWS[name] // 2, random_state=settings.SEED)
+                for _, group in test.groupby("label")
             ]
         ).reset_index(drop=True)
     rows = SAMPLE_ROWS.get(name)

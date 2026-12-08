@@ -42,11 +42,11 @@ def themes_in_year(lego: Mapping[str, pd.DataFrame], year: int) -> pd.DataFrame:
     """
     sets = lego["sets"]
     released = sets.loc[sets["year"] == year].groupby("theme_id").size().rename("sets")
-    out = released.reset_index().merge(
+    result = released.reset_index().merge(
         _names(lego["themes"], "id", "theme_id", "theme_name"), on="theme_id", how="inner"
     )
-    out = out[["theme_id", "theme_name", "sets"]]
-    return out.sort_values(["sets", "theme_name"], ascending=[False, True], ignore_index=True)
+    result = result[["theme_id", "theme_name", "sets"]]
+    return result.sort_values(["sets", "theme_name"], ascending=[False, True], ignore_index=True)
 
 
 def sets_in_theme(lego: Mapping[str, pd.DataFrame], theme_name: str) -> pd.DataFrame:
@@ -58,11 +58,11 @@ def sets_in_theme(lego: Mapping[str, pd.DataFrame], theme_name: str) -> pd.DataF
     """
     themes, sets = lego["themes"], lego["sets"]
     theme_ids = themes.loc[themes["name"] == theme_name, "id"]
-    out = sets.loc[sets["theme_id"].isin(theme_ids)]
-    out = out[["set_num", "name", "year", "num_parts", "theme_id"]].rename(
+    result = sets.loc[sets["theme_id"].isin(theme_ids)]
+    result = result[["set_num", "name", "year", "num_parts", "theme_id"]].rename(
         columns={"name": "set_name"}
     )
-    return out.sort_values(["year", "set_num"], ascending=[False, True], ignore_index=True)
+    return result.sort_values(["year", "set_num"], ascending=[False, True], ignore_index=True)
 
 
 def theme_of_set(lego: Mapping[str, pd.DataFrame], set_num: str) -> str | None:
@@ -93,12 +93,12 @@ def minifigs_in_set(
     """
     links = lego["inventory_minifigs"]
     links = links.loc[links["inventory_id"].isin(_inventory_ids(lego, set_num, version))]
-    figs = lego["minifigs"][["fig_num", "name", "num_parts"]].rename(
+    minifigs = lego["minifigs"][["fig_num", "name", "num_parts"]].rename(
         columns={"name": "minifig_name", "num_parts": "minifig_parts"}
     )
-    out = links[["fig_num", "quantity"]].merge(figs, on="fig_num", how="inner")
-    out = out[["fig_num", "minifig_name", "minifig_parts", "quantity"]]
-    return out.sort_values(["minifig_name", "fig_num"], ignore_index=True)
+    result = links[["fig_num", "quantity"]].merge(minifigs, on="fig_num", how="inner")
+    result = result[["fig_num", "minifig_name", "minifig_parts", "quantity"]]
+    return result.sort_values(["minifig_name", "fig_num"], ignore_index=True)
 
 
 def minifigs_in_theme(lego: Mapping[str, pd.DataFrame], theme_id: int) -> pd.DataFrame:
@@ -113,11 +113,11 @@ def minifigs_in_theme(lego: Mapping[str, pd.DataFrame], theme_id: int) -> pd.Dat
         theme_inventories, left_on="inventory_id", right_on="id", how="inner"
     )
     counts = links.groupby("fig_num")["set_num"].nunique().rename("sets").reset_index()
-    out = counts.merge(
+    result = counts.merge(
         _names(lego["minifigs"], "fig_num", "fig_num", "minifig_name"), on="fig_num", how="inner"
     )
-    out = out[["fig_num", "minifig_name", "sets"]]
-    return out.sort_values(["sets", "fig_num"], ascending=[False, True], ignore_index=True)
+    result = result[["fig_num", "minifig_name", "sets"]]
+    return result.sort_values(["sets", "fig_num"], ascending=[False, True], ignore_index=True)
 
 
 def sets_with_minifig(lego: Mapping[str, pd.DataFrame], fig_num: str) -> pd.DataFrame:
@@ -127,16 +127,16 @@ def sets_with_minifig(lego: Mapping[str, pd.DataFrame], fig_num: str) -> pd.Data
     """
     links = lego["inventory_minifigs"]
     links = links.loc[links["fig_num"] == fig_num, ["inventory_id", "quantity"]]
-    out = links.merge(
+    result = links.merge(
         lego["inventories"][["id", "set_num", "version"]],
         left_on="inventory_id",
         right_on="id",
         how="inner",
     )
     sets = lego["sets"][["set_num", "name", "year"]].rename(columns={"name": "set_name"})
-    out = out.merge(sets, on="set_num", how="inner")
-    out = out[["set_num", "version", "set_name", "year", "quantity"]]
-    return out.sort_values(["year", "set_num", "version"], ignore_index=True)
+    result = result.merge(sets, on="set_num", how="inner")
+    result = result[["set_num", "version", "set_name", "year", "quantity"]]
+    return result.sort_values(["year", "set_num", "version"], ignore_index=True)
 
 
 def parts_list(lego: Mapping[str, pd.DataFrame], set_num: str, version: int = 1) -> pd.DataFrame:
@@ -148,12 +148,14 @@ def parts_list(lego: Mapping[str, pd.DataFrame], set_num: str, version: int = 1)
     """
     lines = lego["inventory_parts"]
     lines = lines.loc[lines["inventory_id"].isin(_inventory_ids(lego, set_num, version))]
-    out = lines.merge(
+    result = lines.merge(
         _names(lego["parts"], "part_num", "part_num", "part_name"), on="part_num", how="inner"
     )
-    out = out.merge(_names(lego["colors"], "id", "color_id", "color"), on="color_id", how="inner")
-    out = out[["part_num", "part_name", "color", "quantity", "is_spare"]]
-    return out.sort_values(
+    result = result.merge(
+        _names(lego["colors"], "id", "color_id", "color"), on="color_id", how="inner"
+    )
+    result = result[["part_num", "part_name", "color", "quantity", "is_spare"]]
+    return result.sort_values(
         ["quantity", "part_num", "color"], ascending=[False, True, True], ignore_index=True
     )
 
@@ -253,12 +255,12 @@ def normalise_name(name: str) -> str:
 
 def normalise_names(tables: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     """Return the tables with sheet and column names lower-cased, spaces as underscores."""
-    out = {}
+    renamed = {}
     for name, df in tables.items():
         df = df.copy()
         df.columns = df.columns.str.lower().str.replace(" ", "_")
-        out[normalise_name(name)] = df
-    return out
+        renamed[normalise_name(name)] = df
+    return renamed
 
 
 def split_and_encode_letters(

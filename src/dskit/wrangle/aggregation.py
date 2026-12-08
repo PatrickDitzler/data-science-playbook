@@ -14,7 +14,7 @@ import pandas as pd
 
 def apply_dtypes(df: pd.DataFrame, dtypes: Mapping[str, str]) -> pd.DataFrame:
     """Return ``df`` with each column's data type set from ``dtypes``, skipping absent columns."""
-    return df.astype({col: dtype for col, dtype in dtypes.items() if col in df.columns})
+    return df.astype({column: dtype for column, dtype in dtypes.items() if column in df.columns})
 
 
 def normalise_text_columns(df: pd.DataFrame, columns: Sequence[str] | None = None):
@@ -23,9 +23,9 @@ def normalise_text_columns(df: pd.DataFrame, columns: Sequence[str] | None = Non
     This turns ``"Manhattan  "`` and ``"MANHATTAN"`` into one group.
     """
     df = df.copy()
-    for col in columns if columns is not None else df.columns:
-        if pd.api.types.is_string_dtype(df[col]):
-            df[col] = df[col].str.upper().str.strip()
+    for column in columns if columns is not None else df.columns:
+        if pd.api.types.is_string_dtype(df[column]):
+            df[column] = df[column].str.upper().str.strip()
     return df
 
 

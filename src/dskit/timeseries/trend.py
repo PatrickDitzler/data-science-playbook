@@ -30,10 +30,10 @@ KINDS = ("linear", "quadratic", "seasonal")
 def season_labels(period: int) -> list[str]:
     """Return names for seasons 1 to period: Q1-Q4, Jan-Dec, or else S1, S2, and so on."""
     if period == 4:
-        return [f"Q{q}" for q in range(1, 5)]
+        return [f"Q{quarter}" for quarter in range(1, 5)]
     if period == 12:
         return list(calendar.month_abbr)[1:]
-    return [f"S{k}" for k in range(1, period + 1)]
+    return [f"S{season}" for season in range(1, period + 1)]
 
 
 def season_positions(index, period: int) -> np.ndarray:
@@ -53,7 +53,7 @@ def seasonal_means(series: pd.Series, period: int) -> pd.Series:
     """Return the average of the series in each season, labeled by season name."""
     positions = season_positions(series.index, period)
     means = series.groupby(positions).mean()
-    means.index = [season_labels(period)[p - 1] for p in means.index]
+    means.index = [season_labels(period)[position - 1] for position in means.index]
     return means
 
 
@@ -159,7 +159,7 @@ def fit_trend(
     """
     series = series.astype(float)
     time = np.arange(1, len(series) + 1)
-    seasons = ref = None
+    seasons = reference_season = None
     if kind == "seasonal":
         if not period or period < 2:
             raise ValueError(
@@ -169,10 +169,16 @@ def fit_trend(
 
         seasons = season_positions(series.index, period)
         if reference == "highest":
-            ref = int(series.groupby(seasons).mean().idxmax())
+            reference_season = int(series.groupby(seasons).mean().idxmax())
         else:
-            ref = int(reference)
-    X = trend_design(time, kind, seasons=seasons, period=period, reference=ref)
+            reference_season = int(reference)
+    X = trend_design(time, kind, seasons=seasons, period=period, reference=reference_season)
     results = sm.OLS(series.to_numpy(), X).fit()
-    return TrendModel(kind=kind, results=results, index=series.index, name=series.name,
-                      period=period if kind == "seasonal" else None, reference=ref)  # fmt: skip
+    return TrendModel(
+        kind=kind,
+        results=results,
+        index=series.index,
+        name=series.name,
+        period=period if kind == "seasonal" else None,
+        reference=reference_season,
+    )
