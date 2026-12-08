@@ -14,14 +14,14 @@ from dskit.timeseries.trend import fit_trend
 opening("forecast")
 
 with controls():
-    choice = st.radio(
+    series_choice = st.radio(
         "Series",
         ["Airline passengers (monthly)", "Airline passengers (yearly totals)"],
         horizontal=True,
         help="Monthly passengers repeat a pattern every year. Yearly totals have no such pattern.",
     )
-    left, right = st.columns(2, gap="medium")
-    alpha = left.slider(
+    alpha_column, window_column = st.columns(2, gap="medium")
+    alpha = alpha_column.slider(
         "Smoothing alpha",
         min_value=0.05,
         max_value=0.95,
@@ -29,7 +29,7 @@ with controls():
         step=0.05,
         help="High values follow the latest values closely. Low values smooth more.",
     )
-    window = right.slider(
+    window = window_column.slider(
         "Moving-average window",
         min_value=2,
         max_value=12,
@@ -38,9 +38,9 @@ with controls():
     )
     data_note(data_source("air_passengers"))
 
-raw = dataset("air_passengers")
-series = pd.Series(raw["passengers"].to_numpy(), index=pd.DatetimeIndex(raw["month"]))
-if choice.endswith("(monthly)"):
+passengers = dataset("air_passengers")
+series = pd.Series(passengers["passengers"].to_numpy(), index=pd.DatetimeIndex(passengers["month"]))
+if series_choice.endswith("(monthly)"):
     period, holdout, trend_kind = 12, 24, "seasonal"
 else:
     series = series.groupby(series.index.year).sum()
@@ -48,14 +48,15 @@ else:
 
 # Hold back the end of the series. The methods never see it, so the test is fair.
 train, test = series.iloc[:-holdout], series.iloc[-holdout:]
-last_ma = moving_average(train, window).iloc[-1]
-# The last smoothed value is the forecast for the next period.
-last_es = exponential_smoothing(train, alpha).iloc[-1]
+
+# The last smoothed value is the forecast for every later period.
+last_average = moving_average(train, window).iloc[-1]
+last_smoothed = exponential_smoothing(train, alpha).iloc[-1]
 trend = fit_trend(train, trend_kind, period=period)
 
 forecasts = {
-    f"Moving average ({window})": pd.Series(last_ma, index=test.index),
-    f"Exponential smoothing (alpha {alpha:.2f})": pd.Series(last_es, index=test.index),
+    f"Moving average ({window})": pd.Series(last_average, index=test.index),
+    f"Exponential smoothing (alpha {alpha:.2f})": pd.Series(last_smoothed, index=test.index),
     f"{trend_kind.capitalize()} trend": pd.Series(
         trend.forecast(holdout).to_numpy(), index=test.index
     ),
@@ -63,6 +64,7 @@ forecasts = {
     "Last value": pd.Series(train.iloc[-1], index=test.index),
 }
 if period:
+    # Repeat the last full year of training values across the held-back stretch.
     same_month = [train.iloc[-period + i % period] for i in range(holdout)]
     forecasts["Same month last year"] = pd.Series(same_month, index=test.index)
 
@@ -85,6 +87,7 @@ with results():
         ax.set_title("Held-out forecasts")
         st.pyplot(fig)
         plt.close(fig)
+
     st.caption(
         "The solid line is what really happened. Each forecast has its own color, dash, and "
         "marker. The shaded part is the stretch the methods never saw."
@@ -107,6 +110,7 @@ with results():
         "worth using. If you tune the sliders until a method wins here, this stretch is no "
         "longer a fair test of it."
     )
+
 look_for("forecast")
 
 closing("forecast")

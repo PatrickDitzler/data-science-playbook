@@ -19,10 +19,11 @@ UPLOAD = "Upload my own CSV"
 @st.cache_data
 def real_issues(fast: bool) -> pd.DataFrame | None:
     """Return the downloaded VS Code issues, or None if they are not on this computer."""
-    dataset = registry.get("customer_feedback")
-    if fast or not dataset.is_cached():  # FAST mode and the tests use stand-in data only
+    entry = registry.get("customer_feedback")
+    if fast or not entry.is_cached():  # FAST mode and the tests use stand-in data only
         return None
-    frame = pd.read_parquet(dataset.raw_path)
+
+    frame = pd.read_parquet(entry.raw_path)
     return frame if "date" in frame.columns else None  # the offline fallback has no dates
 
 
@@ -42,17 +43,20 @@ def read_upload(upload) -> pd.DataFrame | None:
     return None
 
 
-def theme_name(top_words: str, n: int = 3) -> str:
+def theme_name(top_words: str, max_terms: int = 3) -> str:
     """Return a short theme name from its top words, with no word used twice."""
     picked: list[str] = []
     for term in top_words.split(", "):
         words = set(term.split())
         if len(words) > 1:  # a pair replaces the single words it contains
-            picked = [t for t in picked if t not in words]
-        if words & {w for t in picked for w in t.split()}:
+            picked = [kept for kept in picked if kept not in words]
+
+        used_words = {word for kept in picked for word in kept.split()}
+        if words & used_words:
             continue
+
         picked.append(term)
-        if len(picked) == n:
+        if len(picked) == max_terms:
             break
     return " / ".join(picked)
 
@@ -112,23 +116,28 @@ with controls():
             st.warning(
                 f"Your file has more than {MAX_ROWS:,} rows. Only the first {MAX_ROWS:,} are used."
             )
-        text_options = [c for c in messages.columns if pd.api.types.is_string_dtype(messages[c])]
+        text_options = [
+            column for column in messages.columns if pd.api.types.is_string_dtype(messages[column])
+        ]
         if not text_options:
             st.error(
                 "This file has no text columns, so there are no messages to read. "
                 "Add a column with the message text, then upload it again."
             )
             st.stop()
-        # Messages are the longest text, so the column with the
-        # longest values comes first.
-        text_options.sort(key=lambda c: -messages[c].fillna("").astype(str).str.len().mean())
+        # Messages are the longest text, so the column with the longest values comes first.
+        mean_lengths = {
+            column: messages[column].fillna("").astype(str).str.len().mean()
+            for column in text_options
+        }
+        text_options.sort(key=lambda column: -mean_lengths[column])
         text_column = st.selectbox(
             "Text column", text_options, help="The column that holds the message text."
         )
         date_column = st.selectbox(
             "Date column (optional)",
             [None, *messages.columns],
-            format_func=lambda c: "No dates" if c is None else c,
+            format_func=lambda column: "No dates" if column is None else column,
             help="If each message has a date, pick its column to see trends by month.",
         )
 
@@ -152,7 +161,7 @@ texts = messages[text_column].fillna("").astype(str)
 
 
 @st.cache_data(show_spinner="Finding themes...")
-def run(texts: tuple[str, ...], n_themes: int, method: str):
+def find_named_themes(texts: tuple[str, ...], n_themes: int, method: str):
     """Find themes and return the labels, the named theme table, and example messages."""
     found = themes.find_themes(list(texts), n_themes, method=method, min_df=2)
     table = themes.label_themes(found)
@@ -161,7 +170,7 @@ def run(texts: tuple[str, ...], n_themes: int, method: str):
 
 
 try:
-    labels, table, examples = run(tuple(texts), n_themes, method)
+    labels, table, examples = find_named_themes(tuple(texts), n_themes, method)
 except (ValueError, ZeroDivisionError):
     st.error(
         "There are too few messages or words to find this many themes. Check that the Text "
@@ -197,13 +206,13 @@ with results():
             st.info("Pick a date column to see how each theme changes over time.")
         else:
             dates = pd.to_datetime(messages[date_column], errors="coerce", format="mixed")
-            known = dates.notna()
-            if known.sum() < 2:
+            has_date = dates.notna()
+            if has_date.sum() < 2:
                 st.warning(
                     "The date column has no dates this page can read, so there is no trend to show."
                 )
             else:
-                shares = themes.theme_trends(labels[known], dates[known], freq="M")
+                shares = themes.theme_trends(labels[has_date], dates[has_date], freq="M")
                 shares.columns = shares.columns.map(table["name"])
                 shares.index = shares.index.to_timestamp()
                 with chart_style():
@@ -215,21 +224,26 @@ with results():
                     ax.set_title("Each theme's share of messages, by month")
                     st.pyplot(fig)
                     plt.close(fig)
+
                 st.caption(
                     "Each line is one theme's share of the messages in each month. Each theme "
                     "has its own color and dash."
                 )
+
+                # Compare the first and last 3 months, or single months on a short history.
                 window = 3 if len(shares) >= 6 else 1
                 growth = themes.growth_table(shares, first=window, last=window)
                 st.dataframe(growth, width="stretch")
-                top = growth.index[0]
+
+                top_theme = growth.index[0]
                 months = "month" if window == 1 else f"{window} months"
-                change = growth.loc[top, "change (points)"]
+                change = growth.loc[top_theme, "change (points)"]
                 verb = "grew the most" if change > 0 else "shrank the least"
                 st.markdown(
-                    f"In plain words: **{top}** {verb}, by {change:+.1f} percentage points "
+                    f"In plain words: **{top_theme}** {verb}, by {change:+.1f} percentage points "
                     f"between the first and last {months}. A change of 1 or 2 points can be chance."
                 )
+
 look_for("feedback")
 
 closing("feedback")

@@ -52,21 +52,21 @@ def ink() -> str:
 @contextmanager
 def chart_style():
     """Draw the charts inside this block in the app's style."""
-    c = colors()
+    theme_colors = colors()
     palette_colors = palette()
     with mpl.rc_context(
         {
             "axes.prop_cycle": cycler(color=palette_colors) + cycler(linestyle=LINE_STYLES),
-            "figure.facecolor": c["backgroundColor"],
-            "axes.facecolor": c["backgroundColor"],
-            "savefig.facecolor": c["backgroundColor"],
-            "axes.edgecolor": c["borderColor"],
-            "axes.labelcolor": c["textColor"],
-            "axes.titlecolor": c["textColor"],
-            "text.color": c["textColor"],
-            "xtick.color": c["textColor"],
-            "ytick.color": c["textColor"],
-            "grid.color": c["borderColor"],
+            "figure.facecolor": theme_colors["backgroundColor"],
+            "axes.facecolor": theme_colors["backgroundColor"],
+            "savefig.facecolor": theme_colors["backgroundColor"],
+            "axes.edgecolor": theme_colors["borderColor"],
+            "axes.labelcolor": theme_colors["textColor"],
+            "axes.titlecolor": theme_colors["textColor"],
+            "text.color": theme_colors["textColor"],
+            "xtick.color": theme_colors["textColor"],
+            "ytick.color": theme_colors["textColor"],
+            "grid.color": theme_colors["borderColor"],
             "axes.grid": True,
             "grid.linewidth": 0.6,
             "axes.spines.top": False,
@@ -97,9 +97,13 @@ def cluster_scatter(scaled, labels, ax) -> None:
     coords = pca.fit_transform(scaled)
     names = np.asarray(labels).astype(str)
     palette_colors = palette()
-    for i, name in enumerate(sorted(set(names), key=lambda v: (len(v), v))):
+
+    # Sort "2" before "10", so the legend lists groups in number order.
+    group_names = sorted(set(names), key=lambda name: (len(name), name))
+    for i, name in enumerate(group_names):
         rows = coords[names == name]
-        color, marker = palette_colors[i % len(palette_colors)], MARKERS[i % len(MARKERS)]
+        color = palette_colors[i % len(palette_colors)]
+        marker = MARKERS[i % len(MARKERS)]
         ax.scatter(*rows.T, s=16, alpha=0.55, color=color, marker=marker, label=name)
         ax.annotate(
             name,
@@ -110,6 +114,7 @@ def cluster_scatter(scaled, labels, ax) -> None:
             color=colors()["backgroundColor"],
             bbox={"boxstyle": "circle", "facecolor": color, "edgecolor": ink()},
         )
+
     ratio = pca.explained_variance_ratio_
     ax.set_xlabel(f"strongest pattern ({ratio[0]:.0%} of the spread)")
     ax.set_ylabel(f"second pattern ({ratio[1]:.0%} of the spread)")
@@ -122,6 +127,7 @@ def fix_black(ax) -> None:
     for line in ax.get_lines():
         if mpl.colors.same_color(line.get_color(), "black"):
             line.set_color(ink())
+
     legend = ax.get_legend()
     if legend is not None:
         for handle in legend.legend_handles:
@@ -135,12 +141,18 @@ def push_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
     Bars that push up take the first palette color and bars that push down the second.
     Each bar also carries its signed value, so the chart reads without the colors.
     """
-    up, down = palette()[0], palette()[1]
-    labels, values = list(labels)[::-1], [float(v) for v in values][::-1]
-    bars = ax.barh(labels, values, color=[up if v >= 0 else down for v in values], height=0.6)
-    ax.bar_label(bars, labels=[f"{v:+.1f}" for v in values], padding=3, color=ink())
+    up_color, down_color = palette()[0], palette()[1]
+
+    # barh draws the first bar at the bottom, so reverse to put the first one on top.
+    labels = list(labels)[::-1]
+    values = [float(value) for value in values][::-1]
+    bar_colors = [up_color if value >= 0 else down_color for value in values]
+    bars = ax.barh(labels, values, color=bar_colors, height=0.6)
+    ax.bar_label(bars, labels=[f"{value:+.1f}" for value in values], padding=3, color=ink())
     ax.axvline(0, color=ink(), linewidth=1, linestyle="-")
-    reach = max((abs(v) for v in values), default=1) or 1
+
+    # Center zero, with room on both sides for the value labels.
+    reach = max((abs(value) for value in values), default=1) or 1
     ax.set_xlim(-reach * 1.35, reach * 1.35)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel(xlabel)
@@ -149,9 +161,10 @@ def push_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
 
 def rank_bars(ax, labels, values, *, xlabel: str, title: str) -> None:
     """Draw horizontal bars for a ranking, the largest on top, each with its value."""
-    labels, values = list(labels)[::-1], [float(v) for v in values][::-1]
+    labels = list(labels)[::-1]
+    values = [float(value) for value in values][::-1]
     bars = ax.barh(labels, values, color=palette()[0], height=0.6)
-    ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], padding=3, color=ink())
+    ax.bar_label(bars, labels=[f"{value:.1f}" for value in values], padding=3, color=ink())
     ax.set_xlim(0, max(values, default=1) * 1.2 or 1)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel(xlabel)

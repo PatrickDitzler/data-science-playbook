@@ -40,13 +40,16 @@ def data_source(name: str) -> str:
     rows = len(frame)
     if not settings.FAST and entry.is_cached() and not is_stand_in(frame):
         return f"Data: the full dataset, {rows:,} rows, saved on this computer in data/raw."
+
     kind = "stand-in data with the same columns" if is_stand_in(frame) else "a small sample"
-    get = (
+    how_to_get = (
         "The full data may not be shared, so bring your own copy (see docs/data-sources.md)."
         if entry.kind == "local"
         else f"For the full data, run `{entry.how_to_get()}`."
     )
-    return f"Data: {kind}, {rows:,} rows, because the full data is not on this computer. {get}"
+    return (
+        f"Data: {kind}, {rows:,} rows, because the full data is not on this computer. {how_to_get}"
+    )
 
 
 # Survival model
@@ -66,7 +69,8 @@ def train_survival_model():
     titanic = dataset("titanic")
     X = titanic[SURVIVAL_FEATURES].astype({"pclass": "string", "sex": "string"})
     y = titanic["survived"].astype(int)
-    prep = ColumnTransformer(
+
+    preprocessor = ColumnTransformer(
         [
             (
                 "age",
@@ -78,7 +82,8 @@ def train_survival_model():
             ("cat", OneHotEncoder(handle_unknown="ignore"), ["sex", "pclass"]),
         ]
     )
-    model = Pipeline([("prep", prep), ("model", LogisticRegression(max_iter=1000))])
+    model = Pipeline([("prep", preprocessor), ("model", LogisticRegression(max_iter=1000))])
+
     # Accuracy on passengers held out from training: 5 rounds, each holding out a fifth.
     held_out_accuracy = cross_val_score(model, X, y, cv=5, scoring="accuracy").mean()
     model.fit(X, y)
@@ -135,13 +140,13 @@ def survival_why(age: float, sex: str, pclass: int) -> dict:
     from dskit.explain import shap_row, shap_values_for
 
     model, background = survival_model(), survival_background()
-    result = shap_values_for(
+    explanation = shap_values_for(
         model, survival_row(age, sex, pclass), background=background, seed=settings.SEED
     )
     return {
-        "shap": shap_row(result, 0),
-        "base": result.base_value,
-        "chance": float(result.model_output[0]),
+        "shap": shap_row(explanation, 0),
+        "base": explanation.base_value,
+        "chance": float(explanation.model_output[0]),
     }
 
 
@@ -152,10 +157,10 @@ def survival_ranking() -> pd.DataFrame:
 
     passengers = survival_inputs(dataset("titanic"))
     sample = passengers.sample(min(len(passengers), SHAP_SAMPLE), random_state=settings.SEED)
-    result = shap_values_for(
+    explanation = shap_values_for(
         survival_model(), sample, background=survival_background(), seed=settings.SEED
     )
-    return shap_importance(result).assign(passengers=len(sample))
+    return shap_importance(explanation).assign(passengers=len(sample))
 
 
 # Income model
@@ -172,10 +177,12 @@ def train_income_model():
     from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
     adult = dataset("adult_income").copy()
-    for col in INCOME_CATEGORICAL:  # missing values become their own "nan" level
-        adult[col] = adult[col].astype("str")
+    for column in INCOME_CATEGORICAL:  # missing values become their own "nan" level
+        adult[column] = adult[column].astype("str")
+
     y = (adult["class"].astype("str").str.strip().str.rstrip(".") == ">50K").astype(int)
     X = adult[INCOME_NUMERIC + INCOME_CATEGORICAL]
+
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.3, random_state=settings.SEED, stratify=y
     )
@@ -209,6 +216,7 @@ def train_sentiment_model():
     train, test = train_test_split(
         reviews, test_size=0.2, random_state=settings.SEED, stratify=reviews["label"]
     )
+
     model = Pipeline(
         [
             ("tfidf", TfidfVectorizer(min_df=2, ngram_range=(1, 2), sublinear_tf=True)),
@@ -216,6 +224,7 @@ def train_sentiment_model():
         ]
     )
     model.fit(train["text"].astype(str), train["label"].astype(int))
+
     model.n_reviews_ = len(train)  # the page says how many reviews the model learned from
     model.n_test_ = len(test)
     model.test_accuracy_ = model.score(test["text"].astype(str), test["label"].astype(int))
@@ -230,14 +239,19 @@ def sentiment_model():
 
 def word_contributions(model, text: str, top: int = 10) -> pd.DataFrame:
     """Return the words in ``text`` that push the score most toward positive or negative."""
-    tfidf, clf = model.named_steps["tfidf"], model.named_steps["model"]
-    row = tfidf.transform([text])
-    names = tfidf.get_feature_names_out()
-    contrib = row.multiply(clf.coef_[0]).tocsr()
+    tfidf, classifier = model.named_steps["tfidf"], model.named_steps["model"]
+    text_vector = tfidf.transform([text])
+    terms = tfidf.get_feature_names_out()
+
+    # Each word's TF-IDF value times its weight. Only words in the text are stored.
+    contributions = text_vector.multiply(classifier.coef_[0]).tocsr()
     frame = pd.DataFrame(
-        {"term": names[contrib.indices], "contribution": contrib.data}
+        {"term": terms[contributions.indices], "contribution": contributions.data}
     ).sort_values("contribution")
-    frame["direction"] = frame["contribution"].map(lambda v: "positive" if v > 0 else "negative")
+    frame["direction"] = frame["contribution"].map(
+        lambda value: "positive" if value > 0 else "negative"
+    )
+
     picked = pd.concat([frame.head(top), frame.tail(top)]).drop_duplicates("term")
     return picked.sort_values("contribution", ascending=False).reset_index(drop=True)
 
