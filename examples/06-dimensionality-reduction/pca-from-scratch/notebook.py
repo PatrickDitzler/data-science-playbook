@@ -66,8 +66,8 @@ pd.set_option("display.precision", 4)
 # %%
 measures = ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"]
 penguins = load_dataset("penguins").dropna(subset=measures)
-table = penguins[measures].to_numpy(dtype=float)
-print(f"{len(penguins)} penguins, {table.shape[1]} measurements")
+penguin_values = penguins[measures].to_numpy(dtype=float)
+print(f"{len(penguins)} penguins, {penguin_values.shape[1]} measurements")
 
 # %% [markdown]
 # **Step 1: standardize.** A z-score says how many
@@ -84,9 +84,9 @@ print(f"{len(penguins)} penguins, {table.shape[1]} measurements")
 # z-scores with `np.cov`, the diagonal becomes `n/(n-1)` instead of exactly 1.
 
 # %%
-standardised = (table - table.mean(axis=0)) / table.std(axis=0, ddof=1)
-cov = np.cov(standardised, rowvar=False)  # rowvar=False: one variable per column
-pd.DataFrame(cov, index=measures, columns=measures)
+standardised = (penguin_values - penguin_values.mean(axis=0)) / penguin_values.std(axis=0, ddof=1)
+covariance = np.cov(standardised, rowvar=False)  # rowvar=False: one variable per column
+pd.DataFrame(covariance, index=measures, columns=measures)
 
 # %% [markdown]
 # **Steps 3 and 4: eigenvectors, sorted.** `np.linalg.eigh` is made for symmetric
@@ -94,7 +94,7 @@ pd.DataFrame(cov, index=measures, columns=measures)
 # from smallest to largest, so reverse both outputs to put the main direction first.
 
 # %%
-eigenvalues, eigenvectors = np.linalg.eigh(cov)
+eigenvalues, eigenvectors = np.linalg.eigh(covariance)
 eigenvalues, eigenvectors = eigenvalues[::-1], eigenvectors[:, ::-1]
 components = [f"PC{i + 1}" for i in range(len(eigenvalues))]
 print("eigenvalues, largest first:", eigenvalues.round(4))
@@ -107,10 +107,11 @@ pd.DataFrame(eigenvectors, index=measures, columns=components)
 
 # %%
 scores = standardised @ eigenvectors
+score_variance = scores.var(axis=0, ddof=1)
 share = pd.DataFrame(
     {
         "from eigenvalues": eigenvalues / eigenvalues.sum(),
-        "from score variance": scores.var(axis=0, ddof=1) / scores.var(axis=0, ddof=1).sum(),
+        "from score variance": score_variance / score_variance.sum(),
     },
     index=components,
 )
@@ -126,23 +127,23 @@ share
 # comparing.
 
 # %%
-sk = PCA().fit(standardised)
-sk_scores = sk.transform(standardised)
-check = pd.DataFrame(
+sklearn_pca = PCA().fit(standardised)
+sklearn_scores = sklearn_pca.transform(standardised)
+comparison = pd.DataFrame(
     {
-        "variance share (scikit-learn)": sk.explained_variance_ratio_,
+        "variance share (scikit-learn)": sklearn_pca.explained_variance_ratio_,
         "variance share (by hand)": eigenvalues / eigenvalues.sum(),
         "same scores as returned": [
-            np.allclose(sk_scores[:, i], scores[:, i]) for i in range(len(components))
+            np.allclose(sklearn_scores[:, i], scores[:, i]) for i in range(len(components))
         ],
         "same scores after sign alignment": [
-            np.allclose(align_signs(sk_scores[:, i], scores[:, i]), scores[:, i])
+            np.allclose(align_signs(sklearn_scores[:, i], scores[:, i]), scores[:, i])
             for i in range(len(components))
         ],
     },
     index=components,
 )
-check
+comparison
 
 # %%
 fig, ax = plt.subplots(figsize=(7, 5))
@@ -210,16 +211,17 @@ mpg = cars["mpg"].to_numpy(dtype=float)
 slope = np.cov(size_score, mpg)[0, 1] / np.var(size_score, ddof=1)
 intercept = mpg.mean() - slope * size_score.mean()
 
-line = LinearRegression().fit(size_score[:, None], mpg)
+sklearn_line = LinearRegression().fit(size_score[:, None], mpg)
+sklearn_slope, sklearn_intercept = sklearn_line.coef_[0], sklearn_line.intercept_
 print(f"by hand:      mpg = {intercept:.3f} {slope:+.3f} x size score")
-print(f"scikit-learn: mpg = {line.intercept_:.3f} {line.coef_[0]:+.3f} x size score")
-print("match:", np.isclose(slope, line.coef_[0]) and np.isclose(intercept, line.intercept_))
+print(f"scikit-learn: mpg = {sklearn_intercept:.3f} {sklearn_slope:+.3f} x size score")
+print("match:", np.isclose(slope, sklearn_slope) and np.isclose(intercept, sklearn_intercept))
 
 # %%
 fig, ax = plt.subplots(figsize=(7, 5))
 ax.scatter(size_score, mpg, alpha=0.5)
-grid = np.linspace(size_score.min(), size_score.max(), 50)
-ax.plot(grid, intercept + slope * grid, color="black")
+score_range = np.linspace(size_score.min(), size_score.max(), 50)
+ax.plot(score_range, intercept + slope * score_range, color="black")
 ax.set(xlabel="size score (PC1)", ylabel="miles per gallon",
        title="Fuel economy against the size score")  # fmt: skip
 plt.show()
@@ -243,19 +245,20 @@ plt.show()
 # %%
 print("rows sorted by model year:", cars["model_year"].is_monotonic_increasing)
 folds = KFold(n_splits=settings.CV_FOLDS, shuffle=True, random_state=settings.SEED)
+size_score_model = make_pipeline(StandardScaler(), PCA(n_components=1), LinearRegression())
 models = {
-    "size score (PC1 of four)": (car_columns, make_pipeline(StandardScaler(), PCA(n_components=1), LinearRegression())),
+    "size score (PC1 of four)": (car_columns, size_score_model),
     "weight alone": (["weight"], make_pipeline(StandardScaler(), LinearRegression())),
     "all four columns": (car_columns, make_pipeline(StandardScaler(), LinearRegression())),
-}  # fmt: skip
+}
 rows = {}
 for name, (columns, pipeline) in models.items():
     fitted = pipeline.fit(cars[columns], mpg)
-    cv = -cross_val_score(pipeline, cars[columns], mpg, cv=folds,
-                          scoring="neg_root_mean_squared_error")  # fmt: skip
+    cv_rmse = -cross_val_score(pipeline, cars[columns], mpg, cv=folds,
+                               scoring="neg_root_mean_squared_error")  # fmt: skip
     rows[name] = {
         "R-squared (in sample)": r2_score(mpg, fitted.predict(cars[columns])),
-        f"RMSE ({settings.CV_FOLDS}-fold CV, shuffled)": cv.mean(),
+        f"RMSE ({settings.CV_FOLDS}-fold CV, shuffled)": cv_rmse.mean(),
     }
 print(f"standard deviation of mpg: {mpg.std(ddof=1):.3f}")
 pd.DataFrame(rows).T

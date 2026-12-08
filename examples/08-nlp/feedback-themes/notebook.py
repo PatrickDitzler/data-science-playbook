@@ -180,16 +180,16 @@ examples
 # signal, so a real result has to beat it.
 
 # %%
-km = themes.find_themes(feedback["text"], N_THEMES, method="kmeans", seed=settings.SEED)
-km_table = themes.label_themes(km)
-km_table
+kmeans = themes.find_themes(feedback["text"], N_THEMES, method="kmeans", seed=settings.SEED)
+kmeans_table = themes.label_themes(kmeans)
+kmeans_table
 
 # %%
-agreement = adjusted_rand_score(nmf.labels, km.labels)
+agreement = adjusted_rand_score(nmf.labels, kmeans.labels)
 print(f"Agreement between the two methods (adjusted Rand index, 1 = identical): {agreement:.2f}")
 overlap = pd.crosstab(
     nmf.labels.map(nmf_table["name"]).rename("NMF theme"),
-    km.labels.map(km_table["name"]).rename("k-means theme"),
+    kmeans.labels.map(kmeans_table["name"]).rename("k-means theme"),
 )
 overlap
 
@@ -223,24 +223,26 @@ def best_match_share(labels_a, labels_b):
     return 100 * table.max(axis=1) / table.sum(axis=1)
 
 
-def stability_checks(texts, nmf_fit, km_fit):
+def stability_checks(texts, nmf_fit, kmeans_fit):
     """Per-theme match shares and overall adjusted Rand indexes for one set of texts."""
     half_shares, half_ari = [], []
     for split in range(settings.pick(1, 2)):
         rng = np.random.default_rng(settings.SEED + split)
         in_first = rng.permutation(len(texts)) < len(texts) // 2
+
         for half in (in_first, ~in_first):
-            part = texts[half].reset_index(drop=True)
-            refit = themes.find_themes(part, N_THEMES, method="nmf", seed=settings.SEED)
-            full = nmf_fit.labels[half].reset_index(drop=True)
-            half_shares.append(best_match_share(full, refit.labels))
-            half_ari.append(adjusted_rand_score(full, refit.labels))
+            half_texts = texts[half].reset_index(drop=True)
+            refit = themes.find_themes(half_texts, N_THEMES, method="nmf", seed=settings.SEED)
+            full_labels = nmf_fit.labels[half].reset_index(drop=True)
+            half_shares.append(best_match_share(full_labels, refit.labels))
+            half_ari.append(adjusted_rand_score(full_labels, refit.labels))
+
     shares = pd.DataFrame({
-        "k-means match %": best_match_share(nmf_fit.labels, km_fit.labels),
+        "k-means match %": best_match_share(nmf_fit.labels, kmeans_fit.labels),
         "half-sample match %": pd.concat(half_shares, axis=1).mean(axis=1),
     }).drop(index=0, errors="ignore")  # fmt: skip
     ari = {
-        "k-means vs NMF": adjusted_rand_score(nmf_fit.labels, km_fit.labels),
+        "k-means vs NMF": adjusted_rand_score(nmf_fit.labels, kmeans_fit.labels),
         "half-sample, lowest": min(half_ari),
         "half-sample, highest": max(half_ari),
     }
@@ -249,15 +251,15 @@ def stability_checks(texts, nmf_fit, km_fit):
 
 # Noise: the same words, shuffled across messages, each message keeping its length.
 word_lists = [text.split() for text in feedback["text"]]
-pool = np.array([word for words in word_lists for word in words])
-np.random.default_rng(settings.SEED).shuffle(pool)
-cuts = np.cumsum([len(words) for words in word_lists])[:-1]
-noise_texts = pd.Series([" ".join(chunk) for chunk in np.split(pool, cuts)])
+all_words = np.array([word for words in word_lists for word in words])
+np.random.default_rng(settings.SEED).shuffle(all_words)
+message_ends = np.cumsum([len(words) for words in word_lists])[:-1]
+noise_texts = pd.Series([" ".join(words) for words in np.split(all_words, message_ends)])
 noise_nmf = themes.find_themes(noise_texts, N_THEMES, method="nmf", seed=settings.SEED)
-noise_km = themes.find_themes(noise_texts, N_THEMES, method="kmeans", seed=settings.SEED)
+noise_kmeans = themes.find_themes(noise_texts, N_THEMES, method="kmeans", seed=settings.SEED)
 
-real_shares, real_ari = stability_checks(feedback["text"], nmf, km)
-noise_shares, noise_ari = stability_checks(noise_texts, noise_nmf, noise_km)
+real_shares, real_ari = stability_checks(feedback["text"], nmf, kmeans)
+noise_shares, noise_ari = stability_checks(noise_texts, noise_nmf, noise_kmeans)
 noise_rows = pd.DataFrame({
     "noise: lowest theme": noise_shares.min(),
     "noise: average theme": noise_shares.mean(),
@@ -376,12 +378,14 @@ mentions.round(1).T
 names_feature = lowered.str.contains("agents window|agent host", regex=True)
 periods = list(shares.index)
 breakdown = {}
-for label, chosen in [("first", periods[:window]), ("last", periods[-window:])]:
-    in_window = period.isin(chosen) & (nmf.labels > 0)
-    split = pd.crosstab(theme_names[in_window], names_feature[in_window]) / in_window.sum()
-    split = 100 * split.reindex(columns=[True, False], fill_value=0.0)
-    breakdown[f"{label} {window}: names a feature %"] = split[True]
-    breakdown[f"{label} {window}: does not %"] = split[False]
+for label, window_periods in [("first", periods[:window]), ("last", periods[-window:])]:
+    in_window = period.isin(window_periods) & (nmf.labels > 0)
+    feature_split = pd.crosstab(theme_names[in_window], names_feature[in_window])
+    feature_split = 100 * (feature_split / in_window.sum()).reindex(
+        columns=[True, False], fill_value=0.0
+    )
+    breakdown[f"{label} {window}: names a feature %"] = feature_split[True]
+    breakdown[f"{label} {window}: does not %"] = feature_split[False]
 pd.DataFrame(breakdown).round(1)
 
 # %% [markdown]

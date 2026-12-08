@@ -108,10 +108,15 @@ example = data.chat_prompt("<prompt goes here>", tokenizer)
 print(example + "sentiment: positive<|im_end|>")
 
 # %%
-prompt_tokens = pd.Series([len(ids) for ids in tokenizer(held_out["prompt"].tolist())["input_ids"]])
+prompt_ids = tokenizer(held_out["prompt"].tolist())["input_ids"]
+prompt_tokens = pd.Series([len(ids) for ids in prompt_ids])
 print(f"median prompt length: {prompt_tokens.median():.0f} tokens")
 pd.DataFrame(
-    {"share of prompts that fit": [(prompt_tokens <= n).mean() for n in (128, 256, 512)]},
+    {
+        "share of prompts that fit": [
+            (prompt_tokens <= max_tokens).mean() for max_tokens in (128, 256, 512)
+        ]
+    },
     index=pd.Index([128, 256, 512], name="max tokens"),
 )
 
@@ -129,17 +134,20 @@ pd.DataFrame(
 if settings.FAST:
     print(f"FAST mode: {TRAIN_ROWS} training pairs, max length {MAX_LENGTH}")
 else:
-    probe = lora.attach_lora(model, LORA_RANK)  # adapters only for timing; removed below
-    step_seconds = device.time_train_step(probe, BATCH_SIZE, MAX_LENGTH, task="causal_lm")
-    start = time.perf_counter()
-    lora.generate(probe, tokenizer, held_out["prompt"].iloc[:16], max_length=MAX_LENGTH,
+    timing_model = lora.attach_lora(model, LORA_RANK)  # adapters only for timing; removed below
+    step_seconds = device.time_train_step(timing_model, BATCH_SIZE, MAX_LENGTH, task="causal_lm")
+
+    # Time 16 answers, then scale to the held-out set answered twice (before and after)
+    start_time = time.perf_counter()
+    lora.generate(timing_model, tokenizer, held_out["prompt"].iloc[:16], max_length=MAX_LENGTH,
                   max_new_tokens=MAX_NEW_TOKENS)  # fmt: skip
-    answer_seconds = (time.perf_counter() - start) * 2 * len(held_out) / 16
-    model = probe.unload()  # back to the plain base model
-    estimate = answer_seconds + device.estimate_run_seconds(
+    answer_seconds = (time.perf_counter() - start_time) * 2 * len(held_out) / 16
+    model = timing_model.unload()  # back to the plain base model
+
+    estimated_seconds = answer_seconds + device.estimate_run_seconds(
         step_seconds, TRAIN_ROWS, BATCH_SIZE, EPOCHS
     )
-    print(f"estimated run: about {max(10, round(estimate / 600) * 10)} min")
+    print(f"estimated run: about {max(10, round(estimated_seconds / 600) * 10)} min")
 
 # training_split keeps the pool's label mix. Its 16 validation rows are not used here.
 train_reviews, _ = data.training_split(pool, TRAIN_ROWS, 16)
@@ -240,8 +248,8 @@ comparison[["valid_format", "readable", "accuracy", "accuracy_if_readable"]]
 
 # %%
 truth_names = held_out["response"].map(evaluate.parse_sentiment).to_numpy()
-parsed_before = [evaluate.parse_sentiment(a) for a in before]
-parsed_after = [evaluate.parse_sentiment(a) for a in after]
+parsed_before = [evaluate.parse_sentiment(answer) for answer in before]
+parsed_after = [evaluate.parse_sentiment(answer) for answer in after]
 intervals = pd.DataFrame(
     {
         "before (base model)": evaluate.accuracy_interval(parsed_before == truth_names),
@@ -276,15 +284,18 @@ bag_of_words.fit(train_reviews["text"].map(data.clean_review), train_reviews["la
 tfidf_pred = bag_of_words.predict(held_out_reviews["text"].map(data.clean_review))
 tfidf_names = np.where(tfidf_pred == 1, "positive", "negative")
 tfidf_interval = evaluate.accuracy_interval(tfidf_names == truth_names)
-versus = evaluate.paired_difference(truth_names, parsed_after, tfidf_names)
-print(f"adapter minus TF-IDF: {versus['difference']:+.3f} "
-      f"(95% interval {versus['low']:+.3f} to {versus['high']:+.3f}); "
-      f"only adapter right {versus['a_only']}, only TF-IDF right {versus['b_only']}, "
-      f"p = {versus['p_value']:.2g}")  # fmt: skip
-companion = json.loads(
-    (settings.ROOT / "examples/10-model-finetuning/sentiment-finetune/metrics.json").read_text()
-)["test_metrics"]["Fine-tuned DistilBERT (ours)"]["accuracy"]
-print(f"companion notebook, fine-tuned DistilBERT on its 1,000 test reviews: {companion:.1%}")
+adapter_vs_tfidf = evaluate.paired_difference(truth_names, parsed_after, tfidf_names)
+print(f"adapter minus TF-IDF: {adapter_vs_tfidf['difference']:+.3f} "
+      f"(95% interval {adapter_vs_tfidf['low']:+.3f} to {adapter_vs_tfidf['high']:+.3f}); "
+      f"only adapter right {adapter_vs_tfidf['a_only']}, "
+      f"only TF-IDF right {adapter_vs_tfidf['b_only']}, "
+      f"p = {adapter_vs_tfidf['p_value']:.2g}")  # fmt: skip
+
+companion_path = settings.ROOT / "examples/10-model-finetuning/sentiment-finetune/metrics.json"
+companion_metrics = json.loads(companion_path.read_text())["test_metrics"]
+companion_accuracy = companion_metrics["Fine-tuned DistilBERT (ours)"]["accuracy"]
+print(f"companion notebook, fine-tuned DistilBERT on its 1,000 test reviews: "
+      f"{companion_accuracy:.1%}")  # fmt: skip
 pd.DataFrame(
     {
         "TF-IDF + logistic regression (same 1,000 reviews)": tfidf_interval,
@@ -298,7 +309,7 @@ pd.DataFrame(
 # %%
 side_by_side = pd.DataFrame(
     {
-        "review": [p.split("Review: ", 1)[1][:150] + "..." for p in held_out["prompt"]],
+        "review": [prompt.split("Review: ", 1)[1][:150] + "..." for prompt in held_out["prompt"]],
         "expected": held_out["response"].to_numpy(),
         "before": before,
         "after": after,
@@ -309,10 +320,11 @@ side_by_side.sample(n=5, random_state=settings.SEED)
 # %%
 # A confusion matrix counts, for each true label, how many answers gave each label.
 print("After training, confusion matrix over the readable answers")
-parsed = pd.Series([evaluate.parse_sentiment(a) for a in after])
-valid_rows = parsed.notna().to_numpy()
-truth = held_out["label"].to_numpy()[valid_rows]
-evaluate.confusion_table(truth, (parsed[valid_rows] == "positive").astype(int).to_numpy())
+after_labels = pd.Series(parsed_after)
+valid_rows = after_labels.notna().to_numpy()
+true_labels = held_out["label"].to_numpy()[valid_rows]
+predicted_positive = (after_labels[valid_rows] == "positive").astype(int).to_numpy()
+evaluate.confusion_table(true_labels, predicted_positive)
 
 # %% [markdown]
 # ## Only the adapter is saved
@@ -328,14 +340,14 @@ evaluate.confusion_table(truth, (parsed[valid_rows] == "positive").astype(int).t
 
 # %%
 adapter_dir = device.resolve_output_dir(OUTPUT_DIR)
-adapter_mb = sum(f.stat().st_size for f in adapter_dir.glob("adapter_model*")) / 1e6
+adapter_mb = sum(path.stat().st_size for path in adapter_dir.glob("adapter_model*")) / 1e6
 base_mb = summary["total"] * 4 / 1e6
 print(f"adapter on disk: {adapter_mb:.1f} MB; base model in float32: about {base_mb:.0f} MB")
 
 reloaded, reloaded_tokenizer = lora.load_adapter(BASE_MODEL, OUTPUT_DIR)
-check = lora.generate(reloaded, reloaded_tokenizer, held_out["prompt"].iloc[:4],
-                      max_length=MAX_LENGTH, max_new_tokens=MAX_NEW_TOKENS)  # fmt: skip
-print("reloaded answers match:", check == after[:4])
+reloaded_answers = lora.generate(reloaded, reloaded_tokenizer, held_out["prompt"].iloc[:4],
+                                 max_length=MAX_LENGTH, max_new_tokens=MAX_NEW_TOKENS)  # fmt: skip
+print("reloaded answers match:", reloaded_answers == after[:4])
 
 # %% [markdown]
 # ## Save the metrics
@@ -351,12 +363,16 @@ metrics = {
     "lora_rank": LORA_RANK,
     "trainable_parameters": summary["trainable"],
     "total_parameters": summary["total"],
-    "before": {k: round(v, 4) for k, v in before_scores.items()},
-    "after": {k: round(v, 4) for k, v in after_scores.items()},
+    "before": {metric: round(value, 4) for metric, value in before_scores.items()},
+    "after": {metric: round(value, 4) for metric, value in after_scores.items()},
     "accuracy_interval_95": {
-        "before": [round(intervals.loc["before (base model)", c], 4) for c in ("low", "high")],
-        "after": [round(intervals.loc["after (base + LoRA)", c], 4) for c in ("low", "high")],
-        "tfidf_same_reviews": [round(tfidf_interval[c], 4) for c in ("low", "high")],
+        "before": [
+            round(intervals.loc["before (base model)", bound], 4) for bound in ("low", "high")
+        ],
+        "after": [
+            round(intervals.loc["after (base + LoRA)", bound], 4) for bound in ("low", "high")
+        ],
+        "tfidf_same_reviews": [round(tfidf_interval[bound], 4) for bound in ("low", "high")],
     },
     "tfidf_same_reviews_accuracy": round(tfidf_interval["accuracy"], 4),
 }

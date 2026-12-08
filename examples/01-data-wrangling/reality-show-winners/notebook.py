@@ -57,7 +57,7 @@ if settings.FAST:
 survivor = normalise_names(workbook)
 
 pd.DataFrame(
-    {name: {"rows": len(df), "columns": len(df.columns)} for name, df in survivor.items()}
+    {name: {"rows": len(sheet), "columns": len(sheet.columns)} for name, sheet in survivor.items()}
 ).T
 
 # %%
@@ -172,8 +172,8 @@ letter_tests = pd.DataFrame(
         "winners_with_letter": known_winners[letters].sum().to_numpy(),
         "expected": len(known_winners) * letter_share["all contestants"].to_numpy() / 100,
         "p_value": [
-            binomtest(int(known_winners[col].sum()), len(known_winners), share / 100).pvalue
-            for col, share in zip(letters, letter_share["all contestants"], strict=True)
+            binomtest(int(known_winners[letter].sum()), len(known_winners), share / 100).pvalue
+            for letter, share in zip(letters, letter_share["all contestants"], strict=True)
         ],
     },
     index=letter_share.index,
@@ -182,17 +182,17 @@ letter_tests.round(3)
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4.5))
-x = np.arange(len(letter_share))
+positions = np.arange(len(letter_share))
 ax.bar(
-    x - 0.2,
+    positions - 0.2,
     letter_share["all contestants"],
     width=0.4,
     label="all contestants",
     color="tab:blue",
 )
-ax.bar(x + 0.2, letter_share["winners"], width=0.4, label="winners", color="tab:orange")
+ax.bar(positions + 0.2, letter_share["winners"], width=0.4, label="winners", color="tab:orange")
 ax.axhline(50, color="grey", linewidth=0.8, linestyle="--")
-ax.set_xticks(x, letter_share.index)
+ax.set_xticks(positions, letter_share.index)
 ax.set_ylabel("% of people with the letter")
 ax.set_title("Personality components: winners vs everyone")
 ax.legend()
@@ -207,23 +207,29 @@ plt.show()
 
 # %%
 seasons_played = castaways.drop_duplicates(subset=["season", "castaway_id"])
-decade = pd.cut(seasons_played["age"], bins=[0, 29, 39, 49, 120],
+age_band = pd.cut(seasons_played["age"], bins=[0, 29, 39, 49, 120],
                 labels=["under 30", "30s", "40s", "50 and over"])  # fmt: skip
 is_winner = seasons_played["result"] == "Sole Survivor"
 age_share = pd.DataFrame(
     {
-        "all contestants": decade.value_counts(normalize=True, sort=False) * 100,
-        "winners": decade[is_winner].value_counts(normalize=True, sort=False) * 100,
+        "all contestants": age_band.value_counts(normalize=True, sort=False) * 100,
+        "winners": age_band[is_winner].value_counts(normalize=True, sort=False) * 100,
     }
 )
 age_share.round(1)
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4.5))
-x = np.arange(len(age_share))
-ax.bar(x - 0.2, age_share["all contestants"], width=0.4, label="all contestants", color="tab:blue")
-ax.bar(x + 0.2, age_share["winners"], width=0.4, label="winners", color="tab:orange")
-ax.set_xticks(x, age_share.index.astype(str))
+positions = np.arange(len(age_share))
+ax.bar(
+    positions - 0.2,
+    age_share["all contestants"],
+    width=0.4,
+    label="all contestants",
+    color="tab:blue",
+)
+ax.bar(positions + 0.2, age_share["winners"], width=0.4, label="winners", color="tab:orange")
+ax.set_xticks(positions, age_share.index.astype(str))
 ax.set_xlabel("Age band")
 ax.set_ylabel("%")
 ax.set_title("Age at time of play: winners vs everyone")
@@ -236,20 +242,20 @@ plt.show()
 # look at five gaps here, so one of them could pass the 0.05 bar by luck alone.
 
 # %%
-winner_bands = decade[is_winner].dropna()
+winner_bands = age_band[is_winner].dropna()
 n_winners = len(winner_bands)
 band_groups = {str(band): [band] for band in age_share.index}
 band_groups["40 and over"] = ["40s", "50 and over"]
 age_tests = []
 for label, bands in band_groups.items():
     expected_share = age_share.loc[bands, "all contestants"].sum() / 100
-    count = int(winner_bands.isin(bands).sum())
+    winners_in_band = int(winner_bands.isin(bands).sum())
     age_tests.append(
         {
             "band": label,
-            "winners": count,
+            "winners": winners_in_band,
             "expected": n_winners * expected_share,
-            "p_value": binomtest(count, n_winners, expected_share).pvalue,
+            "p_value": binomtest(winners_in_band, n_winners, expected_share).pvalue,
         }
     )
 pd.DataFrame(age_tests).set_index("band").round(3)

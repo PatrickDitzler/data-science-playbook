@@ -87,11 +87,11 @@ def target(X):
 
 
 # Fixed starting values so you can follow every number by hand. Biases start at zero.
-start = dict(zip(PARAM_NAMES, [0.2, -0.1, -0.3, 0.4, 0.1, 0.3,
-                               0.0, 0.0, 0.5, -0.4, 0.0], strict=True))  # fmt: skip
-# Learning rate: how big a step each update takes. Too big overshoots, too small crawls.
-lr = 0.02
-pd.Series(start).to_frame("starting value").T
+start_params = dict(zip(PARAM_NAMES, [0.2, -0.1, -0.3, 0.4, 0.1, 0.3,
+                                      0.0, 0.0, 0.5, -0.4, 0.0], strict=True))  # fmt: skip
+# How big a step each update takes. Too big overshoots, too small crawls.
+learning_rate = 0.02
+pd.Series(start_params).to_frame("starting value").T
 
 # %% [markdown]
 # ## One sample, step by step
@@ -102,13 +102,13 @@ pd.Series(start).to_frame("starting value").T
 # %%
 x = np.array([0.8, -0.6, 1.2])
 y = float(target(x)[0])
-p = start
+params = start_params
 
 # Keep z, the value before tanh, because the derivatives need it.
-z1 = p["v11"] * x[0] + p["v21"] * x[1] + p["v31"] * x[2] + p["c1"]
-z2 = p["v12"] * x[0] + p["v22"] * x[1] + p["v32"] * x[2] + p["c2"]
+z1 = params["v11"] * x[0] + params["v21"] * x[1] + params["v31"] * x[2] + params["c1"]
+z2 = params["v12"] * x[0] + params["v22"] * x[1] + params["v32"] * x[2] + params["c2"]
 h1, h2 = np.tanh(z1), np.tanh(z2)
-out = p["u1"] * h1 + p["u2"] * h2 + p["c0"]
+out = params["u1"] * h1 + params["u2"] * h2 + params["c0"]
 loss_before = (out - y) ** 2
 
 print(f"z = ({z1:.3f}, {z2:.3f})   h = ({h1:.3f}, {h2:.3f})")
@@ -122,8 +122,8 @@ print(f"prediction = {out:.4f}, target = {y:.4f}, loss = {loss_before:.4f}")
 
 # %%
 d_out = 2 * (out - y)
-d_z1 = d_out * p["u1"] * tanh_slope(z1)
-d_z2 = d_out * p["u2"] * tanh_slope(z2)
+d_z1 = d_out * params["u1"] * tanh_slope(z1)
+d_z2 = d_out * params["u2"] * tanh_slope(z2)
 
 by_hand = {
     "v11": d_z1 * x[0], "v12": d_z2 * x[0],
@@ -136,7 +136,7 @@ by_hand = {
 gradient_check = pd.DataFrame(
     {
         "chain rule": by_hand,
-        "finite difference": finite_difference_gradients(start, *x, y),
+        "finite difference": finite_difference_gradients(start_params, *x, y),
     }
 )
 gradient_check["abs difference"] = (
@@ -146,13 +146,15 @@ gradient_check
 
 # %%
 # Step each parameter against its gradient: new = old - learning rate * gradient.
-updated = {k: start[k] - lr * by_hand[k] for k in PARAM_NAMES}
+updated = {name: start_params[name] - learning_rate * by_hand[name] for name in PARAM_NAMES}
 loss_after = (predict_one(updated, *x)["out"] - y) ** 2
 print(f"loss on this sample before the update: {loss_before:.4f}, after: {loss_after:.4f}")
 
 # The library's training loop must make exactly the same update on this one sample.
-from_loop, _ = sgd_by_name(x[None, :], [y], 1, start, lr)
-same = np.allclose([updated[k] for k in PARAM_NAMES], [from_loop[k] for k in PARAM_NAMES])
+from_loop, _ = sgd_by_name(x[None, :], [y], 1, start_params, learning_rate)
+same = np.allclose(
+    [updated[name] for name in PARAM_NAMES], [from_loop[name] for name in PARAM_NAMES]
+)
 print("hand update equals one step of sgd_by_name:", same)
 
 # %% [markdown]
@@ -171,9 +173,9 @@ X = rng.standard_normal((200, 3))
 y_train = target(X)
 epochs = settings.pick(5, 100)
 
-t0 = time.perf_counter()
-params_named, history_named = sgd_by_name(X, y_train, epochs, start, lr)
-named_seconds = time.perf_counter() - t0
+start_time = time.perf_counter()
+params_named, history_named = sgd_by_name(X, y_train, epochs, start_params, learning_rate)
+named_seconds = time.perf_counter() - start_time
 print(f"mean loss: first epoch {history_named[0]:.4f}, last epoch {history_named[-1]:.6f}")
 
 # %%
@@ -200,15 +202,16 @@ plt.show()
 # the named version.
 
 # %%
-t0 = time.perf_counter()
-params_arrays, history_arrays = sgd_with_arrays(X, y_train, epochs, start, lr)
-array_seconds = time.perf_counter() - t0
+start_time = time.perf_counter()
+params_arrays, history_arrays = sgd_with_arrays(X, y_train, epochs, start_params, learning_rate)
+array_seconds = time.perf_counter() - start_time
 
-agree = np.allclose([params_named[k] for k in PARAM_NAMES],
-                    [params_arrays[k] for k in PARAM_NAMES]) and np.allclose(
-    history_named, history_arrays)  # fmt: skip
+same_params = np.allclose(
+    [params_named[name] for name in PARAM_NAMES], [params_arrays[name] for name in PARAM_NAMES]
+)
+agree = same_params and np.allclose(history_named, history_arrays)
 print("named and array results agree:", agree)
-pd.DataFrame({"start": start, "named": params_named, "arrays": params_arrays}).T
+pd.DataFrame({"start": start_params, "named": params_named, "arrays": params_arrays}).T
 
 # %%
 pd.DataFrame(
@@ -235,11 +238,11 @@ pd.DataFrame(
 # copies `0.5 * x3` uses mostly `x3`.
 
 # %%
-m = to_arrays(params_arrays)
+trained = to_arrays(params_arrays)
 weights = pd.DataFrame(
-    m["V"].T, index=["unit 1", "unit 2"], columns=["from x1", "from x2", "from x3"]
+    trained["V"].T, index=["unit 1", "unit 2"], columns=["from x1", "from x2", "from x3"]
 )
-weights["to output"] = m["u"]
+weights["to output"] = trained["u"]
 weights
 
 # %% [markdown]
@@ -251,16 +254,20 @@ X_new = rng.standard_normal((1_000, 3))
 X_wide = 2 * rng.standard_normal((1_000, 3))
 test_rows = {}
 for name, inputs in [("same range as training", X_new), ("twice as wide", X_wide)]:
-    errors = (predict(m, inputs) - target(inputs)) ** 2
-    test_rows[name] = {"mean squared error": errors.mean(), "share of errors above 0.1": (errors > 0.1).mean()}  # fmt: skip
+    errors = (predict(trained, inputs) - target(inputs)) ** 2
+    test_rows[name] = {
+        "mean squared error": errors.mean(),
+        "share of errors above 0.1": (errors > 0.1).mean(),
+    }
 pd.DataFrame(test_rows).T
 
 # %%
 fig, ax = plt.subplots(figsize=(6, 4))
-grid = np.linspace(-6, 6, 200)
-line = np.column_stack([np.zeros_like(grid), np.zeros_like(grid), grid])
-ax.plot(grid, target(line), label="target: 0.5 * x3", color="black", linestyle="--")
-ax.plot(grid, predict(m, line), label="network")
+# Points along the x3 axis, with x1 = x2 = 0
+x3_values = np.linspace(-6, 6, 200)
+axis_points = np.column_stack([np.zeros_like(x3_values), np.zeros_like(x3_values), x3_values])
+ax.plot(x3_values, target(axis_points), label="target: 0.5 * x3", color="black", linestyle="--")
+ax.plot(x3_values, predict(trained, axis_points), label="network")
 ax.axvspan(-2, 2, color="grey", alpha=0.15, label="where most training x3 values lie")
 ax.set_xlabel("x3 (with x1 = x2 = 0)")
 ax.set_ylabel("Output")

@@ -76,12 +76,12 @@ def run(series, label, **options):
 # apart, so the last 3 years are forecast several times over.
 
 # %%
-air = load_dataset("air_passengers")
-air = air.assign(month=pd.to_datetime(air["month"])).set_index("month")["passengers"]
-air = air.astype(float).asfreq("MS")
+airline = load_dataset("air_passengers")
+airline = airline.assign(month=pd.to_datetime(airline["month"])).set_index("month")["passengers"]
+airline = airline.astype(float).asfreq("MS")
 air_options = {"horizon": 12, "period": 12, "n_lags": 12, "calendar": ["month"]}
 air_scores, air_forecasts = run(
-    air, "airline", n_origins=settings.pick(2, 8), step=3, **air_options
+    airline, "airline", n_origins=settings.pick(2, 8), step=3, **air_options
 )
 air_scores
 
@@ -118,7 +118,9 @@ daily_scores
 
 # %%
 rows = {}
-for label, series, options in [("airline", air, air_options), ("daily", daily, daily_options)]:
+series_options = [("airline", airline, air_options), ("daily", daily, daily_options)]
+for label, series, options in series_options:
+    # The target is the change from the seasonal naive forecast
     change = feature_table(series, **options)["target"].dropna()
     rows[label] = {
         "average change": change.mean(),
@@ -137,7 +139,7 @@ pd.DataFrame(rows).T.round(1)
 # %%
 fig, axes = plt.subplots(2, 1, figsize=(10, 7))
 for ax, series, forecasts, title in [
-    (axes[0], air, air_forecasts, "Airline passengers, last origin"),
+    (axes[0], airline, air_forecasts, "Airline passengers, last origin"),
     (axes[1], daily, daily_forecasts, "Daily departures, last 3 origins"),
 ]:
     origins = (

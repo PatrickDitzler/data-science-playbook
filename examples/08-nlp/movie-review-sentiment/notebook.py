@@ -125,16 +125,17 @@ print(train_tokens[0][:25])
 
 y_train = train["label"].to_numpy()
 y_test = test["label"].to_numpy()
-train_positive = [t for t, y in zip(train_tokens, y_train) if y == 1]
-train_negative = [t for t, y in zip(train_tokens, y_train) if y == 0]
-test_positive = [t for t, y in zip(test_tokens, y_test) if y == 1]
-test_negative = [t for t, y in zip(test_tokens, y_test) if y == 0]
+train_positive = [tokens for tokens, label in zip(train_tokens, y_train) if label == 1]
+train_negative = [tokens for tokens, label in zip(train_tokens, y_train) if label == 0]
+test_positive = [tokens for tokens, label in zip(test_tokens, y_test) if label == 1]
+test_negative = [tokens for tokens, label in zip(test_tokens, y_test) if label == 0]
 
 results = {}
 predictions = {}
 
 
 def record(name, y_pred, seconds):
+    """Store a model's test predictions, accuracy, and training time."""
     predictions[name] = np.asarray(y_pred)
     results[name] = {"test accuracy": accuracy_score(y_test, y_pred), "train seconds": seconds}
 
@@ -146,16 +147,16 @@ def record(name, y_pred, seconds):
 # scikit-learn's perceptron gets the same dictionaries, turned into a table of numbers.
 
 # %%
-labelled_word_sets = classify.presence_features(train_negative, "neg") + classify.presence_features(
-    train_positive, "pos"
-)
+negative_word_sets = classify.presence_features(train_negative, "neg")
+positive_word_sets = classify.presence_features(train_positive, "pos")
+labelled_word_sets = negative_word_sets + positive_word_sets
 test_word_sets = classify.presence_features(test_tokens)
 
 start = time.perf_counter()
 nltk_bayes = NaiveBayesClassifier.train(labelled_word_sets)
 seconds = time.perf_counter() - start
 nltk_bayes_guesses = nltk_bayes.classify_many(test_word_sets)
-record("NLTK Naive Bayes", [1 if p == "pos" else 0 for p in nltk_bayes_guesses], seconds)
+record("NLTK Naive Bayes", [1 if guess == "pos" else 0 for guess in nltk_bayes_guesses], seconds)
 nltk_bayes.show_most_informative_features(10)
 
 # %%
@@ -192,18 +193,18 @@ print(f"{train_matrix.shape[1]:,} distinct words")
 
 # %%
 start = time.perf_counter()
-nb_weights = classify.naive_bayes(train_positive, train_negative, alpha=1.0)
-record("Naive Bayes (scratch, Laplace)", classify.predict(test_tokens, nb_weights),
+bayes_weights = classify.naive_bayes(train_positive, train_negative, alpha=1.0)
+record("Naive Bayes (scratch, Laplace)", classify.predict(test_tokens, bayes_weights),
        time.perf_counter() - start)  # fmt: skip
 
-nb_unsmoothed = classify.naive_bayes(train_positive, train_negative, alpha=0)
-record("Naive Bayes (scratch, no smoothing)", classify.predict(test_tokens, nb_unsmoothed), 0.0)
+bayes_unsmoothed = classify.naive_bayes(train_positive, train_negative, alpha=0)
+record("Naive Bayes (scratch, no smoothing)", classify.predict(test_tokens, bayes_unsmoothed), 0.0)
 
-one_sided = sum(1 for w in nb_unsmoothed.values() if -np.inf in w)
-print(f"words seen in only one class: {one_sided:,} of {len(nb_unsmoothed):,}")
-print(
-    f"training accuracy with smoothing: {classify.accuracy(train_positive, train_negative, nb_weights):.3f}"
-)
+# A word with weight minus infinity in one class was never seen in that class
+one_sided = sum(1 for class_weights in bayes_unsmoothed.values() if -np.inf in class_weights)
+print(f"words seen in only one class: {one_sided:,} of {len(bayes_unsmoothed):,}")
+train_accuracy = classify.accuracy(train_positive, train_negative, bayes_weights)
+print(f"training accuracy with smoothing: {train_accuracy:.3f}")
 
 # %% [markdown]
 # **Perceptron.** Each time the model gets a training review wrong, it shifts that
@@ -213,14 +214,16 @@ print(
 
 # %%
 start = time.perf_counter()
-p_weights, history = classify.perceptron(
+perceptron_weights, history = classify.perceptron(
     train_positive, train_negative, target_accuracy=0.90, max_epochs=settings.pick(3, 10),
     return_history=True,
 )  # fmt: skip
 record(
-    "Perceptron (scratch)", classify.predict(test_tokens, p_weights), time.perf_counter() - start
+    "Perceptron (scratch)",
+    classify.predict(test_tokens, perceptron_weights),
+    time.perf_counter() - start,
 )
-print("training accuracy by epoch:", [round(a, 3) for a in history])
+print("training accuracy by epoch:", [round(accuracy, 3) for accuracy in history])
 
 # %% [markdown]
 # ## TF-IDF and logistic regression
@@ -261,20 +264,22 @@ record(
 # the model download.
 
 # %%
-subset = test.groupby("label").sample(n=min(500, int(test["label"].value_counts().min())),
-                                      random_state=42).index  # fmt: skip
+per_class = min(500, int(test["label"].value_counts().min()))
+subset = test.groupby("label").sample(n=per_class, random_state=42).index
 transformer_pred = None
 if settings.FAST:
     print("FAST mode: skipping the transformer (needs a ~270 MB model download).")
 else:
-    from dskit.nlp import transformer as hf
+    from dskit.nlp import transformer
 
-    pipe = hf.load_sentiment_pipeline()
-    if pipe is None:
+    sentiment_pipeline = transformer.load_sentiment_pipeline()
+    if sentiment_pipeline is None:
         print("Transformer model unavailable: skipping this step.")
     else:
-        out = hf.predict_sentiment(test.loc[subset, "text"].tolist(), pipe, batch_size=16)
-        transformer_pred = out["label"]
+        scored = transformer.predict_sentiment(
+            test.loc[subset, "text"].tolist(), sentiment_pipeline, batch_size=16
+        )
+        transformer_pred = scored["label"]
         print(f"DistilBERT scored {len(subset):,} reviews")
 
 # %% [markdown]
@@ -309,15 +314,14 @@ if not settings.FAST and finetune_metrics.exists():
 table.sort_values("accuracy on subset", ascending=False)
 
 # %%
-best_classical = table.drop(index=[n for n in table.index if "DistilBERT" in n])[
-    "test accuracy"
-].idxmax()
+transformer_rows = [name for name in table.index if "DistilBERT" in name]
+best_classical = table.drop(index=transformer_rows)["test accuracy"].idxmax()
 panels = [(best_classical, predictions[best_classical][subset])]
 if transformer_pred is not None:
     panels.append(("DistilBERT (SST-2)", transformer_pred))
 fig, axes = plt.subplots(1, len(panels), figsize=(4.8 * len(panels), 4), squeeze=False)
-for ax, (name, pred) in zip(axes[0], panels):
-    confusion_heatmap(confusion_matrix(y_test[subset], pred), labels=["neg", "pos"],
+for ax, (name, predicted) in zip(axes[0], panels):
+    confusion_heatmap(confusion_matrix(y_test[subset], predicted), labels=["neg", "pos"],
                       title=f"{name}\n(1,000-review subset)", ax=ax)  # fmt: skip
 plt.tight_layout()
 plt.show()
@@ -334,7 +338,7 @@ plt.show()
 
 # %%
 word_counts = sum(classify.word_class_counts(train_positive, train_negative), start=Counter())
-classify.top_words(nb_weights, n=12, counts=word_counts, min_count=settings.pick(3, 300))
+classify.top_words(bayes_weights, n=12, counts=word_counts, min_count=settings.pick(3, 300))
 
 # %% [markdown]
 # ## Error analysis
@@ -355,12 +359,15 @@ LABEL = {0: "negative", 1: "positive"}
 
 
 def show_examples(mask, title, n=2):
-    idx = subset[mask][:n]
+    """Print the first n subset reviews where mask is True, with their top Naive Bayes words."""
     print(f"=== {title}: {mask.sum()} reviews")
-    for i in idx:
-        top = classify.contributions(test_tokens[i], nb_weights).head(6)
-        drivers = ", ".join(f"{w} ({c:+.1f})" for w, c in zip(top["word"], top["contribution"]))
-        print(f"\n[true: {LABEL[y_test[i]]}] {test.loc[i, 'text'][:400]}...")
+    for row in subset[mask][:n]:
+        top = classify.contributions(test_tokens[row], bayes_weights).head(6)
+        drivers = ", ".join(
+            f"{word} ({contribution:+.1f})"
+            for word, contribution in zip(top["word"], top["contribution"])
+        )
+        print(f"\n[true: {LABEL[y_test[row]]}] {test.loc[row, 'text'][:400]}...")
         print(f"  Naive Bayes drivers: {drivers}")
     print()
 
@@ -400,48 +407,52 @@ else:
 # %%
 test_proba = tfidf_model.predict_proba(test["text"])[:, 1]
 test_pred = (test_proba >= 0.5).astype(int)
-short = (test["text"].str.split().str.len() <= 120).to_numpy()
+is_short = (test["text"].str.split().str.len() <= 120).to_numpy()
 confidence = pd.Series(np.abs(test_proba - 0.5))
 picks = {
-    "confident positive": short & (test_pred == 1) & (y_test == 1),
-    "confident negative": short & (test_pred == 0) & (y_test == 0),
-    "confident but wrong": short & (test_pred != y_test),
+    "confident positive": is_short & (test_pred == 1) & (y_test == 1),
+    "confident negative": is_short & (test_pred == 0) & (y_test == 0),
+    "confident but wrong": is_short & (test_pred != y_test),
 }
 explain_rows = {name: int(confidence.where(mask, -1).idxmax()) for name, mask in picks.items()}
-explain_rows["borderline"] = int(confidence.where(short, np.inf).idxmin())
+explain_rows["borderline"] = int(confidence.where(is_short, np.inf).idxmin())
 LIME_SAMPLES = settings.pick(300, 1000)
 SEEDS = range(5)
 
 
-def lime_review(i, seed):
+def lime_review(row, seed):
     # Lowercased so LIME's words match the vectorizer's. The model lowercases anyway.
-    return explain.lime_text(tfidf_model.predict_proba, test.loc[i, "text"].lower(),
+    return explain.lime_text(tfidf_model.predict_proba, test.loc[row, "text"].lower(),
                              num_features=8, num_samples=LIME_SAMPLES, seed=seed)  # fmt: skip
 
 
-def lime_fit_r2(i, seed):
+def lime_fit_r2(row, seed):
     """R2 of LIME's local line for the same run (lime_text does not return it)."""
     explainer = LimeTextExplainer(random_state=seed, bow=True)
-    run = explainer.explain_instance(test.loc[i, "text"].lower(),
-                                     lambda texts: tfidf_model.predict_proba(list(texts)),
-                                     labels=(1,), num_features=8, num_samples=LIME_SAMPLES)  # fmt: skip
-    return run.score
+    explanation = explainer.explain_instance(
+        test.loc[row, "text"].lower(),
+        lambda texts: tfidf_model.predict_proba(list(texts)),
+        labels=(1,),
+        num_features=8,
+        num_samples=LIME_SAMPLES,
+    )
+    return explanation.score
 
 
 lime_tables, lime_summary = {}, {}
-for name, i in explain_rows.items():
-    runs = {seed: lime_review(i, seed) for seed in SEEDS}
+for name, row in explain_rows.items():
+    runs = {seed: lime_review(row, seed) for seed in SEEDS}
     agreement = explain.lime_stability(runs.get, SEEDS, top=5)["agreement"]
     lime_tables[name] = explain.lime_weight_spread(runs.get, SEEDS)
     lime_summary[name] = {
-        "review": i,
-        "true": LABEL[y_test[i]],
-        "P(positive)": test_proba[i],
+        "review": row,
+        "true": LABEL[y_test[row]],
+        "P(positive)": test_proba[row],
         "mean top-5 agreement": agreement.mean(),
         "worst pair of seeds": agreement.min(),
-        "local fit R2": np.mean([lime_fit_r2(i, seed) for seed in SEEDS]),
+        "local fit R2": np.mean([lime_fit_r2(row, seed) for seed in SEEDS]),
     }
-    print(f"{name}: {test.loc[i, 'text'][:300]}...")
+    print(f"{name}: {test.loc[row, 'text'][:300]}...")
 pd.DataFrame(lime_summary).T
 
 # %% [markdown]
@@ -451,7 +462,9 @@ pd.DataFrame(lime_summary).T
 # counts as weight 0 there.
 
 # %%
-pd.concat({name: table.head(8).set_index("word") for name, table in lime_tables.items()}).round(3)
+pd.concat(
+    {name: lime_table.head(8).set_index("word") for name, lime_table in lime_tables.items()}
+).round(3)
 
 # %% [markdown]
 # ### LIME against the model's own coefficients
@@ -486,16 +499,17 @@ def coefficient_words(text):
     return table.reindex(table["part"].abs().sort_values(ascending=False).index)
 
 
-additivity = max(
-    abs(logreg_step.intercept_[0] + coefficient_parts(test.loc[i, "text"])["part"].sum()
-        - tfidf_model.decision_function(test.loc[[i], "text"])[0])
-    for i in explain_rows.values()
-)  # fmt: skip
+gaps = []
+for row in explain_rows.values():
+    rebuilt = logreg_step.intercept_[0] + coefficient_parts(test.loc[row, "text"])["part"].sum()
+    log_odds = tfidf_model.decision_function(test.loc[[row], "text"])[0]
+    gaps.append(abs(rebuilt - log_odds))
+additivity = max(gaps)
 print(f"largest gap between intercept + parts and the model's log-odds: {additivity:.1e}")
 
 lime_vs_coefficients = {}
-for name, i in explain_rows.items():
-    coef_table = coefficient_words(test.loc[i, "text"])
+for name, row in explain_rows.items():
+    coef_table = coefficient_words(test.loc[row, "text"])
     lime_vs_coefficients[name] = {
         "LIME top 5 (mean of seeds)": ", ".join(lime_tables[name]["word"].head(5)),
         "coefficient top 5": ", ".join(coef_table["word"].head(5)),

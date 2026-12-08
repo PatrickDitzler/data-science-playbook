@@ -109,18 +109,18 @@ n_restarts = settings.pick(3, 10)
 elbow_table = elbow_data(hr_scaled, range(1, 11), n_init=n_restarts)
 
 # %%
-silhouette_df = silhouette_by_k(hr_scaled, range(2, 11), n_init=n_restarts)
+silhouettes = silhouette_by_k(hr_scaled, range(2, 11), n_init=n_restarts)
 
 fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
 elbow_plot(elbow_table, ax=axes[0])
-axes[1].plot(silhouette_df["k"], silhouette_df["silhouette"], marker="o")
+axes[1].plot(silhouettes["k"], silhouettes["silhouette"], marker="o")
 axes[1].set_xlabel("Number of clusters (k)")
 axes[1].set_ylabel("Mean silhouette score")
 axes[1].set_title("Silhouette score by k", fontsize=13, fontweight="bold")
 plt.tight_layout()
 plt.show()
 
-elbow_table.merge(silhouette_df, on="k", how="left").set_index("k").T
+elbow_table.merge(silhouettes, on="k", how="left").set_index("k").T
 
 # %% [markdown]
 # ## k-means with four segments
@@ -130,11 +130,11 @@ elbow_table.merge(silhouette_df, on="k", how="left").set_index("k").T
 # the result.
 
 # %%
-k4 = kmeans_clusters(hr_scaled, 4, n_init=settings.pick(10, 1000))
+kmeans_labels = kmeans_clusters(hr_scaled, 4, n_init=settings.pick(10, 1000))
 
 print("Cluster sizes:")
-print(cluster_sizes(k4).to_string())
-print(f"Total within-cluster sum of squares: {k4.attrs['wss']:.1f}")
+print(cluster_sizes(kmeans_labels).to_string())
+print(f"Total within-cluster sum of squares: {kmeans_labels.attrs['wss']:.1f}")
 
 # %% [markdown]
 # ### How well separated are the segments?
@@ -148,24 +148,24 @@ print(f"Total within-cluster sum of squares: {k4.attrs['wss']:.1f}")
 # outsiders.
 
 # %%
-within_k4, between_k4 = distance_summary(hr_scaled, k4)
+kmeans_within, kmeans_between = distance_summary(hr_scaled, kmeans_labels)
 print("Average within-cluster distances:")
-print(within_k4.round(3).to_string())
+print(kmeans_within.round(3).to_string())
 print("\nAverage between-cluster distance matrix:")
-print(between_k4.round(3).to_string())
+print(kmeans_between.round(3).to_string())
 
 # %%
 # Size and tightness of each segment in one table (a lower distance is tighter)
 pd.DataFrame(
-    {"employees": cluster_sizes(k4), "average distance within": within_k4.round(3)}
+    {"employees": cluster_sizes(kmeans_labels), "average distance within": kmeans_within.round(3)}
 ).rename_axis("segment")
 
 # %%
 # The same ratio for every pair of segments. Each row uses that segment's within distance.
-separation_ratios(within_k4, between_k4).round(2)
+separation_ratios(kmeans_within, kmeans_between).round(2)
 
 # %%
-silhouette_summary(hr_scaled, k4).T
+silhouette_summary(hr_scaled, kmeans_labels).T
 
 # %% [markdown]
 # ### Is the split clearer than one made on noise?
@@ -193,31 +193,37 @@ silhouette_summary(hr_scaled, k4).T
 
 # %%
 rng = np.random.default_rng(42)
-n_rows, n_cols = hr_scaled.shape
+n_rows, n_columns = hr_scaled.shape
+gaussian_noise = pd.DataFrame(rng.normal(size=(n_rows, n_columns)), columns=columns)
+uniform_noise = pd.DataFrame(rng.uniform(size=(n_rows, n_columns)), columns=columns)
 compare_sets = {
     "employees": hr_scaled,
-    "Gaussian noise": scale_frame(pd.DataFrame(rng.normal(size=(n_rows, n_cols)), columns=columns)),
-    "uniform noise": scale_frame(pd.DataFrame(rng.uniform(size=(n_rows, n_cols)), columns=columns)),
+    "Gaussian noise": scale_frame(gaussian_noise),
+    "uniform noise": scale_frame(uniform_noise),
 }
 compare_sets["shuffled columns"] = scale_frame(
-    pd.DataFrame({c: rng.permutation(hr_numbers[c].to_numpy()) for c in columns})
+    pd.DataFrame({column: rng.permutation(hr_numbers[column].to_numpy()) for column in columns})
 )
-scaled_cov = np.cov(hr_scaled.to_numpy().T)
+scaled_covariance = np.cov(hr_scaled.to_numpy().T)
 compare_sets["correlated Gaussian"] = scale_frame(
     pd.DataFrame(
-        rng.multivariate_normal(np.zeros(n_cols), scaled_cov, size=n_rows), columns=columns
+        rng.multivariate_normal(np.zeros(n_columns), scaled_covariance, size=n_rows),
+        columns=columns,
     )
 )
 
 noise_rows = {}
-for name, data in compare_sets.items():
-    labels = k4 if name == "employees" else kmeans_clusters(data, 4, n_init=n_restarts)
-    ratios = separation_ratios(*distance_summary(data, labels)).to_numpy()
+for name, dataset in compare_sets.items():
+    if name == "employees":
+        labels = kmeans_labels
+    else:
+        labels = kmeans_clusters(dataset, 4, n_init=n_restarts)
+    ratios = separation_ratios(*distance_summary(dataset, labels)).to_numpy()
     noise_rows[name] = {
         "lowest ratio": np.nanmin(ratios),
         "highest ratio": np.nanmax(ratios),
-        "mean silhouette": silhouette_score(data, labels),
-        "stability (ARI)": stability("k-means", data, k=4, runs=5),
+        "mean silhouette": silhouette_score(dataset, labels),
+        "stability (ARI)": stability("k-means", dataset, k=4, runs=5),
     }
 pd.DataFrame(noise_rows).T
 
@@ -234,16 +240,17 @@ pd.DataFrame(noise_rows).T
 print("Skewness of the raw columns:")
 print(hr_numbers.skew().round(2).to_string())
 
-logged_df = hr_numbers.assign(
+logged = hr_numbers.assign(
     MonthlyIncome=np.log(hr_numbers["MonthlyIncome"]),
     YearsAtCompany=np.log1p(hr_numbers["YearsAtCompany"]),
 )
-scaled_logged_df = scale_frame(logged_df)
-k4_log = kmeans_clusters(scaled_logged_df, 4, n_init=settings.pick(10, 100))
+scaled_logged = scale_frame(logged)
+log_labels = kmeans_clusters(scaled_logged, 4, n_init=settings.pick(10, 100))
 print()
-print(f"Adjusted Rand index, log run vs plain run: {adjusted_rand_score(k4, k4_log):.3f}")
-print(f"Mean silhouette of the log run: {silhouette_score(scaled_logged_df, k4_log):.3f}")
-pd.crosstab(k4, k4_log, rownames=["plain z-score"], colnames=["log then z-score"])
+print(f"Adjusted Rand index, log run vs plain run: "
+      f"{adjusted_rand_score(kmeans_labels, log_labels):.3f}")  # fmt: skip
+print(f"Mean silhouette of the log run: {silhouette_score(scaled_logged, log_labels):.3f}")
+pd.crosstab(kmeans_labels, log_labels, rownames=["plain z-score"], colnames=["log then z-score"])
 
 # %% [markdown]
 # ### What does each segment look like?
@@ -253,25 +260,26 @@ pd.crosstab(k4, k4_log, rownames=["plain z-score"], colnames=["log then z-score"
 # value of 1.00 means the same as a typical employee.
 
 # %%
-k4_profile = cluster_profile(hr_numbers, k4)
-k4_profile
+kmeans_profile = cluster_profile(hr_numbers, kmeans_labels)
+kmeans_profile
 
 # %%
-profile_vs_overall(k4_profile).round(2)
+profile_vs_overall(kmeans_profile).round(2)
 
 # %%
-means_only = k4_profile.drop(index="overall")
-for var in columns:
-    print(f"Highest {var}: cluster {means_only[var].idxmax()} ({means_only[var].max():,.1f})")
+means_only = kmeans_profile.drop(index="overall")
+for column in columns:
+    print(f"Highest {column}: cluster {means_only[column].idxmax()} "
+          f"({means_only[column].max():,.1f})")  # fmt: skip
 
 # %% [markdown]
 # Two columns that were not used for clustering help read the segments. Performance
 # rating is 3 (excellent) or 4 (outstanding). Job level runs from 1 to 5.
 
 # %%
-print(pd.crosstab(k4, staff["PerformanceRating"], margins=True).to_string())
+print(pd.crosstab(kmeans_labels, staff["PerformanceRating"], margins=True).to_string())
 print()
-print(pd.crosstab(k4, staff["JobLevel"], margins=True).to_string())
+print(pd.crosstab(kmeans_labels, staff["JobLevel"], margins=True).to_string())
 print()
 # Raise size against rating, for all employees
 pd.crosstab(
@@ -282,17 +290,19 @@ pd.crosstab(
 
 # %%
 rated_4 = staff["PerformanceRating"] == 4
-high_raise_cluster = hr_numbers.groupby(k4)["PercentSalaryHike"].mean().idxmax()
-in_high = k4 == high_raise_cluster
-print(f"Segment {high_raise_cluster}: {in_high.sum()} members, {(in_high & rated_4).sum()} rated 4")
+high_raise_cluster = hr_numbers.groupby(kmeans_labels)["PercentSalaryHike"].mean().idxmax()
+in_high_segment = kmeans_labels == high_raise_cluster
+high_and_rated_4 = (in_high_segment & rated_4).sum()
+print(f"Segment {high_raise_cluster}: {in_high_segment.sum()} members, "
+      f"{high_and_rated_4} rated 4")  # fmt: skip
 print(f"Share of all rating-4 staff in segment {high_raise_cluster}: "
-      f"{(in_high & rated_4).sum() / rated_4.sum():.1%}")  # fmt: skip
+      f"{high_and_rated_4 / rated_4.sum():.1%}")  # fmt: skip
 print(f"Members of segment {high_raise_cluster} with a raise under 20%: "
-      f"{(in_high & (staff['PercentSalaryHike'] < 20)).sum()}")  # fmt: skip
+      f"{(in_high_segment & (staff['PercentSalaryHike'] < 20)).sum()}")  # fmt: skip
 
 # %%
 # PCs (principal components, from PCA) are the two directions in which employees differ most.
-pca_cluster_scatter(hr_scaled, k4, title="k-means segments on two PCs")
+pca_cluster_scatter(hr_scaled, kmeans_labels, title="k-means segments on two PCs")
 plt.show()
 
 # %% [markdown]
@@ -313,23 +323,23 @@ dendrogram_plot(ward_tree, k=4, title="Hierarchical clustering dendrogram (Ward)
 plt.show()
 
 # %%
-ward4 = cut_tree(ward_tree, 4, index=hr_scaled.index)
+ward_labels = cut_tree(ward_tree, 4, index=hr_scaled.index)
 
-print(cluster_sizes(ward4).to_string())
+print(cluster_sizes(ward_labels).to_string())
 
 # %%
-ward_profile = cluster_profile(hr_numbers, ward4)
+ward_profile = cluster_profile(hr_numbers, ward_labels)
 ward_profile
 
 # %%
-within_hcl, between_hcl = distance_summary(hr_scaled, ward4)
+ward_within, ward_between = distance_summary(hr_scaled, ward_labels)
 pd.DataFrame(
     {
-        "k-means": [silhouette_summary(hr_scaled, k4).loc["overall"].item(),
-                    within_k4.mean()],
+        "k-means": [silhouette_summary(hr_scaled, kmeans_labels).loc["overall"].item(),
+                    kmeans_within.mean()],
         "hierarchical": [
-            silhouette_summary(hr_scaled, ward4).loc["overall"].item(),
-            within_hcl.mean()],
+            silhouette_summary(hr_scaled, ward_labels).loc["overall"].item(),
+            ward_within.mean()],
     },
     index=["mean silhouette", "mean within-cluster distance"],
 )  # fmt: skip
@@ -339,21 +349,21 @@ pd.DataFrame(
 
 # %%
 # Rows are k-means segments, columns are hierarchical segments
-k4_vs_ward = cross_tab(k4, ward4)
-k4_vs_ward
+kmeans_vs_ward = cross_tab(kmeans_labels, ward_labels)
+kmeans_vs_ward
 
 # %%
 # For each k-means segment: the hierarchical segment it overlaps most, and by how much
-best_match_overlap(k4_vs_ward)
+best_match_overlap(kmeans_vs_ward)
 
 # %%
 # The other direction: for each hierarchical segment, its best k-means match
-best_match_overlap(k4_vs_ward.T)
+best_match_overlap(kmeans_vs_ward.T)
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(13, 5))
-pca_cluster_scatter(hr_scaled, k4, ax=axes[0], title="k-means")
-pca_cluster_scatter(hr_scaled, ward4, ax=axes[1], title="Ward")
+pca_cluster_scatter(hr_scaled, kmeans_labels, ax=axes[0], title="k-means")
+pca_cluster_scatter(hr_scaled, ward_labels, ax=axes[1], title="Ward")
 plt.tight_layout()
 plt.show()
 
@@ -377,8 +387,8 @@ methods_table
 default_size = max(10, round(0.02 * len(hr_scaled)))
 density_rows = []
 for min_samples in [None, 5, 1]:
-    found = HDBSCAN(min_cluster_size=default_size, min_samples=min_samples, copy=True)
-    found = found.fit_predict(hr_scaled.to_numpy())
+    density = HDBSCAN(min_cluster_size=default_size, min_samples=min_samples, copy=True)
+    found = density.fit_predict(hr_scaled.to_numpy())
     density_rows.append({
         "min_samples": "default (same as size)" if min_samples is None else min_samples,
         "groups found": len(set(found) - {-1}),

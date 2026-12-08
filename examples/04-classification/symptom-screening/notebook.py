@@ -97,9 +97,9 @@ print(f"{len(covid):,} tests")
 covid.info()
 
 # %%
-for col in covid.iloc[:, 2:].columns:
-    unique_values = covid[col].unique()
-    print(f"Unique values in {col}: {list(unique_values)}")
+for column in covid.iloc[:, 2:].columns:
+    unique_values = covid[column].unique()
+    print(f"Unique values in {column}: {list(unique_values)}")
 
 # %% [markdown]
 # Drop the few tests whose result is `other` (neither positive nor negative). Then look
@@ -192,8 +192,12 @@ features = symptom_cols + ["Sex", "Sex_unknown", "Known_contact"]
 rates = pd.DataFrame(
     {
         "share of tests with it": covid[features].mean(),
-        "positive rate if present": [covid.loc[covid[f] == 1, "Corona"].mean() for f in features],
-        "positive rate if absent": [covid.loc[covid[f] == 0, "Corona"].mean() for f in features],
+        "positive rate if present": [
+            covid.loc[covid[feature] == 1, "Corona"].mean() for feature in features
+        ],
+        "positive rate if absent": [
+            covid.loc[covid[feature] == 0, "Corona"].mean() for feature in features
+        ],
     }
 )
 rates
@@ -238,7 +242,7 @@ covid["period"] = np.select(
     ["train", "validation"],
     "test",
 )
-parts = {p: covid[covid["period"] == p] for p in ("train", "validation", "test")}
+parts = {period: covid[covid["period"] == period] for period in ("train", "validation", "test")}
 x_train, y_train = parts["train"][features], parts["train"]["Corona"]
 x_val, y_val = parts["validation"][features], parts["validation"]["Corona"]
 x_test, y_test = parts["test"][features], parts["test"]["Corona"]
@@ -278,11 +282,11 @@ num_features = len(features)
 
 model = build_dense_classifier(num_features, hidden=(128,), name="unweighted")
 
-hist = model.fit(
+history = model.fit(
     x_train, y_train, validation_data=(x_val, y_val),
     epochs=settings.pick(2, 10), batch_size=100, verbose=0,
 )  # fmt: skip
-plot_history(hist, "accuracy", title="Unweighted network: accuracy")
+plot_history(history, "accuracy", title="Unweighted network: accuracy")
 plt.show()
 
 
@@ -297,8 +301,8 @@ def screening_metrics(y_true, y_pred):
 
 
 labels = ["Negative", "Positive"]
-p_test_unweighted = predict_proba(model, x_test)
-y_predicted = (p_test_unweighted >= 0.5).astype(int)
+test_proba_unweighted = predict_proba(model, x_test)
+y_predicted = (test_proba_unweighted >= 0.5).astype(int)
 print(pd.Series(screening_metrics(y_test, y_predicted)).round(4).to_string())
 confusion_heatmap(confusion_matrix(y_test, y_predicted), labels, title="Unweighted (test set)")
 plt.show()
@@ -321,14 +325,14 @@ plt.show()
 n_classes = 2  # positive or negative
 n_samples = len(y_train)
 
-neg_freq = sum(y_train == 0)
-pos_freq = sum(y_train == 1)
+n_negative = sum(y_train == 0)
+n_positive = sum(y_train == 1)
 
 class_weights = {
-    0: n_samples / (n_classes * neg_freq),
-    1: n_samples / (n_classes * pos_freq),
+    0: n_samples / (n_classes * n_negative),
+    1: n_samples / (n_classes * n_positive),
 }
-print({k: round(v, 3) for k, v in class_weights.items()})
+print({label: round(weight, 3) for label, weight in class_weights.items()})
 assert class_weights == balanced_class_weights(y_train.astype(int))
 
 # %% [markdown]
@@ -343,7 +347,7 @@ callback = early_stopping(monitor="val_loss", patience=5, restore_best_weights=T
 
 weighted_model = build_dense_classifier(num_features, hidden=(128,), name="class_weighted")
 
-hist = weighted_model.fit(
+history = weighted_model.fit(
     x_train, y_train,
     validation_data=(x_val, y_val),
     epochs=settings.pick(2, 20),
@@ -352,13 +356,13 @@ hist = weighted_model.fit(
     callbacks=[callback],
     verbose=0,
 )  # fmt: skip
-print(f"trained {epochs_run(hist)} epochs")
-plot_history(hist, "loss", title="Class-weighted network: loss")
+print(f"trained {epochs_run(history)} epochs")
+plot_history(history, "loss", title="Class-weighted network: loss")
 plt.show()
 
 # %%
-p_test_weighted = predict_proba(weighted_model, x_test)
-y_predicted_weighted = (p_test_weighted >= 0.5).astype(int)
+test_proba_weighted = predict_proba(weighted_model, x_test)
+y_predicted_weighted = (test_proba_weighted >= 0.5).astype(int)
 print(pd.Series(screening_metrics(y_test, y_predicted_weighted)).round(4).to_string())
 confusion_heatmap(
     confusion_matrix(y_test, y_predicted_weighted), labels, title="Class-weighted (test set)"
@@ -388,51 +392,54 @@ train_keys = x_train.astype(int).astype(str).agg("".join, axis=1)
 lookup = y_train.groupby(train_keys.to_numpy()).mean()
 
 
-def lookup_proba(x):
-    keys = x.astype(int).astype(str).agg("".join, axis=1)
+def lookup_proba(rows):
+    keys = rows.astype(int).astype(str).agg("".join, axis=1)
     return keys.map(lookup).fillna(y_train.mean()).to_numpy()
 
 
 scorers = {
     "lookup table": lookup_proba,
-    "unweighted": lambda x: predict_proba(model, x),
-    "class-weighted": lambda x: predict_proba(weighted_model, x),
+    "unweighted": lambda rows: predict_proba(model, rows),
+    "class-weighted": lambda rows: predict_proba(weighted_model, rows),
 }
-grid = np.round(np.arange(0.01, 1.0, 0.01), 2)
+threshold_grid = np.round(np.arange(0.01, 1.0, 0.01), 2)
 chosen = {}
-for name, score in scorers.items():
-    table = threshold_table(y_val, score(x_val), grid)
+for name, scorer in scorers.items():
+    table = threshold_table(y_val, scorer(x_val), threshold_grid)
     table["cost"] = MISS_COST * table["fn"] + table["fp"]
     chosen[name] = table.loc[table["cost"].idxmin(), "threshold"]
 pd.Series(chosen, name="threshold chosen on validation")
 
 # %%
-p_test_lookup = lookup_proba(x_test)
-rule = (x_test[symptom_cols].sum(axis=1) > 0) | (x_test["Known_contact"] == 1)
+test_proba_lookup = lookup_proba(x_test)
+rule_flags = (x_test[symptom_cols].sum(axis=1) > 0) | (x_test["Known_contact"] == 1)
 
 predictions = {
     "always negative": np.zeros(len(y_test), dtype=int),
-    "rule: any symptom or known exposure": rule.astype(int).to_numpy(),
+    "rule: any symptom or known exposure": rule_flags.astype(int).to_numpy(),
     f"lookup table, threshold {chosen['lookup table']:.2f}": (
-        p_test_lookup >= chosen["lookup table"]
+        test_proba_lookup >= chosen["lookup table"]
     ).astype(int),
     "unweighted, threshold 0.5": y_predicted,
     "class-weighted, threshold 0.5": y_predicted_weighted,
     f"unweighted, threshold {chosen['unweighted']:.2f}": (
-        p_test_unweighted >= chosen["unweighted"]
+        test_proba_unweighted >= chosen["unweighted"]
     ).astype(int),
     f"class-weighted, threshold {chosen['class-weighted']:.2f}": (
-        p_test_weighted >= chosen["class-weighted"]
+        test_proba_weighted >= chosen["class-weighted"]
     ).astype(int),
 }
 comparison = pd.DataFrame(
-    {name: screening_metrics(y_test, pred) for name, pred in predictions.items()}
+    {name: screening_metrics(y_test, predicted) for name, predicted in predictions.items()}
 ).T
-for name, pred in predictions.items():
-    tn, fp, fn, tp = confusion_matrix(y_test, pred, labels=[0, 1]).ravel()
-    comparison.loc[name, "missed positives"] = fn
-    comparison.loc[name, "false alarms"] = fp
-    comparison.loc[name, "cost"] = MISS_COST * fn + fp
+for name, predicted in predictions.items():
+    _, false_alarms, missed_positives, _ = confusion_matrix(
+        y_test, predicted, labels=[0, 1]
+    ).ravel()
+    comparison.loc[name, "missed positives"] = missed_positives
+    comparison.loc[name, "false alarms"] = false_alarms
+    comparison.loc[name, "cost"] = MISS_COST * missed_positives + false_alarms
+
 comparison.astype({"missed positives": int, "false alarms": int, "cost": int})
 
 # %%
@@ -442,13 +449,13 @@ comparison.astype({"missed positives": int, "false alarms": int, "cost": int})
 pd.DataFrame(
     {
         "test ROC AUC": {
-            "lookup table": roc_auc_score(y_test, p_test_lookup),
-            "unweighted": roc_auc_score(y_test, p_test_unweighted),
-            "class-weighted": roc_auc_score(y_test, p_test_weighted),
+            "lookup table": roc_auc_score(y_test, test_proba_lookup),
+            "unweighted": roc_auc_score(y_test, test_proba_unweighted),
+            "class-weighted": roc_auc_score(y_test, test_proba_weighted),
         },
         "Spearman with class-weighted": {
-            "lookup table": spearmanr(p_test_lookup, p_test_weighted).statistic,
-            "unweighted": spearmanr(p_test_unweighted, p_test_weighted).statistic,
+            "lookup table": spearmanr(test_proba_lookup, test_proba_weighted).statistic,
+            "unweighted": spearmanr(test_proba_unweighted, test_proba_weighted).statistic,
             "class-weighted": 1.0,
         },
     }

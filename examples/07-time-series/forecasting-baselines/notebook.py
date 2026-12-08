@@ -114,9 +114,12 @@ yearly_in_sample = {
 }
 
 # The four measures, written out once for the moving average
-ma_errors = {f.__name__.upper(): f(yearly, yearly_in_sample["Moving average (n=3)"])
-             for f in (mae, mse, rmse, mape)}  # fmt: skip
-print("3-year moving average, in-sample:", {k: round(v, 1) for k, v in ma_errors.items()})
+moving_average_errors = {
+    metric.__name__.upper(): metric(yearly, yearly_in_sample["Moving average (n=3)"])
+    for metric in (mae, mse, rmse, mape)
+}
+rounded_errors = {name: round(value, 1) for name, value in moving_average_errors.items()}
+print("3-year moving average, in-sample:", rounded_errors)
 
 # %% [markdown]
 # ### Regression on time
@@ -171,15 +174,15 @@ def holdout_forecasts(train, test_index, *, n=3, alphas=(0.3, 0.7), trends=("lin
         forecasts[f"Exp. smoothing (alpha={alpha})"] = flat_forecast(
             exponential_smoothing(train, alpha=alpha), test_index
         )
-    labels = {"linear": "Linear trend", "quadratic": "Quadratic trend",
-              "seasonal": "Trend + seasonal", "log seasonal": "Log trend + seasonal"}  # fmt: skip
+    trend_labels = {"linear": "Linear trend", "quadratic": "Quadratic trend",
+                    "seasonal": "Trend + seasonal", "log seasonal": "Log trend + seasonal"}  # fmt: skip
     for kind in trends:
         if kind == "log seasonal":
             # Fit trend + seasonal dummies to log values, then exponentiate back
             log_model = fit_trend(np.log(train), "seasonal", period=period)
-            forecasts[labels[kind]] = np.exp(log_model.forecast(steps))
+            forecasts[trend_labels[kind]] = np.exp(log_model.forecast(steps))
         else:
-            forecasts[labels[kind]] = fit_trend(train, kind, period=period).forecast(steps)
+            forecasts[trend_labels[kind]] = fit_trend(train, kind, period=period).forecast(steps)
     return forecasts
 
 
@@ -243,20 +246,20 @@ month_means.to_frame("mean passengers").T
 #   back.
 
 # %%
-passengers_reg1 = fit_trend(passengers, "linear")
-passengers_reg2 = fit_trend(passengers, "seasonal", period=12)
-passengers_reg3 = fit_trend(passengers, "quadratic")
+linear_fit = fit_trend(passengers, "linear")
+seasonal_fit = fit_trend(passengers, "seasonal", period=12)
+quadratic_fit = fit_trend(passengers, "quadratic")
 
-print(f"Slope coefficient for trend: {passengers_reg1.params['Time']:.2f} thousand per month")
-print(f"Reference month (highest mean): {passengers_reg2.reference_label}")
-passengers_reg2.params.to_frame("coefficient").T
+print(f"Slope coefficient for trend: {linear_fit.params['Time']:.2f} thousand per month")
+print(f"Reference month (highest mean): {seasonal_fit.reference_label}")
+seasonal_fit.params.to_frame("coefficient").T
 
 # %%
 in_sample_passengers = accuracy_table(
     passengers,
     {"Naive (last value)": passengers.shift(1), "Seasonal naive": passengers.shift(12),
-     "Linear trend": passengers_reg1.fitted, "Trend + seasonal": passengers_reg2.fitted,
-     "Quadratic trend": passengers_reg3.fitted},
+     "Linear trend": linear_fit.fitted, "Trend + seasonal": seasonal_fit.fitted,
+     "Quadratic trend": quadratic_fit.fitted},
 )  # fmt: skip
 in_sample_passengers
 
@@ -317,7 +320,7 @@ for year in test_years:
     train = passengers[passengers.index.year < year]
     test = passengers[passengers.index.year == year]
     year_forecasts = holdout_forecasts(train, test.index, trends=passenger_trends, period=12)
-    rolling_rows[year] = {name: rmse(test, fc) for name, fc in year_forecasts.items()}
+    rolling_rows[year] = {name: rmse(test, forecast) for name, forecast in year_forecasts.items()}
 
 rolling_rmse = pd.DataFrame(rolling_rows)  # one row per method, one column per test year
 rolling_rmse["mean"] = rolling_rmse[test_years].mean(axis=1)

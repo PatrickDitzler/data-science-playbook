@@ -85,8 +85,9 @@ print(llm.describe(MODEL))
 eval_set = pd.read_csv(HERE / "eval_set.csv")
 if settings.FAST:
     eval_set = eval_set.groupby("label").head(10).reset_index(drop=True)
+review_lengths = eval_set["text"].str.len()
 print(f"{len(eval_set)} reviews; characters per review: median "
-      f"{eval_set['text'].str.len().median():.0f}, longest {eval_set['text'].str.len().max()}")  # fmt: skip
+      f"{review_lengths.median():.0f}, longest {review_lengths.max()}")  # fmt: skip
 eval_set["label"].value_counts().rename("reviews")
 
 # %%
@@ -130,7 +131,7 @@ baseline = make_pipeline(
     LogisticRegression(C=4.0, max_iter=1000),
 )
 baseline.fit(train["text"], train["label"])
-tfidf = np.where(baseline.predict(eval_set["text"]) == 1, "positive", "negative")
+tfidf_labels = np.where(baseline.predict(eval_set["text"]) == 1, "positive", "negative")
 print(f"trained on {len(train):,} reviews")
 
 # %% [markdown]
@@ -146,7 +147,7 @@ PROMPT = (
     "Is this movie review positive or negative? "
     "Answer with one word: positive or negative.\n\nReview: {review}"
 )
-prompts = [PROMPT.format(review=data.clean_review(t)) for t in eval_set["text"]]
+prompts = [PROMPT.format(review=data.clean_review(text)) for text in eval_set["text"]]
 answers = llm.ask(prompts, MODEL, device=DEVICE)
 pd.Series(answers).value_counts().rename("count of each raw answer")
 
@@ -155,16 +156,16 @@ pd.Series(answers).value_counts().rename("count of each raw answer")
 
 # %%
 truth = eval_set["label"].to_numpy()
-chat = np.array([llm.parse_label(a) or "format failure" for a in answers])
+chat_labels = np.array([llm.parse_label(answer) or "format failure" for answer in answers])
 chat_score = llm.score_answers(answers, truth)
 scores = pd.DataFrame(
     {
-        "TF-IDF + logistic regression": evaluate.accuracy_interval(tfidf == truth),
-        "chat model": evaluate.accuracy_interval(chat == truth),
+        "TF-IDF + logistic regression": evaluate.accuracy_interval(tfidf_labels == truth),
+        "chat model": evaluate.accuracy_interval(chat_labels == truth),
     }
 ).T[["accuracy", "low", "high"]]
 scores["format failures"] = [0, chat_score["format_failures"]]
-gap = evaluate.paired_difference(truth, chat, tfidf)
+gap = evaluate.paired_difference(truth, chat_labels, tfidf_labels)
 print(f"chat model minus TF-IDF: {gap['difference']:+.2f} "
       f"(95% interval {gap['low']:+.2f} to {gap['high']:+.2f}); "
       f"only the chat model right {gap['a_only']}, only TF-IDF right {gap['b_only']}, "
@@ -175,7 +176,7 @@ scores
 
 # %%
 # Which way does each model lean? Rows are the true labels.
-pd.crosstab(pd.Series(truth, name="true label"), pd.Series(chat, name="chat model says"))
+pd.crosstab(pd.Series(truth, name="true label"), pd.Series(chat_labels, name="chat model says"))
 
 # %% [markdown]
 # ## Step 6: read every miss
@@ -190,13 +191,17 @@ pd.crosstab(pd.Series(truth, name="true label"), pd.Series(chat, name="chat mode
 
 # %%
 notes = pd.read_csv(HERE / "miss_notes.csv")
-right = {"chat model": chat == truth, "TF-IDF": tfidf == truth}
-misses = pd.concat(
-    [eval_set.loc[~ok, ["id", "label", "text"]].assign(model=name) for name, ok in right.items()]
-).merge(notes, on=["id", "model"], how="left")
+right = {"chat model": chat_labels == truth, "TF-IDF": tfidf_labels == truth}
+missed_rows = [
+    eval_set.loc[~is_right, ["id", "label", "text"]].assign(model=name)
+    for name, is_right in right.items()
+]
+misses = pd.concat(missed_rows).merge(notes, on=["id", "model"], how="left")
 misses["category"] = misses["category"].fillna("not read yet")
-print(f"misses: chat model {(~right['chat model']).sum()}, TF-IDF {(~right['TF-IDF']).sum()}; "
-      f"missed by both: {(~right['chat model'] & ~right['TF-IDF']).sum()}")  # fmt: skip
+
+chat_missed, tfidf_missed = ~right["chat model"], ~right["TF-IDF"]
+print(f"misses: chat model {chat_missed.sum()}, TF-IDF {tfidf_missed.sum()}; "
+      f"missed by both: {(chat_missed & tfidf_missed).sum()}")  # fmt: skip
 counts = pd.crosstab(misses["category"], misses["model"]).reindex(
     columns=["chat model", "TF-IDF"], fill_value=0
 )
@@ -220,15 +225,15 @@ SUGGESTS = {
     "such reviews to a person",
     "not read yet": "read these reviews and add a row for each to miss_notes.csv",
 }
-plan = counts.assign(**{"what it suggests": [SUGGESTS.get(c, "") for c in counts.index]})
+suggestions = [SUGGESTS.get(category, "") for category in counts.index]
+plan = counts.assign(**{"what it suggests": suggestions})
 plan.sort_values("chat model", ascending=False)
 
 # %%
 # One short example of each group, from the chat model's misses.
 examples = misses[misses["model"] == "chat model"].groupby("category").head(1)
-examples.assign(review=examples["text"].map(lambda t: data.clean_review(t)[:160] + "..."))[
-    ["category", "label", "review"]
-]
+short_reviews = examples["text"].map(lambda text: data.clean_review(text)[:160] + "...")
+examples.assign(review=short_reviews)[["category", "label", "review"]]
 
 # %% [markdown]
 # ## Use another model
@@ -256,13 +261,13 @@ metrics = {
     "reviews": len(eval_set),
     "chat_model": {
         "accuracy": round(scores.loc["chat model", "accuracy"], 4),
-        "interval_95": [round(scores.loc["chat model", c], 4) for c in ("low", "high")],
+        "interval_95": [round(scores.loc["chat model", bound], 4) for bound in ("low", "high")],
         "format_failures": chat_score["format_failures"],
     },
     "tfidf": {
         "accuracy": round(scores.loc["TF-IDF + logistic regression", "accuracy"], 4),
         "interval_95": [
-            round(scores.loc["TF-IDF + logistic regression", c], 4) for c in ("low", "high")
+            round(scores.loc["TF-IDF + logistic regression", bound], 4) for bound in ("low", "high")
         ],
     },
     # The gap as TF-IDF minus chat model, so its numbers match the printed line's sign.
@@ -271,7 +276,9 @@ metrics = {
         "interval_95": [round(-gap["high"], 4), round(-gap["low"], 4)],
         "p_value": float(f"{gap['p_value']:.2g}"),
     },
-    "chat_model_misses": {k: int(v) for k, v in counts["chat model"].items() if v},
+    "chat_model_misses": {
+        category: int(count) for category, count in counts["chat model"].items() if count
+    },
 }
 if llm.endpoint() is None:
     print("metrics.json written:", evaluate.save_metrics(metrics))
