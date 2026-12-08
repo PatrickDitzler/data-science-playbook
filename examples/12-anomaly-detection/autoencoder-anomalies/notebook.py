@@ -79,8 +79,8 @@ plots.groupby("cover_type")[["elevation", "slope", "horizontal_distance_to_hydro
 # %%
 def sample_plots(seed: int):
     """A random sample of plots, every column on one scale, and the check labels."""
-    n = min(settings.pick(1_000, 20_000), len(plots))
-    sample = plots.sample(n=n, random_state=seed).reset_index(drop=True)
+    n_plots = min(settings.pick(1_000, 20_000), len(plots))
+    sample = plots.sample(n=n_plots, random_state=seed).reset_index(drop=True)
     labels = (sample["cover_type"] == 4).astype(int).to_numpy()
     features = sample.drop(columns="cover_type")
     return features, StandardScaler().fit_transform(features).astype("float32"), labels
@@ -115,7 +115,8 @@ def score_three_ways(X, seed: int, bottleneck: int = 8):
 features, X, labels = sample_plots(seed=0)
 scores, history, n_directions = score_three_ways(X, seed=0)
 print(f"{len(X):,} plots, {labels.sum()} cottonwood/willow; "
-      f"autoencoder trained {epochs_run(history)} epochs; PCA keeps {n_directions} directions")  # fmt: skip
+      f"autoencoder trained {epochs_run(history)} epochs; "
+      f"PCA keeps {n_directions} directions")  # fmt: skip
 plot_history(history, "loss", title="Autoencoder rebuild error while training")
 plt.show()
 
@@ -130,10 +131,11 @@ check_methods(labels, scores)
 
 # %%
 fig, axes = plt.subplots(1, 3, figsize=(15, 3.6))
-for ax, (name, s) in zip(axes, scores.items(), strict=True):
-    bins = np.linspace(s.min(), np.quantile(s, 0.999), 60)
-    ax.hist(s[labels == 0], bins=bins, color="tab:blue", alpha=0.7, density=True, label="pine")
-    ax.hist(s[labels == 1], bins=bins, color="tab:red", alpha=0.7, density=True,
+for ax, (name, method_scores) in zip(axes, scores.items(), strict=True):
+    bins = np.linspace(method_scores.min(), np.quantile(method_scores, 0.999), 60)
+    ax.hist(method_scores[labels == 0], bins=bins, color="tab:blue", alpha=0.7, density=True,
+            label="pine")  # fmt: skip
+    ax.hist(method_scores[labels == 1], bins=bins, color="tab:red", alpha=0.7, density=True,
             label="cottonwood/willow")  # fmt: skip
     ax.set_title(name)
     ax.set_xlabel("score (higher is more unusual)")
@@ -150,19 +152,28 @@ plt.show()
 # each pair of methods both caught.
 
 # %%
-flags = {name: flag_top(s, 0.01)[0] for name, s in scores.items()}
-caught = {name: f & (labels == 1) for name, f in flags.items()}
-pd.DataFrame({a: {b: int((ca & cb).sum()) for b, cb in caught.items()} for a, ca in caught.items()})
+flags = {name: flag_top(method_scores, 0.01)[0] for name, method_scores in scores.items()}
+caught = {name: flagged & (labels == 1) for name, flagged in flags.items()}
+
+# For each pair of methods, the rare plots both of them caught
+caught_by_both = {}
+for column_method, column_caught in caught.items():
+    caught_by_both[column_method] = {
+        row_method: int((column_caught & row_caught).sum())
+        for row_method, row_caught in caught.items()
+    }
+pd.DataFrame(caught_by_both)
 
 # %% [markdown]
 # What does each method catch? Compare the median caught plot with the median pine plot,
 # on a few telling columns.
 
 # %%
-cols = ["elevation", "horizontal_distance_to_hydrology", "hillshade_3pm",
-        "wilderness_area_3", "soil_type_2", "soil_type_9"]  # fmt: skip
-profile = {"all pine plots": features.loc[labels == 0, cols].median()}
-profile |= {f"caught by {name}": features.loc[c, cols].median() for name, c in caught.items()}
+columns = ["elevation", "horizontal_distance_to_hydrology", "hillshade_3pm",
+           "wilderness_area_3", "soil_type_2", "soil_type_9"]  # fmt: skip
+profile = {"all pine plots": features.loc[labels == 0, columns].median()}
+for name, caught_rows in caught.items():
+    profile[f"caught by {name}"] = features.loc[caught_rows, columns].median()
 pd.DataFrame(profile).T
 
 # %% [markdown]
@@ -175,15 +186,17 @@ pd.DataFrame(profile).T
 # %%
 rows = []
 for seed in settings.pick([0], [0, 1, 2]):
-    features_s, X_s, labels_s = sample_plots(seed)
+    _, X_seed, labels_seed = sample_plots(seed)
     for bottleneck in [4, 8, 16]:
-        scores_s, _, _ = score_three_ways(X_s, seed, bottleneck)
+        seed_scores, _, _ = score_three_ways(X_seed, seed, bottleneck)
+        # The other methods do not depend on the width, so keep them from the 8-wide run only
         if bottleneck != 8:
-            scores_s = {f"autoencoder ({bottleneck} wide)": scores_s["autoencoder"]}
-        table = check_methods(labels_s, scores_s).drop(index="random order")
-        table.columns = ["found in top k", "average precision"]
-        for method, row in table.iterrows():
-            rows.append({"seed": seed, "k": int(labels_s.sum()), "method": method, **row})
+            seed_scores = {f"autoencoder ({bottleneck} wide)": seed_scores["autoencoder"]}
+
+        method_table = check_methods(labels_seed, seed_scores).drop(index="random order")
+        method_table.columns = ["found in top k", "average precision"]
+        for method, row in method_table.iterrows():
+            rows.append({"seed": seed, "k": int(labels_seed.sum()), "method": method, **row})
 
 runs = pd.DataFrame(rows)
 runs["share found"] = runs["found in top k"] / runs["k"]

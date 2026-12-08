@@ -70,10 +70,10 @@ is_play = ~works["work"].str.upper().str.contains("|".join(POEMS))
 
 rng = np.random.default_rng(42)
 plays = rng.permutation(np.flatnonzero(is_play))
-n_hold = max(1, round(0.1 * len(works)))
+n_held_out = max(1, round(0.1 * len(works)))
 split = np.full(len(works), "train", dtype=object)
-split[plays[:n_hold]] = "test"
-split[plays[n_hold : 2 * n_hold]] = "validation"
+split[plays[:n_held_out]] = "test"
+split[plays[n_held_out : 2 * n_held_out]] = "validation"
 works["split"] = split
 works["characters"] = works["text"].str.len()
 
@@ -102,24 +102,28 @@ print("tokenizer:", tokenizer_name())
 works["tokens"] = [clean_text(text) for text in works["text"]]
 print("tokenised")
 
-
 train_docs = works.loc[works["split"] == "train", "tokens"].tolist()
-test_words = [t for tokens in works.loc[works["split"] == "test", "tokens"] for t in tokens]
+test_docs = works.loc[works["split"] == "test", "tokens"]
+test_words = [token for tokens in test_docs for token in tokens]
 train_count = sum(map(len, train_docs))
+train_vocabulary = {token for doc in train_docs for token in doc}
 print(f"tokens: train {train_count:,}, test {len(test_words):,}; "
-      f"training vocabulary {len({t for doc in train_docs for t in doc}):,}")  # fmt: skip
+      f"training vocabulary {len(train_vocabulary):,}")  # fmt: skip
 
 # %%
 # Plain counting models: the most common next word after the exact history.
-plain = {n: AddKBackoffLM(n=n, k=0, min_count=1, backoff=False).fit(train_docs) for n in (2, 5)}
+plain_models = {
+    n: AddKBackoffLM(n=n, k=0, min_count=1, backoff=False).fit(train_docs) for n in (2, 5)
+}
 
 pair_counts = Counter(pair for doc in train_docs for pair in pairwise(doc))
 print("most common word pairs:", pair_counts.most_common(8))
+
 five_counts = Counter(tuple(doc[i : i + 5]) for doc in train_docs for i in range(len(doc) - 4))
 print(f"distinct runs of five words: {len(five_counts):,} of {five_counts.total():,}")
 
 for history in [["good"], ["noble"], ["sweet"], ["thou"]]:
-    print(history, "->", plain[2].predict_next(history, top_n=5))
+    print(history, "->", plain_models[2].predict_next(history, top_n=5))
 
 # %% [markdown]
 # Almost every fivegram appears only once. Even in Shakespeare, the same five meaningful
@@ -139,12 +143,13 @@ for history in [["good"], ["noble"], ["sweet"], ["thou"]]:
 
 # %%
 damaged = delete_tokens(test_words, rate=0.1, seed=42)
-n_gaps = sum(t == DELETED for t in damaged)
+gap_positions = [i for i, token in enumerate(damaged) if token == DELETED]
+n_gaps = len(gap_positions)
 print(f"{n_gaps:,} gaps in {len(damaged):,} test tokens")
 
 restorers = {
-    "bigram, plain counts": plain[2],
-    "fivegram, plain counts": plain[5],
+    "bigram, plain counts": plain_models[2],
+    "fivegram, plain counts": plain_models[5],
 }
 for name, n in [
     ("unigram (most common word)", 1),
@@ -152,16 +157,17 @@ for name, n in [
     ("trigram with backoff", 3),
     ("fivegram with backoff", 5),
 ]:
-    restorers[name] = AddKBackoffLM(n=n, k=0.01, min_count=1).fit(train_docs)  # fmt: skip
+    restorers[name] = AddKBackoffLM(n=n, k=0.01, min_count=1).fit(train_docs)
+
 restoration_rows = {}
 for name, model in restorers.items():
     restored = fill_gaps(damaged, model)
-    guesses = [restored[i] for i, t in enumerate(damaged) if t == DELETED]
+    guesses = [restored[i] for i in gap_positions]
     restoration_rows[name] = {
-        "words restored": sum(restored[i] == test_words[i] for i, t in enumerate(damaged) if t == DELETED),
+        "words restored": sum(restored[i] == test_words[i] for i in gap_positions),
         "restoration accuracy": restoration_accuracy(damaged, restored, test_words),
-        "gaps left as <UNK>": np.mean([w == UNK for w in guesses]),
-    }  # fmt: skip
+        "gaps left as <UNK>": np.mean([guess == UNK for guess in guesses]),
+    }
 restoration = pd.DataFrame(restoration_rows).T.astype({"words restored": int})
 restoration
 
@@ -193,20 +199,21 @@ train_works = works.loc[works["split"] == "train", "all_tokens"].tolist()
 validation_works = works.loc[works["split"] == "validation", "all_tokens"].tolist()
 test_works = works.loc[works["split"] == "test", "all_tokens"].tolist()
 
-ks = [1.0, 0.1, 0.01, 0.001]
+# Fit each order once, then change k in place: the counts do not depend on k
+k_values = [1.0, 0.1, 0.01, 0.001]
 grid = []
 for n in (1, 2, 3, 4):
-    lm = AddKBackoffLM(n=n, k=ks[0], min_count=2).fit(train_works)
-    for k in ks:
-        lm.k = k
-        grid.append({"n": n, "k": k, "validation perplexity": lm.perplexity(validation_works)})
+    model = AddKBackoffLM(n=n, k=k_values[0], min_count=2).fit(train_works)
+    for k in k_values:
+        model.k = k
+        grid.append({"n": n, "k": k, "validation perplexity": model.perplexity(validation_works)})
 grid = pd.DataFrame(grid)
 grid.pivot(index="k", columns="n", values="validation perplexity")
 
 # %%
 fig, ax = plt.subplots(figsize=(7, 4))
-for n, part in grid.groupby("n"):
-    ax.plot(part["k"], part["validation perplexity"], marker="o", label=f"n = {n}")
+for n, order_rows in grid.groupby("n"):
+    ax.plot(order_rows["k"], order_rows["validation perplexity"], marker="o", label=f"n = {n}")
 ax.set_xscale("log")
 ax.set_xlabel("k (added to every count)")
 ax.set_ylabel("Validation perplexity")
@@ -216,15 +223,17 @@ plt.show()
 
 # %%
 best = grid.loc[grid["validation perplexity"].idxmin()]
-best_lm = AddKBackoffLM(n=int(best["n"]), k=float(best["k"]), min_count=2).fit(train_works)
-unsmoothed = AddKBackoffLM(n=int(best["n"]), k=0.0, min_count=2).fit(train_works)
-unigram = AddKBackoffLM(n=1, k=float(best["k"]), min_count=2).fit(train_works)
+best_n, best_k = int(best["n"]), float(best["k"])
+
+best_model = AddKBackoffLM(n=best_n, k=best_k, min_count=2).fit(train_works)
+unsmoothed = AddKBackoffLM(n=best_n, k=0.0, min_count=2).fit(train_works)
+unigram = AddKBackoffLM(n=1, k=best_k, min_count=2).fit(train_works)
 perplexity = pd.Series({
-    f"n={int(best['n'])}, k={best['k']:g} (chosen on validation)": best_lm.perplexity(test_works),
-    f"n={int(best['n'])}, no smoothing": unsmoothed.perplexity(test_works),
-    f"unigram, k={best['k']:g}": unigram.perplexity(test_works),
+    f"n={best_n}, k={best_k:g} (chosen on validation)": best_model.perplexity(test_works),
+    f"n={best_n}, no smoothing": unsmoothed.perplexity(test_works),
+    f"unigram, k={best_k:g}": unigram.perplexity(test_works),
 }, name="test perplexity")  # fmt: skip
-print(f"vocabulary size (with <UNK> and </s>): {best_lm.vocab_size:,}")
+print(f"vocabulary size (with <UNK> and </s>): {best_model.vocab_size:,}")
 perplexity.to_frame()
 
 # %% [markdown]
@@ -261,7 +270,7 @@ train_lines = text_lines("train")
 eval_chars = settings.pick(5_000, 150_000)
 validation_lines = text_lines("validation", eval_chars)
 test_lines = text_lines("test", eval_chars)
-distinct_chars = {c for line in train_lines for c in line}
+distinct_chars = {char for line in train_lines for char in line}
 print(f"{sum(map(len, train_lines)):,} training characters, {len(distinct_chars)} distinct")
 
 char_counts = AddKBackoffLM(n=5, k=0, min_count=1, backoff=False).fit(train_lines)
@@ -271,7 +280,7 @@ char_results = {
     "validation": char_counts.next_token_accuracy(validation_lines),
     "test": char_counts.next_token_accuracy(test_lines),
 }
-print({k: round(v, 3) for k, v in char_results.items()})
+print({split_name: round(accuracy, 3) for split_name, accuracy in char_results.items()})
 
 # %% [markdown]
 # The same add-k backoff model works on characters too. Each line is treated as a
@@ -283,21 +292,21 @@ print({k: round(v, 3) for k, v in char_results.items()})
 # %%
 char_rows = []
 for n in (2, 3, 5, 7):
-    lm = AddKBackoffLM(n=n, k=0.01, min_count=1).fit(train_lines)
+    model = AddKBackoffLM(n=n, k=0.01, min_count=1).fit(train_lines)
     char_rows.append({
         "n": n,
-        "test accuracy": lm.next_token_accuracy(test_lines),
-        "test perplexity per character": lm.perplexity(test_lines),
+        "test accuracy": model.next_token_accuracy(test_lines),
+        "test perplexity per character": model.perplexity(test_lines),
     })  # fmt: skip
 char_table = pd.DataFrame(char_rows).set_index("n")
 char_table
 
 # %%
-lm5 = AddKBackoffLM(n=5, k=0.01, min_count=1).fit(train_lines)
+five_char_model = AddKBackoffLM(n=5, k=0.01, min_count=1).fit(train_lines)
 for prompt in ["To be, or not to b", "My lord, I will", "Wherefore art th"]:
     text = prompt
     for _ in range(25):
-        text += lm5.predict_next(list(text))[0]
+        text += five_char_model.predict_next(list(text))[0]
     print(f"{prompt!r} -> {text!r}")
 
 # %% [markdown]

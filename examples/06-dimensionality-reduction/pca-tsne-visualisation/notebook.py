@@ -70,10 +70,10 @@ penguins["species"].value_counts()
 true_species = penguins["species"].rename("species")
 features = penguins.drop(columns=["species"])
 codes = {}
-for col in ["island", "sex"]:
-    as_category = features[col].astype("category")
-    codes[col] = list(as_category.cat.categories)
-    features[col] = as_category.cat.codes
+for column in ["island", "sex"]:
+    as_category = features[column].astype("category")
+    codes[column] = list(as_category.cat.categories)
+    features[column] = as_category.cat.codes
 print(codes)
 features.describe().T[["mean", "std", "min", "max"]]
 
@@ -201,24 +201,24 @@ original_spaces = {
 adelie_chinstrap = true_species.isin(["Adelie", "Chinstrap"]).to_numpy()
 
 original_silhouette = {
-    name: silhouette_score(data, true_species) for name, data in original_spaces.items()
+    name: silhouette_score(space, true_species) for name, space in original_spaces.items()
 }
 
 species_silhouette = pd.DataFrame(
     {
         "input columns": input_columns,
         "silhouette, original space": {
-            name: original_silhouette[cols] for name, cols in input_columns.items()
+            name: original_silhouette[space_name] for name, space_name in input_columns.items()
         },
         "silhouette, 2D picture": {
             name: silhouette_score(coords, true_species) for name, coords in embeddings.items()
         },
         "Adelie vs Chinstrap, original space": {
             name: silhouette_score(
-                np.asarray(original_spaces[cols])[adelie_chinstrap],
+                np.asarray(original_spaces[space_name])[adelie_chinstrap],
                 true_species[adelie_chinstrap],
             )
-            for name, cols in input_columns.items()
+            for name, space_name in input_columns.items()
         },
         "Adelie vs Chinstrap, 2D picture": {
             name: silhouette_score(coords[adelie_chinstrap], true_species[adelie_chinstrap])

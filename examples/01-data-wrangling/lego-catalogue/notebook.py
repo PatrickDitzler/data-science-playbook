@@ -138,9 +138,8 @@ max_parts = sets["num_parts"].max()
 
 print(f"sets: {len(sets):,}, released {sets['year'].min()} to {sets['year'].max()}")
 print(f"parts per set: mean {avg_parts}, median {median_parts}, max {max_parts:,}")
-print(
-    f"sets with no parts listed (books, gear, packs of other sets): {(sets['num_parts'] == 0).sum():,}"
-)
+no_parts = (sets["num_parts"] == 0).sum()
+print(f"sets with no parts listed (books, gear, packs of other sets): {no_parts:,}")
 
 # %%
 sets[sets["num_parts"] == sets["num_parts"].max()][["set_num", "name", "year", "num_parts"]]
@@ -166,7 +165,8 @@ showcase = sets[sets["set_num"] == showcase_set].iloc[0]
 showcase_version = inventories.loc[inventories["set_num"] == showcase_set, "version"].min()
 showcase_theme = theme_of_set(lego, showcase_set)
 print(
-    f"{showcase_set}: {showcase['name']} ({showcase['year']}), {showcase['num_parts']:,} parts, theme {showcase_theme}"
+    f"{showcase_set}: {showcase['name']} ({showcase['year']}), "
+    f"{showcase['num_parts']:,} parts, theme {showcase_theme}"
 )
 
 # %% [markdown]
@@ -199,11 +199,13 @@ print(f"distinct minifigures in theme id {showcase['theme_id']}: {len(theme_figs
 fig_reach = pd.DataFrame(
     [
         {
-            "fig_num": fig,
+            "fig_num": fig_num,
             "minifig_name": name,
-            "sets": sets_with_minifig(lego, fig)["set_num"].nunique(),
+            "sets": sets_with_minifig(lego, fig_num)["set_num"].nunique(),
         }
-        for fig, name in zip(showcase_figs["fig_num"], showcase_figs["minifig_name"], strict=True)
+        for fig_num, name in zip(
+            showcase_figs["fig_num"], showcase_figs["minifig_name"], strict=True
+        )
     ]
 ).sort_values("sets", ascending=False)
 fig_reach
@@ -235,7 +237,7 @@ built = sets[(sets["num_parts"] > 0) & (sets["year"] <= LAST_YEAR)]
 by_year = built.groupby("year").agg(
     sets_released=("set_num", "count"),
     median_parts=("num_parts", "median"),
-    p90_parts=("num_parts", lambda s: s.quantile(0.9)),
+    p90_parts=("num_parts", lambda parts: parts.quantile(0.9)),
 )
 by_decade = (
     built.assign(decade=built["year"] // 10 * 10)
@@ -360,7 +362,8 @@ fig_sets = (
 share_counts = fig_sets.value_counts().sort_index()
 print(f"minifigures in at least one set: {len(fig_sets):,}")
 print(
-    f"in exactly one set: {(fig_sets == 1).mean():.1%}; in five or more: {(fig_sets >= 5).mean():.1%}"
+    f"in exactly one set: {(fig_sets == 1).mean():.1%}; "
+    f"in five or more: {(fig_sets >= 5).mean():.1%}"
 )
 most_shared = fig_sets.nlargest(12).to_frame().join(minifigs.set_index("fig_num")["name"])
 most_shared
@@ -368,13 +371,14 @@ most_shared
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(14, 5))
 capped = fig_sets.clip(upper=10)
-counts = capped.value_counts().sort_index()
-axes[0].bar(counts.index.astype(str).str.replace("10", "10+"), counts.to_numpy(), color="tab:blue")
+figs_per_count = capped.value_counts().sort_index()
+bar_labels = figs_per_count.index.astype(str).str.replace("10", "10+")
+axes[0].bar(bar_labels, figs_per_count.to_numpy(), color="tab:blue")
 axes[0].set_title("Minifigures by number of sets they appear in")
 axes[0].set_xlabel("Sets")
 axes[0].set_ylabel("Minifigures")
-labels = most_shared["name"].str.slice(0, 40).iloc[::-1]
-axes[1].barh(labels, most_shared["sets"].iloc[::-1], color="tab:orange")
+short_names = most_shared["name"].str.slice(0, 40).iloc[::-1]
+axes[1].barh(short_names, most_shared["sets"].iloc[::-1], color="tab:orange")
 axes[1].set_title("Most widely shared minifigures")
 axes[1].set_xlabel("Sets")
 plt.tight_layout()

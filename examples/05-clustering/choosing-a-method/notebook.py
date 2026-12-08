@@ -55,7 +55,7 @@ from sklearn.datasets import make_blobs, make_moons
 from sklearn.metrics import adjusted_rand_score
 
 from dskit import settings
-from dskit.cluster import segmentation as seg
+from dskit.cluster import segmentation
 from dskit.data import load_dataset
 
 pd.set_option("display.precision", 3)
@@ -83,19 +83,24 @@ shapes = {"blobs": (blobs, blobs_truth, 3), "moons": (moons, moons_truth, 2)}
 
 results = {}
 for name, (points, truth, k) in shapes.items():
-    labels, table = seg.compare_methods(points, k=k, runs=RUNS, seed=settings.SEED)
-    grouped = {m: labels[m].to_numpy() > 0 for m in labels}
-    table["match truth"] = [
-        round(adjusted_rand_score(truth[grouped[m]], labels[m][grouped[m]]), 3) for m in labels
-    ]
+    labels, table = segmentation.compare_methods(points, k=k, runs=RUNS, seed=settings.SEED)
+
+    # Score only the points each method put in a group (the density method leaves some out)
+    match_truth = []
+    for method in labels:
+        grouped = labels[method].to_numpy() > 0
+        match_truth.append(round(adjusted_rand_score(truth[grouped], labels[method][grouped]), 3))
+    table["match truth"] = match_truth
     results[name] = (labels, table)
 
 # %%
 fig, axes = plt.subplots(2, 4, figsize=(16, 7.5))
 for row, (name, (points, _, _)) in enumerate(shapes.items()):
     labels = results[name][0]
-    for col, method in enumerate(seg.METHODS):
-        seg.plot_groups(points, labels[method], ax=axes[row, col], title=f"{name}: {method}")
+    for column, method in enumerate(segmentation.METHODS):
+        segmentation.plot_groups(
+            points, labels[method], ax=axes[row, column], title=f"{name}: {method}"
+        )
 plt.tight_layout()
 plt.show()
 
@@ -139,16 +144,18 @@ results["moons"][1]
 # %%
 employees = load_dataset("employee_attrition")
 columns = ["Age", "MonthlyIncome", "PercentSalaryHike", "YearsAtCompany"]
-scaled = seg.scale_frame(employees, columns)
+scaled = segmentation.scale_frame(employees, columns)
 print(f"{len(scaled):,} employees, {len(columns)} columns")
 
 # %%
 by_k = []
 for k in (3, 4, 5):
-    labels_k, table_k = seg.compare_methods(scaled, k=k, runs=RUNS, seed=settings.SEED)
-    by_k.append(table_k.assign(k=k).set_index("k", append=True))
+    labels_at_k, table_at_k = segmentation.compare_methods(
+        scaled, k=k, runs=RUNS, seed=settings.SEED
+    )
+    by_k.append(table_at_k.assign(k=k).set_index("k", append=True))
     if k == 4:
-        employee_labels = labels_k
+        employee_labels = labels_at_k
 comparison = pd.concat(by_k).reorder_levels(["k", "method"]).sort_index()
 comparison
 
@@ -160,8 +167,8 @@ comparison
 
 # %%
 fig, axes = plt.subplots(1, 4, figsize=(16, 4))
-for ax, method in zip(axes, seg.METHODS, strict=True):
-    seg.plot_groups(scaled, employee_labels[method], ax=ax, title=method)
+for ax, method in zip(axes, segmentation.METHODS, strict=True):
+    segmentation.plot_groups(scaled, employee_labels[method], ax=ax, title=method)
 plt.tight_layout()
 plt.show()
 
@@ -171,12 +178,12 @@ plt.show()
 # means the two methods found the same group.
 
 # %%
-seg.cross_tab(employee_labels["k-means"], employee_labels["gaussian mixture"],
+segmentation.cross_tab(employee_labels["k-means"], employee_labels["gaussian mixture"],
               names=("k-means", "gaussian mixture"))  # fmt: skip
 
 # %%
-ari = adjusted_rand_score(employee_labels["k-means"], employee_labels["gaussian mixture"])
-print(f"overall agreement, k-means vs Gaussian mixture (adjusted Rand index): {ari:.3f}")
+agreement = adjusted_rand_score(employee_labels["k-means"], employee_labels["gaussian mixture"])
+print(f"overall agreement, k-means vs Gaussian mixture (adjusted Rand index): {agreement:.3f}")
 
 # %% [markdown]
 # The density method found no group at its default settings. Its answer depends on two
@@ -188,8 +195,8 @@ print(f"overall agreement, k-means vs Gaussian mixture (adjusted Rand index): {a
 default_size = max(10, round(0.02 * len(scaled)))
 density_rows = []
 for min_samples in [None, 5, 1]:
-    found = HDBSCAN(min_cluster_size=default_size, min_samples=min_samples, copy=True)
-    found = found.fit_predict(scaled.to_numpy())
+    density = HDBSCAN(min_cluster_size=default_size, min_samples=min_samples, copy=True)
+    found = density.fit_predict(scaled.to_numpy())
     density_rows.append({
         "min_cluster_size": default_size,
         "min_samples": "default (same as size)" if min_samples is None else min_samples,
@@ -203,7 +210,7 @@ pd.DataFrame(density_rows)
 # whether they make sense.
 
 # %%
-seg.cluster_profile(employees[columns], employee_labels["k-means"])
+segmentation.cluster_profile(employees[columns], employee_labels["k-means"])
 
 # %% [markdown]
 # ## Findings

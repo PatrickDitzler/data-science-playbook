@@ -43,6 +43,8 @@
 # (1995), both loaded through seaborn.
 
 # %%
+from itertools import combinations
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -163,9 +165,9 @@ normality_by_group(tips, "smoker", "tip_pct")
 
 # %%
 smoker_t = two_sample_t(smokers, non_smokers, alpha=ALPHA, labels=("smokers", "non-smokers"))
-smoker_mw = mann_whitney(smokers, non_smokers, alpha=ALPHA, labels=("smokers", "non-smokers"))
+smoker_rank = mann_whitney(smokers, non_smokers, alpha=ALPHA, labels=("smokers", "non-smokers"))
 print(smoker_t)
-print(smoker_mw)
+print(smoker_rank)
 
 # %% [markdown]
 # A test that finds nothing only rules out gaps it could detect. The minimum
@@ -176,11 +178,13 @@ print(smoker_mw)
 # deviation (the typical spread). It lets you compare gaps measured in different units.
 
 # %%
-mde_d = TTestIndPower().solve_power(
+min_effect_d = TTestIndPower().solve_power(
     nobs1=len(smokers), ratio=len(non_smokers) / len(smokers), alpha=ALPHA, power=0.8
 )
-mde_points = mde_d * tips["tip_pct"].std()
-print(f"minimum detectable effect: d = {mde_d:.2f}, about {mde_points:.1f} percentage points")
+min_effect_points = min_effect_d * tips["tip_pct"].std()
+print(
+    f"minimum detectable effect: d = {min_effect_d:.2f}, about {min_effect_points:.1f} percentage points"
+)
 
 # %% [markdown]
 # Here is a clearer case: the body mass of male and female Adelie penguins.
@@ -231,8 +235,8 @@ bill_halves = {
     f"bill > {median_bill:.2f}": tips.loc[tips["total_bill"] > median_bill, "tip_pct"],
 }
 pd.DataFrame(
-    [{"bills": name, "n": len(x), "mean_tip_pct": x.mean(),
-      "p_value_vs_15": stats.ttest_1samp(x, 15).pvalue} for name, x in bill_halves.items()]
+    [{"bills": name, "n": len(half), "mean_tip_pct": half.mean(),
+      "p_value_vs_15": stats.ttest_1samp(half, 15).pvalue} for name, half in bill_halves.items()]
 ).set_index("bills")  # fmt: skip
 
 # %% [markdown]
@@ -245,9 +249,9 @@ pd.DataFrame(
 # %%
 tip_sorted = tips["tip_pct"].sort_values(ascending=False)
 pd.DataFrame(
-    [{"top tips dropped": k, "mean_tip_pct": tip_sorted.iloc[k:].mean(),
-      "p_value_vs_15": stats.ttest_1samp(tip_sorted.iloc[k:], 15).pvalue}
-     for k in [0, 1, 3, 5]]
+    [{"top tips dropped": dropped, "mean_tip_pct": tip_sorted.iloc[dropped:].mean(),
+      "p_value_vs_15": stats.ttest_1samp(tip_sorted.iloc[dropped:], 15).pvalue}
+     for dropped in [0, 1, 3, 5]]
 ).set_index("top tips dropped")  # fmt: skip
 
 # %%
@@ -323,9 +327,9 @@ tukey_hsd(penguins, "species", "flipper_length_mm", alpha=ALPHA)
 normality_by_group(tips, "day", "tip_pct")
 
 # %%
-day_kw = kruskal_wallis(tips, "day", "tip_pct", alpha=ALPHA)
+day_kruskal = kruskal_wallis(tips, "day", "tip_pct", alpha=ALPHA)
 day_anova = one_way_anova(tips, "day", "tip_pct", alpha=ALPHA)
-print(day_kw)
+print(day_kruskal)
 print(day_anova)
 
 # %% [markdown]
@@ -353,15 +357,15 @@ print("alternative:", bill_by_species["alternative"])
 
 # %%
 bill_groups = {
-    k: g["bill_length_mm"].to_numpy() for k, g in penguins.groupby("species", observed=True)
+    species: rows["bill_length_mm"].to_numpy()
+    for species, rows in penguins.groupby("species", observed=True)
 }
-pair_names = [(a, b) for i, a in enumerate(bill_groups) for b in list(bill_groups)[i + 1 :]]
 pair_rows = []
-for a, b in pair_names:
-    res = stats.mannwhitneyu(bill_groups[a], bill_groups[b])
-    pair_rows.append({"group_a": a, "group_b": b,
-                      "median_diff": np.median(bill_groups[a]) - np.median(bill_groups[b]),
-                      "p_value": res.pvalue})  # fmt: skip
+for first, second in combinations(bill_groups, 2):
+    test = stats.mannwhitneyu(bill_groups[first], bill_groups[second])
+    pair_rows.append({"group_a": first, "group_b": second,
+                      "median_diff": np.median(bill_groups[first]) - np.median(bill_groups[second]),
+                      "p_value": test.pvalue})  # fmt: skip
 rank_posthoc = pd.DataFrame(pair_rows)
 rank_posthoc["p_holm"] = multipletests(rank_posthoc["p_value"], alpha=ALPHA, method="holm")[1]
 rank_posthoc["reject"] = rank_posthoc["p_holm"] < ALPHA
@@ -394,10 +398,10 @@ BASELINE = 0.10  # the current sign-up rate
 plan = pd.DataFrame(
     {"lift (points)": [0.5, 1.0, 2.0]},
 ).assign(
-    **{"new rate": lambda d: (BASELINE * 100 + d["lift (points)"]).map("{:.1f}%".format)},
+    **{"new rate": lambda table: (BASELINE * 100 + table["lift (points)"]).map("{:.1f}%".format)},
     **{
-        "visitors per group": lambda d: [
-            ab.sample_size(BASELINE, x / 100) for x in d["lift (points)"]
+        "visitors per group": lambda table: [
+            ab.sample_size(BASELINE, lift / 100) for lift in table["lift (points)"]
         ]
     },
 )
@@ -412,8 +416,9 @@ plan
 pd.DataFrame(
     {"visitors per group": [2_000, 5_000, 20_000]},
 ).assign(
-    **{"smallest lift caught (points)": lambda d: [
-        round(100 * ab.detectable_lift(BASELINE, n), 2) for n in d["visitors per group"]
+    **{"smallest lift caught (points)": lambda table: [
+        round(100 * ab.detectable_lift(BASELINE, visitors), 2)
+        for visitors in table["visitors per group"]
     ]},
 )  # fmt: skip
 
@@ -454,8 +459,8 @@ plt.show()
 
 # %%
 summary = results_table(
-    [tip_vs_15, tip_vs_15_rank, smoker_t, smoker_mw, adelie_sex_t, tip_paired,
-     tip_paired_rank, days_even, species_island, smoker_time, flipper_anova, day_kw,
+    [tip_vs_15, tip_vs_15_rank, smoker_t, smoker_rank, adelie_sex_t, tip_paired,
+     tip_paired_rank, days_even, species_island, smoker_time, flipper_anova, day_kruskal,
      day_anova],
 )  # fmt: skip
 summary.index = [

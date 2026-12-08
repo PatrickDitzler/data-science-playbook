@@ -94,8 +94,8 @@ codebook = {
     # pounds as is; 9000 + kg converted to whole pounds; 7777 don't know, 9999 refused
     "WEIGHT2": {
         "ranges": [
-            CodeRange(50, 776, lambda v: v),
-            CodeRange(9023, 9352, lambda v: ((v - 9000) * 2.20462).round(0)),
+            CodeRange(50, 776, lambda pounds: pounds),
+            CodeRange(9023, 9352, lambda code: ((code - 9000) * 2.20462).round(0)),
         ],
         "missing": [7777, 9999],
     },
@@ -110,9 +110,9 @@ codebook = {
     "FRENCHF1": {
         "map": {555: 0, 300: 1 / 60},
         "ranges": [
-            CodeRange(101, 199, lambda v: v - 100),
-            CodeRange(201, 299, lambda v: (v - 200) / 7),
-            CodeRange(301, 399, lambda v: (v - 300) / 30),
+            CodeRange(101, 199, lambda code: code - 100),
+            CodeRange(201, 299, lambda code: (code - 200) / 7),
+            CodeRange(301, 399, lambda code: (code - 300) / 30),
         ],
         "missing": [777, 999],
     },
@@ -121,9 +121,9 @@ codebook = {
 codebook_report(brfss, codebook)
 
 # %%
-brf = recode_with_codebook(brfss, codebook)
-print(f"complete answers on all four questions: {len(brf):,} of {len(brfss):,}")
-brf.head()
+survey = recode_with_codebook(brfss, codebook)
+print(f"complete answers on all four questions: {len(survey):,} of {len(brfss):,}")
+survey.head()
 
 # %% [markdown]
 # ## Outliers: choose the rule from the shape of the data
@@ -134,17 +134,17 @@ brf.head()
 # potatoes are different.
 
 # %%
-records_before = len(brf)
+records_before = len(survey)
 
 fig, axes = plt.subplots(1, 3, figsize=(17, 4.5))
-sns.countplot(data=brf, x="INCOME3", color="darkgray", edgecolor="black", ax=axes[0])
+sns.countplot(data=survey, x="INCOME3", color="darkgray", edgecolor="black", ax=axes[0])
 axes[0].tick_params(axis="x", rotation=60)
 axes[0].set_title("Income before outlier removal", fontsize=13, fontweight="bold")
 axes[0].set_xlabel("Income level")
-sns.histplot(data=brf, x="WEIGHT2", binwidth=10, color="darkgray", ax=axes[1])
+sns.histplot(data=survey, x="WEIGHT2", binwidth=10, color="darkgray", ax=axes[1])
 axes[1].set_title("Weight before outlier removal", fontsize=13, fontweight="bold")
 axes[1].set_xlabel("Weight (lbs)")
-sns.histplot(data=brf, x="FRENCHF1", binwidth=0.2, color="darkgray", ax=axes[2])
+sns.histplot(data=survey, x="FRENCHF1", binwidth=0.2, color="darkgray", ax=axes[2])
 axes[2].set_title("Fried potatoes before outlier removal", fontsize=13, fontweight="bold")
 axes[2].set_xlabel("Fried potato consumption (times per day)")
 plt.tight_layout()
@@ -164,8 +164,8 @@ plt.show()
 # lopsided for the 3-SD fence, so switch to the IQR fence.
 
 # %%
-weight_rules = compare_outlier_rules(brf["WEIGHT2"])
-weight_rule = choose_outlier_rule(brf["WEIGHT2"], skew_limit=0.5)
+weight_rules = compare_outlier_rules(survey["WEIGHT2"])
+weight_rule = choose_outlier_rule(survey["WEIGHT2"], skew_limit=0.5)
 print("rule chosen for weight:", weight_rule)
 weight_rules
 
@@ -176,7 +176,7 @@ weight_rules
 # Values such as 99 a day are almost certainly typing errors.
 
 # %%
-compare_outlier_rules(brf["FRENCHF1"])
+compare_outlier_rules(survey["FRENCHF1"])
 
 # %% [markdown]
 # Before you apply the weight fence, look at who it would remove. A skewness target is
@@ -185,14 +185,14 @@ compare_outlier_rules(brf["FRENCHF1"])
 # errors or real people.
 
 # %%
-WEIGHT2_lower, WEIGHT2_upper = outlier_bounds(brf["WEIGHT2"], weight_rule)
-outside_fence = ~brf["WEIGHT2"].between(WEIGHT2_lower, WEIGHT2_upper)
+WEIGHT2_lower, WEIGHT2_upper = outlier_bounds(survey["WEIGHT2"], weight_rule)
+outside_fence = ~survey["WEIGHT2"].between(WEIGHT2_lower, WEIGHT2_upper)
 print(f"weight fence from the rule: {WEIGHT2_lower:.0f} to {WEIGHT2_upper:.0f} lbs")
-heavy = (brf["WEIGHT2"] > WEIGHT2_upper).sum()
+heavy = (survey["WEIGHT2"] > WEIGHT2_upper).sum()
 print(f"people outside it: {outside_fence.sum():,} ({heavy:,} above, "
       f"{outside_fence.sum() - heavy:,} below)")  # fmt: skip
-print(f"share diagnosed outside the fence: {brf.loc[outside_fence, 'BPHIGH6'].mean():.1%}")
-print(f"share diagnosed inside the fence:  {brf.loc[~outside_fence, 'BPHIGH6'].mean():.1%}")  # fmt: skip
+print(f"share diagnosed outside the fence: {survey.loc[outside_fence, 'BPHIGH6'].mean():.1%}")
+print(f"share diagnosed inside the fence:  {survey.loc[~outside_fence, 'BPHIGH6'].mean():.1%}")  # fmt: skip
 
 # %% [markdown]
 # The fence would remove mostly heavy people, and far more of them have a diagnosis. That
@@ -204,21 +204,21 @@ print(f"share diagnosed inside the fence:  {brf.loc[~outside_fence, 'BPHIGH6'].m
 # range is applied.
 
 # %%
-brf = brf[brf["FRENCHF1"].between(0, 3)]
+survey = survey[survey["FRENCHF1"].between(0, 3)]
 
-records_after = len(brf)
+records_after = len(survey)
 print(f"records before outlier removal: {records_before:,}")
 print(f"records after outlier removal:  {records_after:,}")
 print(f"removed: {records_before - records_after:,} "
       f"({(records_before - records_after) / records_before:.1%})")  # fmt: skip
-print(f"weight skewness (no weight fence): {brf['WEIGHT2'].skew():.3f}")
+print(f"weight skewness (no weight fence): {survey['WEIGHT2'].skew():.3f}")
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
-sns.histplot(data=brf, x="WEIGHT2", binwidth=10, color="darkgray", ax=axes[0])
+sns.histplot(data=survey, x="WEIGHT2", binwidth=10, color="darkgray", ax=axes[0])
 axes[0].set_title("Weight (no fence applied)", fontsize=13, fontweight="bold")
 axes[0].set_xlabel("Weight (lbs)")
-sns.histplot(data=brf, x="FRENCHF1", binwidth=0.2, color="darkgray", ax=axes[1])
+sns.histplot(data=survey, x="FRENCHF1", binwidth=0.2, color="darkgray", ax=axes[1])
 axes[1].set_title("Fried potatoes after outlier removal", fontsize=13, fontweight="bold")
 axes[1].set_xlabel("Fried potato consumption (times per day)")
 plt.tight_layout()
@@ -231,24 +231,24 @@ plt.show()
 
 # %%
 bp_labels = {0: "No", 1: "Yes"}
-brf_plot = brf.assign(BP=brf["BPHIGH6"].map(bp_labels))
+survey_plot = survey.assign(BP=survey["BPHIGH6"].map(bp_labels))
 
 fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-sns.countplot(data=brf_plot, x="BP", order=["No", "Yes"], color="darkgray",
+sns.countplot(data=survey_plot, x="BP", order=["No", "Yes"], color="darkgray",
               edgecolor="black", ax=axes[0, 0])  # fmt: skip
 axes[0, 0].set_title("High blood pressure", fontsize=13, fontweight="bold")
 axes[0, 0].set_xlabel("Ever told blood pressure is high")
 
-sns.histplot(data=brf, x="WEIGHT2", binwidth=10, color="darkgray", ax=axes[0, 1])
+sns.histplot(data=survey, x="WEIGHT2", binwidth=10, color="darkgray", ax=axes[0, 1])
 axes[0, 1].set_title("Weight", fontsize=13, fontweight="bold")
 axes[0, 1].set_xlabel("Weight (lbs)")
 
 # a bin width of 1/7 is one day a week
-sns.histplot(data=brf, x="FRENCHF1", binwidth=0.143, color="darkgray", ax=axes[1, 0])
+sns.histplot(data=survey, x="FRENCHF1", binwidth=0.143, color="darkgray", ax=axes[1, 0])
 axes[1, 0].set_title("Fried potato consumption", fontsize=13, fontweight="bold")
 axes[1, 0].set_xlabel("Times per day")
 
-sns.countplot(data=brf, x="INCOME3", color="darkgray", edgecolor="black", ax=axes[1, 1])
+sns.countplot(data=survey, x="INCOME3", color="darkgray", edgecolor="black", ax=axes[1, 1])
 axes[1, 1].tick_params(axis="x", rotation=60)
 axes[1, 1].set_title("Income level", fontsize=13, fontweight="bold")
 axes[1, 1].set_xlabel("Household income")
@@ -260,23 +260,23 @@ plt.show()
 
 # %%
 fig, axes = plt.subplots(2, 2, figsize=(15, 11))
-box_by_group(brf_plot, "BP", "WEIGHT2", ax=axes[0, 0], order=["No", "Yes"])
+box_by_group(survey_plot, "BP", "WEIGHT2", ax=axes[0, 0], order=["No", "Yes"])
 axes[0, 0].set_title("Weight by blood-pressure status", fontsize=13, fontweight="bold")
 axes[0, 0].set_xlabel("High blood pressure")
 axes[0, 0].set_ylabel("Weight (lbs)")
 
-box_by_group(brf_plot, "BP", "FRENCHF1", ax=axes[0, 1], order=["No", "Yes"])
+box_by_group(survey_plot, "BP", "FRENCHF1", ax=axes[0, 1], order=["No", "Yes"])
 axes[0, 1].set_title("Fried potatoes by blood-pressure status", fontsize=13, fontweight="bold")
 axes[0, 1].set_xlabel("High blood pressure")
 axes[0, 1].set_ylabel("Times per day")
 
-box_by_group(brf, "INCOME3", "WEIGHT2", ax=axes[1, 0], order=INCOME3_labels)
+box_by_group(survey, "INCOME3", "WEIGHT2", ax=axes[1, 0], order=INCOME3_labels)
 axes[1, 0].tick_params(axis="x", rotation=60)
 axes[1, 0].set_title("Weight by income level", fontsize=13, fontweight="bold")
 axes[1, 0].set_ylabel("Weight (lbs)")
 axes[1, 0].set_xlabel("Household income")
 
-box_by_group(brf, "INCOME3", "FRENCHF1", ax=axes[1, 1], order=INCOME3_labels)
+box_by_group(survey, "INCOME3", "FRENCHF1", ax=axes[1, 1], order=INCOME3_labels)
 axes[1, 1].tick_params(axis="x", rotation=60)
 axes[1, 1].set_title("Fried potatoes by income level", fontsize=13, fontweight="bold")
 axes[1, 1].set_ylabel("Times per day")
@@ -294,7 +294,7 @@ plt.show()
 fig, axes = plt.subplots(3, 4, figsize=(18, 13), sharey=True)
 axes = axes.flatten()
 for ax, level in zip(axes, INCOME3_labels, strict=False):
-    box_by_group(brf_plot[brf_plot["INCOME3"] == level], "BP", "WEIGHT2", ax=ax,
+    box_by_group(survey_plot[survey_plot["INCOME3"] == level], "BP", "WEIGHT2", ax=ax,
                  order=["No", "Yes"], palette="Greys")  # fmt: skip
     ax.set_title(level, fontsize=12, fontweight="bold")
     ax.set_xlabel("High blood pressure")
@@ -310,12 +310,12 @@ plt.show()
 
 # %%
 bp_table = (
-    brf.groupby("BPHIGH6").size().rename("Count").to_frame()
-    .assign(Proportion=lambda t: t["Count"] / len(brf))
+    survey.groupby("BPHIGH6").size().rename("Count").to_frame()
+    .assign(Proportion=lambda table: table["Count"] / len(survey))
 )  # fmt: skip
 income_table = (
-    brf.groupby("INCOME3", observed=True).size().rename("Count").to_frame()
-    .assign(Proportion=lambda t: t["Count"] / len(brf))
+    survey.groupby("INCOME3", observed=True).size().rename("Count").to_frame()
+    .assign(Proportion=lambda table: table["Count"] / len(survey))
 )  # fmt: skip
 bp_table
 
@@ -325,10 +325,10 @@ income_table
 # %%
 # Kurtosis measures how often values fall far from the middle (0 here means like a
 # normal bell curve)
-describe_numeric(brf[["WEIGHT2", "FRENCHF1"]])
+describe_numeric(survey[["WEIGHT2", "FRENCHF1"]])
 
 # %%
-brf.groupby("BPHIGH6").agg(
+survey.groupby("BPHIGH6").agg(
     Count=("WEIGHT2", "size"),
     Mean_WEIGHT2=("WEIGHT2", "mean"),
     Median_WEIGHT2=("WEIGHT2", "median"),
@@ -348,10 +348,10 @@ brf.groupby("BPHIGH6").agg(
 # every income coefficient as "compared with the poorest households".
 
 # %%
-brf["INCOME3"] = brf["INCOME3"].cat.remove_unused_categories()
+survey["INCOME3"] = survey["INCOME3"].cat.remove_unused_categories()
 income_term = 'C(INCOME3, Treatment(reference="< $10K"))'
 
-model_1 = smf.logit(f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term}", data=brf).fit(disp=0)
+model_1 = smf.logit(f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term}", data=survey).fit(disp=0)
 # tables[1] is the coefficient table; the header holds the run date, so it is left out
 print(model_1.summary().tables[1])
 
@@ -372,28 +372,31 @@ print(model_1.summary().tables[1])
 # %%
 def odds_ratio_table(results) -> pd.DataFrame:
     """Odds ratios, 95% confidence intervals, and p-values from a fitted logit."""
-    ci = np.exp(results.conf_int())
+    ci_bounds = np.exp(results.conf_int())
     table = pd.DataFrame(
         {
             "odds ratio": np.exp(results.params),
-            "CI low": ci[0],
-            "CI high": ci[1],
+            "CI low": ci_bounds[0],
+            "CI high": ci_bounds[1],
             "p-value": results.pvalues,
         }
     )
-    table.index = [re.sub(r"^C\(INCOME3.*\)\[T\.(.*)\]$", r"income \1", i) for i in table.index]
+    # Shorten income terms such as "C(INCOME3, ...)[T.$200K+]" to "income $200K+".
+    table.index = [
+        re.sub(r"^C\(INCOME3.*\)\[T\.(.*)\]$", r"income \1", name) for name in table.index
+    ]
     return table.drop(index="Intercept")
 
 
-or_model_1 = odds_ratio_table(model_1)
-or_model_1
+odds_ratios_1 = odds_ratio_table(model_1)
+odds_ratios_1
 
 # %%
 # One pound barely moves the odds, so show the odds ratio per 10 lbs, which is easier to read
-b_weight = model_1.params["WEIGHT2"]
-lo, hi = model_1.conf_int().loc["WEIGHT2"]
-print(f"odds ratio per 10 lbs: {np.exp(10 * b_weight):.3f} "
-      f"(95% CI {np.exp(10 * lo):.3f} to {np.exp(10 * hi):.3f})")  # fmt: skip
+weight_coef = model_1.params["WEIGHT2"]
+ci_low, ci_high = model_1.conf_int().loc["WEIGHT2"]
+print(f"odds ratio per 10 lbs: {np.exp(10 * weight_coef):.3f} "
+      f"(95% CI {np.exp(10 * ci_low):.3f} to {np.exp(10 * ci_high):.3f})")  # fmt: skip
 
 # %% [markdown]
 # ### A check: does age explain the fried-potato sign?
@@ -407,7 +410,7 @@ print(f"odds ratio per 10 lbs: {np.exp(10 * b_weight):.3f} "
 # "don't know/refused", is dropped.
 
 # %%
-brf_age = brf.join(
+survey_age = survey.join(
     recode_with_codebook(
         brfss,
         {
@@ -418,13 +421,13 @@ brf_age = brf.join(
     how="inner",
 )
 model_3 = smf.logit(
-    f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term} + C(_AGEG5YR) + SEXVAR", data=brf_age
+    f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term} + C(_AGEG5YR) + SEXVAR", data=survey_age
 ).fit(disp=0)
-model_1_same_rows = smf.logit(f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term}", data=brf_age).fit(
+model_1_same_rows = smf.logit(f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term}", data=survey_age).fit(
     disp=0
 )
 
-print(f"rows with a usable age group and sex: {len(brf_age):,}")
+print(f"rows with a usable age group and sex: {len(survey_age):,}")
 pd.concat(
     {
         "Model 1 (same rows)": odds_ratio_table(model_1_same_rows).loc[["WEIGHT2", "FRENCHF1"]],
@@ -434,15 +437,15 @@ pd.concat(
 
 # %%
 # Age groups are compared with the youngest group, 18-24
-age_or = odds_ratio_table(model_3)
-age_or[age_or.index.str.startswith("C(_AGEG5YR)")]
+adjusted_odds = odds_ratio_table(model_3)
+adjusted_odds[adjusted_odds.index.str.startswith("C(_AGEG5YR)")]
 
 # %% [markdown]
 # This table checks whether older adults eat fewer fried potatoes. Group 1 is 18-24 and
 # group 13 is 80 and over.
 
 # %%
-brf_age.groupby("_AGEG5YR")["FRENCHF1"].mean().rename("mean fried potatoes per day").to_frame().T
+survey_age.groupby("_AGEG5YR")["FRENCHF1"].mean().rename("mean fried potatoes per day").to_frame().T
 
 # %% [markdown]
 # ### Income, before and after adjusting for age and sex
@@ -452,18 +455,18 @@ brf_age.groupby("_AGEG5YR")["FRENCHF1"].mean().rename("mean fried potatoes per d
 # rows.
 
 # %%
-income_rows = [i for i in age_or.index if i.startswith("income")]
+income_rows = [name for name in adjusted_odds.index if name.startswith("income")]
 income_compare = pd.concat(
     {
         "Model 1 (no age)": odds_ratio_table(model_1_same_rows).loc[income_rows, "odds ratio"],
-        "with age + sex": age_or.loc[income_rows, "odds ratio"],
-        "CI low": age_or.loc[income_rows, "CI low"],
-        "CI high": age_or.loc[income_rows, "CI high"],
+        "with age + sex": adjusted_odds.loc[income_rows, "odds ratio"],
+        "CI low": adjusted_odds.loc[income_rows, "CI low"],
+        "CI high": adjusted_odds.loc[income_rows, "CI high"],
     },
     axis=1,
 )
-share_65_plus = brf_age.groupby("INCOME3", observed=True)["_AGEG5YR"].apply(
-    lambda a: (a >= 10).mean()
+share_65_plus = survey_age.groupby("INCOME3", observed=True)["_AGEG5YR"].apply(
+    lambda age_groups: (age_groups >= 10).mean()
 )
 print("share aged 65 and over, by income bracket:")
 print(share_65_plus.round(2).to_string())
@@ -479,7 +482,7 @@ ax.errorbar(income_compare["with age + sex"], y_pos,
                   income_compare["CI high"] - income_compare["with age + sex"]],
             fmt="o", color="black", capsize=3, label="adjusted for age and sex (95% CI)")  # fmt: skip
 ax.axvline(1, color="gray", linestyle="--")
-ax.set_yticks(y_pos, [i.replace("income ", "") for i in income_compare.index])
+ax.set_yticks(y_pos, [name.replace("income ", "") for name in income_compare.index])
 ax.set_xlabel("Odds ratio vs. < $10K, also adjusted for weight and fried potatoes")
 ax.set_title("High blood pressure by income bracket", fontsize=14, fontweight="bold")
 ax.legend()
@@ -487,10 +490,10 @@ plt.tight_layout()
 plt.show()
 
 # %%
-b_weight_3 = model_3.params["WEIGHT2"]
-lo_3, hi_3 = model_3.conf_int().loc["WEIGHT2"]
-print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * b_weight_3):.3f} "
-      f"(95% CI {np.exp(10 * lo_3):.3f} to {np.exp(10 * hi_3):.3f})")  # fmt: skip
+weight_coef_3 = model_3.params["WEIGHT2"]
+ci_low_3, ci_high_3 = model_3.conf_int().loc["WEIGHT2"]
+print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * weight_coef_3):.3f} "
+      f"(95% CI {np.exp(10 * ci_low_3):.3f} to {np.exp(10 * ci_high_3):.3f})")  # fmt: skip
 
 # %% [markdown]
 # ## How well do the models discriminate?
@@ -506,7 +509,7 @@ print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * b_w
 # The split is stratified: both parts keep the same share of people with a diagnosis.
 
 # %%
-train, test = train_test_split(brf_age, test_size=0.2, stratify=brf_age["BPHIGH6"],
+train, test = train_test_split(survey_age, test_size=0.2, stratify=survey_age["BPHIGH6"],
                                random_state=42)  # fmt: skip
 formulas = {
     "weight + fried potatoes": "BPHIGH6 ~ WEIGHT2 + FRENCHF1",
@@ -515,8 +518,8 @@ formulas = {
     "Model 1 + age + sex": f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term} + C(_AGEG5YR) + SEXVAR",
 }
 auc_table = pd.Series(
-    {name: roc_auc_score(test["BPHIGH6"], smf.logit(f, data=train).fit(disp=0).predict(test))
-     for name, f in formulas.items()},
+    {name: roc_auc_score(test["BPHIGH6"], smf.logit(formula, data=train).fit(disp=0).predict(test))
+     for name, formula in formulas.items()},
     name="test ROC AUC",
 )  # fmt: skip
 auc_table.to_frame()
@@ -529,29 +532,29 @@ auc_table.to_frame()
 
 # %%
 model_3_formula = f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term} + C(_AGEG5YR) + SEXVAR"
-inside = brf_age[brf_age["WEIGHT2"].between(WEIGHT2_lower, WEIGHT2_upper)]
-model_3_fenced = smf.logit(model_3_formula, data=inside).fit(disp=0)
+inside_fence = survey_age[survey_age["WEIGHT2"].between(WEIGHT2_lower, WEIGHT2_upper)]
+model_3_fenced = smf.logit(model_3_formula, data=inside_fence).fit(disp=0)
 
 
 def headline(results, rows) -> pd.Series:
     """Weight per 10 lbs, fried potatoes, and two income brackets, as odds ratios."""
-    p = results.params
+    params = results.params
     return pd.Series(
         {
             "rows": len(rows),
             "share diagnosed": rows["BPHIGH6"].mean(),
-            "weight, per 10 lbs": np.exp(10 * p["WEIGHT2"]),
-            "fried potatoes, per daily serving": np.exp(p["FRENCHF1"]),
-            "income $50K to < $75K": np.exp(p[f"{income_term}[T.$50K to < $75K]"]),
-            "income $200K+": np.exp(p[f"{income_term}[T.$200K+]"]),
+            "weight, per 10 lbs": np.exp(10 * params["WEIGHT2"]),
+            "fried potatoes, per daily serving": np.exp(params["FRENCHF1"]),
+            "income $50K to < $75K": np.exp(params[f"{income_term}[T.$50K to < $75K]"]),
+            "income $200K+": np.exp(params[f"{income_term}[T.$200K+]"]),
         }
     )
 
 
 pd.DataFrame(
     {
-        "keep all weights (main)": headline(model_3, brf_age),
-        "60-300 lb fence": headline(model_3_fenced, inside),
+        "keep all weights (main)": headline(model_3, survey_age),
+        "60-300 lb fence": headline(model_3_fenced, inside_fence),
     }
 )
 
@@ -570,14 +573,14 @@ pd.DataFrame(
 # Here is how much the headline share changes with weights.
 
 # %%
-weights = brfss.loc[brf.index, "_LLCPWT"]
-age_weights = brfss.loc[brf_age.index, "_LLCPWT"]
-aged_65_plus = (brf_age["_AGEG5YR"] >= 10).astype(float)  # groups 10-13 are 65 and over
+weights = brfss.loc[survey.index, "_LLCPWT"]
+age_weights = brfss.loc[survey_age.index, "_LLCPWT"]
+aged_65_plus = (survey_age["_AGEG5YR"] >= 10).astype(float)  # groups 10-13 are 65 and over
 pd.DataFrame(
     {
-        "unweighted": [brf["BPHIGH6"].mean(), aged_65_plus.mean()],
+        "unweighted": [survey["BPHIGH6"].mean(), aged_65_plus.mean()],
         "weighted (_LLCPWT)": [
-            np.average(brf["BPHIGH6"], weights=weights),
+            np.average(survey["BPHIGH6"], weights=weights),
             np.average(aged_65_plus, weights=age_weights),
         ],
     },

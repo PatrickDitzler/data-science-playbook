@@ -292,8 +292,8 @@ cv_summary
 
 
 # %%
-def rmse(true, pred):
-    return float(np.sqrt(np.mean((np.asarray(true) - np.asarray(pred)) ** 2)))
+def rmse(actual, predicted):
+    return float(np.sqrt(np.mean((np.asarray(actual) - np.asarray(predicted)) ** 2)))
 
 
 print(f"final = first-term grade, training students: RMSE {rmse(y_train, X_train['G1']):.2f}")
@@ -358,8 +358,14 @@ y_copy = {"after term 1": X_test["G1"].to_numpy(), "after term 2": X_test["G2"].
 
 test_results = pd.DataFrame(
     {
-        **{f"Tuned SVR, {m}": regression_report(y_test, p) for m, p in y_pred.items()},
-        **{f"Linear, {m}": regression_report(y_test, p) for m, p in y_pred_linear.items()},
+        **{
+            f"Tuned SVR, {moment}": regression_report(y_test, predicted)
+            for moment, predicted in y_pred.items()
+        },
+        **{
+            f"Linear, {moment}": regression_report(y_test, predicted)
+            for moment, predicted in y_pred_linear.items()
+        },
         "final = first-term grade": regression_report(y_test, y_copy["after term 1"]),
         "final = second-term grade": regression_report(y_test, y_copy["after term 2"]),
         "Mean baseline": regression_report(y_test, y_pred_baseline),
@@ -379,12 +385,15 @@ comparisons = {
     "SVR vs final = second-term grade": ("after term 2", y_copy["after term 2"]),
 }
 gain_rows = {}
-for name, (moment, simple) in comparisons.items():
-    pred = y_pred[moment]
-    gains = [rmse(y_true[i], simple[i]) - rmse(y_true[i], pred[i]) for i in resamples]
+for name, (moment, simple_pred) in comparisons.items():
+    svr_pred = y_pred[moment]
+    gains = [
+        rmse(y_true[rows], simple_pred[rows]) - rmse(y_true[rows], svr_pred[rows])
+        for rows in resamples
+    ]
     low, high = np.percentile(gains, [2.5, 97.5])
     gain_rows[name] = {
-        "RMSE gain of the SVR": rmse(y_true, simple) - rmse(y_true, pred),
+        "RMSE gain of the SVR": rmse(y_true, simple_pred) - rmse(y_true, svr_pred),
         "95% interval, low": low,
         "95% interval, high": high,
     }
@@ -409,13 +418,13 @@ pd.DataFrame(gain_rows).T
 will_fail = y_true < 10
 flag_rows = {}
 all_preds = {
-    **{f"SVR, {m}": p for m, p in y_pred.items()},
-    **{f"Linear, {m}": p for m, p in y_pred_linear.items()},
+    **{f"SVR, {moment}": predicted for moment, predicted in y_pred.items()},
+    **{f"Linear, {moment}": predicted for moment, predicted in y_pred_linear.items()},
     "flag if first-term grade is under 10": y_copy["after term 1"],
     "flag if second-term grade is under 10": y_copy["after term 2"],
 }
-for name, pred in all_preds.items():
-    flagged = pred < 10
+for name, predicted in all_preds.items():
+    flagged = predicted < 10
     caught = int((flagged & will_fail).sum())
     flag_rows[name] = {
         "students who failed": int(will_fail.sum()),
@@ -428,8 +437,8 @@ pd.DataFrame(flag_rows).T
 
 # %%
 fig, axes = plt.subplots(1, 3, figsize=(18, 5))
-for ax, (moment, pred) in zip(axes, y_pred.items(), strict=True):
-    residual_plot(y_test, pred, title=f"Residuals: {moment}", ax=ax)
+for ax, (moment, predicted) in zip(axes, y_pred.items(), strict=True):
+    residual_plot(y_test, predicted, title=f"Residuals: {moment}", ax=ax)
 plt.tight_layout()
 plt.show()
 
@@ -463,7 +472,7 @@ print(
 # encoded ones. Every explanation uses the 79 held-out test students.
 
 # %%
-term1_numeric = [c for c in numeric_columns if c != "G2"]
+term1_numeric = [column for column in numeric_columns if column != "G2"]
 explain_columns = term1_numeric + categorical_columns + ordinal_columns
 tree_model = make_pipeline(
     build_preprocessor(term1_numeric, categorical_columns, ordinal_columns,
@@ -492,10 +501,10 @@ print(f"additivity check, largest gap: {additivity_gap(shap_result):.1e} (about 
 
 # %%
 shap_rank = shap_importance(shap_result)
-perm = permutation_importance(tree_model, X_explain, y_test, scoring="neg_root_mean_squared_error",
+permutation = permutation_importance(tree_model, X_explain, y_test, scoring="neg_root_mean_squared_error",
                               n_repeats=settings.pick(3, 20), random_state=settings.SEED)  # fmt: skip
 perm_rank = pd.DataFrame(
-    {"feature": explain_columns, "rmse_rise": perm.importances_mean}
+    {"feature": explain_columns, "rmse_rise": permutation.importances_mean}
 ).sort_values("rmse_rise", ascending=False, ignore_index=True)
 ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
     perm_rank.assign(perm_rank=perm_rank.index + 1), on="feature"
@@ -528,17 +537,17 @@ plt.show()
 # predicted final grade. Above the line it pushes the prediction up, below it down.
 
 # %%
-top = shap_rank["feature"].iloc[0]
-dep = dependence_table(shap_result, top)
+top_feature = shap_rank["feature"].iloc[0]
+dependence = dependence_table(shap_result, top_feature)
 fig, ax = plt.subplots(figsize=(7, 4))
-ax.scatter(dep[top], dep["contribution"], alpha=0.6, color="tab:blue")
+ax.scatter(dependence[top_feature], dependence["contribution"], alpha=0.6, color="tab:blue")
 ax.axhline(0, color="black", linewidth=0.8)
-ax.set_xlabel(top)
+ax.set_xlabel(top_feature)
 ax.set_ylabel("contribution (grade points)")
-ax.set_title(f"SHAP dependence: {top}", fontweight="bold")
+ax.set_title(f"SHAP dependence: {top_feature}", fontweight="bold")
 plt.tight_layout()
 plt.show()
-print(dep.groupby(top)["contribution"].mean().round(2).to_dict())
+print(dependence.groupby(top_feature)["contribution"].mean().round(2).to_dict())
 
 # %% [markdown]
 # ### One student near the pass mark
@@ -555,20 +564,20 @@ print(dep.groupby(top)["contribution"].mean().round(2).to_dict())
 # every test student and checks whether any prediction moves.
 
 # %%
-preds = pd.Series(shap_result.model_output)
-i = int((preds - 10).abs().idxmin())
+predictions = pd.Series(shap_result.model_output)
+student = int((predictions - 10).abs().idxmin())
 lime_samples = settings.pick(300, 5000)
 
 
 def lime_for(seed):
-    return lime_tabular_row(tree_model, X_train[explain_columns], X_explain.iloc[i],
+    return lime_tabular_row(tree_model, X_train[explain_columns], X_explain.iloc[student],
                             num_samples=lime_samples, seed=seed)  # fmt: skip
 
 
-shap_table = shap_row(shap_result, i)
+shap_table = shap_row(shap_result, student)
 lime_table = lime_for(0)
 stability = lime_stability(lime_for, seeds=range(5))
-print(f"predicted final grade {preds[i]:.2f}, actual {y_true[i]}")
+print(f"predicted final grade {predictions[student]:.2f}, actual {y_true[student]}")
 print(f"top 3 inputs shared by SHAP and LIME: {top_inputs_agree(shap_table, lime_table):.2f}")
 print(f"LIME top-3 agreement across 5 seeds (names only): {stability['agreement'].mean():.2f}")
 side_by_side = shap_table.merge(lime_table, on="feature", how="left")

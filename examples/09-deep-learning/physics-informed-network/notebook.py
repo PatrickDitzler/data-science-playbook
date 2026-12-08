@@ -81,8 +81,8 @@ SEEDS = settings.pick([0], [0, 1, 2])  # starting points for the random weights
 PHYSICS_WEIGHT = 10.0  # how much the physics penalty counts against the data error
 
 data = pinn.measurements(N_POINTS, NOISE, T_LAST, OMEGA, FRICTION, seed=settings.SEED)
-grid = np.linspace(0, T_END, 400)
-truth = pinn.damped_oscillator(grid, OMEGA, FRICTION)
+times = np.linspace(0, T_END, 400)
+truth = pinn.damped_oscillator(times, OMEGA, FRICTION)
 equation = pinn.oscillator_equation(OMEGA)  # the friction is learned, not given
 print(f"{len(data)} measurements from 0 to {T_LAST} s, noise standard deviation {NOISE}")
 data.round(3).T
@@ -121,13 +121,13 @@ physics = {
     for seed in SEEDS
 }
 predictions = {
-    "predict zero": np.zeros_like(grid),
-    "plain network": plain.predict(grid),
-    "curve fit (knows the formula)": formula(grid),
+    "predict zero": np.zeros_like(times),
+    "plain network": plain.predict(times),
+    "curve fit (knows the formula)": formula(times),
 }
 for seed, fitted in physics.items():
-    predictions[f"PINN, seed {seed}"] = fitted.predict(grid)
-errors = pinn.error_table(truth, predictions, grid, T_LAST)
+    predictions[f"PINN, seed {seed}"] = fitted.predict(times)
+errors = pinn.error_table(truth, predictions, times, T_LAST)
 errors
 
 # %% [markdown]
@@ -136,13 +136,13 @@ errors
 # the starting swing.
 
 # %%
-first = SEEDS[0]
+first_seed = SEEDS[0]
 fig, ax = plt.subplots(figsize=(10, 4.5))
-ax.plot(grid, truth, color="black", linewidth=2.5, label="truth")
-shown = ["plain network", "curve fit (knows the formula)", f"PINN, seed {first}"]
+ax.plot(times, truth, color="black", linewidth=2.5, label="truth")
+shown = ["plain network", "curve fit (knows the formula)", f"PINN, seed {first_seed}"]
 styles = [("tab:orange", "--"), ("tab:green", ":"), ("tab:blue", "-")]
-for name, (color, dash) in zip(shown, styles, strict=True):
-    ax.plot(grid, predictions[name], color=color, linestyle=dash, linewidth=2, label=name)
+for name, (color, line_style) in zip(shown, styles, strict=True):
+    ax.plot(times, predictions[name], color=color, linestyle=line_style, linewidth=2, label=name)
 ax.scatter(data["time"], data["position"], color="black", zorder=5, label="measurements")
 ax.axvspan(0, T_LAST, color="grey", alpha=0.15)
 ax.set(xlabel="time (seconds)", ylabel="position", ylim=(-1.6, 1.6))
@@ -179,7 +179,7 @@ cases = {
     "weight too high (1000)": (1000.0, OMEGA),
     "faster swing (OMEGA 40)": (PHYSICS_WEIGHT, 40.0),
 }
-rows = {f"weight {PHYSICS_WEIGHT:g} (as above)": errors.loc[f"PINN, seed {first}"]}
+rows = {f"weight {PHYSICS_WEIGHT:g} (as above)": errors.loc[f"PINN, seed {first_seed}"]}
 for name, (weight, omega) in cases.items():
     case_data = pinn.measurements(N_POINTS, NOISE, T_LAST, omega, FRICTION, seed=settings.SEED)
     case_fit = pinn.fit(
@@ -190,18 +190,22 @@ for name, (weight, omega) in cases.items():
         t_max=T_END,
         unknowns={"friction": 1.0},
         steps=STEPS,
-        seed=first,
+        seed=first_seed,
         device=DEVICE,
     )
-    case_truth = pinn.damped_oscillator(grid, omega, FRICTION)
-    rows[name] = pinn.error_table(case_truth, {name: case_fit.predict(grid)}, grid, T_LAST).iloc[0]
+    case_truth = pinn.damped_oscillator(times, omega, FRICTION)
+    case_errors = pinn.error_table(case_truth, {name: case_fit.predict(times)}, times, T_LAST)
+    rows[name] = case_errors.iloc[0]
 breaks = pd.DataFrame(rows).T
+
 # Predicting zero misses by the size of the true swing itself.
-beyond = grid > T_LAST
+is_beyond = times > T_LAST
 omegas = [OMEGA, *(omega for _, omega in cases.values())]
-breaks["predict zero, beyond the data"] = [
-    np.sqrt(np.mean(pinn.damped_oscillator(grid[beyond], omega, FRICTION) ** 2)) for omega in omegas
-]
+zero_errors = []
+for omega in omegas:
+    true_beyond = pinn.damped_oscillator(times[is_beyond], omega, FRICTION)
+    zero_errors.append(np.sqrt(np.mean(true_beyond**2)))
+breaks["predict zero, beyond the data"] = zero_errors
 breaks
 
 # %% [markdown]

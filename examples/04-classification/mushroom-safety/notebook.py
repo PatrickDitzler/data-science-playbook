@@ -96,19 +96,19 @@ mushrooms_data["class"].value_counts().rename(index={"e": "edible", "p": "poison
 # %%
 # Share of poisonous mushrooms for each odor and each spore-print color
 fig, axes = plt.subplots(1, 2, figsize=(13, 4))
-for ax, col in zip(axes, ["odor", "spore_print_color"], strict=True):
+for ax, column in zip(axes, ["odor", "spore_print_color"], strict=True):
     share = (
         mushrooms_data.assign(poisonous=mushrooms_data["class"].eq("p"))
-        .groupby(col)["poisonous"]
+        .groupby(column)["poisonous"]
         .agg(["mean", "size"])
         .sort_values("mean")
     )
     sns.barplot(x=share.index, y=share["mean"], ax=ax, color=sns.color_palette("colorblind")[3])
-    for i, n in enumerate(share["size"]):
-        ax.text(i, 1.02, str(n), ha="center", fontsize=8)
+    for position, count in enumerate(share["size"]):
+        ax.text(position, 1.02, str(count), ha="center", fontsize=8)
     ax.set_ylim(0, 1.12)
     ax.set_ylabel("Share poisonous")
-    ax.set_title(f"{col} (counts above bars)", fontsize=13, fontweight="bold")
+    ax.set_title(f"{column} (counts above bars)", fontsize=13, fontweight="bold")
 plt.tight_layout()
 plt.show()
 
@@ -238,12 +238,12 @@ plt.show()
 # %%
 poison_threshold = 0.1
 
-p_poisonous = predict_proba(model, X_test_encoded)
-y_predicted = (p_poisonous >= poison_threshold).astype(int)
+poison_scores = predict_proba(model, X_test_encoded)
+y_predicted = (poison_scores >= poison_threshold).astype(int)
 
-borderline = ((p_poisonous > poison_threshold) & (p_poisonous < 0.9)).sum()
+borderline = ((poison_scores > poison_threshold) & (poison_scores < 0.9)).sum()
 print(f"test mushrooms with a poison score between 0.1 and 0.9: {borderline}")
-errors = threshold_table(y_test_encoded, p_poisonous, [0.9, 0.5, poison_threshold])
+errors = threshold_table(y_test_encoded, poison_scores, [0.9, 0.5, poison_threshold])
 errors[["threshold", "fn", "fp"]].rename(
     columns={"threshold": "flag poisonous if score >=", "fn": "poisonous called edible",
              "fp": "edible called poisonous"}
@@ -292,8 +292,8 @@ plot_history(history_pca, "loss", title="PCA network: loss")
 plt.show()
 
 # %%
-p_poisonous_pca = predict_proba(pca_model, X_test_pca)
-y_predicted_pca = (p_poisonous_pca >= poison_threshold).astype(int)
+poison_scores_pca = predict_proba(pca_model, X_test_pca)
+y_predicted_pca = (poison_scores_pca >= poison_threshold).astype(int)
 
 confusion_heatmap(
     confusion_matrix(y_test_encoded, y_predicted_pca), labels, title="PCA network (test set)"
@@ -360,10 +360,10 @@ def one_attribute_accuracy(X_train, y_train, X_test, y_test):
     """Test accuracy of 'predict the most common class for this level', one attribute at a time."""
     fallback = y_train.mode()[0]
     scores = {}
-    for col in X_train.columns:
-        rule = y_train.groupby(X_train[col]).agg(lambda s: s.mode()[0])
-        pred = X_test[col].map(rule).fillna(fallback)
-        scores[col] = (pred == y_test).mean()
+    for column in X_train.columns:
+        rule = y_train.groupby(X_train[column]).agg(lambda labels: labels.mode()[0])
+        predicted = X_test[column].map(rule).fillna(fallback)
+        scores[column] = (predicted == y_test).mean()
     return pd.Series(scores, name="test accuracy").sort_values(ascending=False)
 
 

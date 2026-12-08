@@ -185,7 +185,7 @@ summary_stats = (
         Rows=("total_gross_paid", "size"),
     )
 )
-summary_stats.loc[[a for a in biggest_agencies if a in summary_stats.index]]
+summary_stats.loc[[agency for agency in biggest_agencies if agency in summary_stats.index]]
 
 # %% [markdown]
 # ## By borough and title

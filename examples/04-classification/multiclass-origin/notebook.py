@@ -48,7 +48,7 @@ numeric = ["mpg", "cylinders", "displacement", "horsepower", "weight", "accelera
 X, y = cars[numeric], cars["origin"].astype(str)
 classes = sorted(y.unique())
 print(f"{len(cars)} cars")
-y.value_counts().to_frame("cars").assign(share=lambda t: t["cars"] / t["cars"].sum())
+y.value_counts().to_frame("cars").assign(share=lambda table: table["cars"] / table["cars"].sum())
 
 # %% [markdown]
 # ## A baseline and a model

@@ -105,9 +105,9 @@ tags_per_word = tokens.groupby("word")["tag"].nunique()
 ambiguous = tags_per_word[tags_per_word > 1].index
 print(f"{len(tags_per_word):,} word types; {len(ambiguous):,} carry more than one tag")
 print(f"share of tokens that are ambiguous words: {tokens['word'].isin(ambiguous).mean():.1%}")
-tokens[tokens["word"].isin(["that", "to", "more", "back"])].groupby("word")[
-    "tag"
-].value_counts().unstack(fill_value=0)
+
+example_words = tokens[tokens["word"].isin(["that", "to", "more", "back"])]
+example_words.groupby("word")["tag"].value_counts().unstack(fill_value=0)
 
 # %% [markdown]
 # ## Split by blocks of sentences, then build the vocabulary from training only
@@ -128,8 +128,8 @@ tokens[tokens["word"].isin(["that", "to", "more", "back"])].groupby("word")[
 # %%
 BLOCK_SIZE = 50
 blocks = np.arange(len(lowercase_tagged_sentences)) // BLOCK_SIZE
-outer = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-train_idx, test_idx = next(outer.split(lowercase_tagged_sentences, groups=blocks))
+outer_split = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+train_idx, test_idx = next(outer_split.split(lowercase_tagged_sentences, groups=blocks))
 train_data = [lowercase_tagged_sentences[i] for i in train_idx]
 test_data = [lowercase_tagged_sentences[i] for i in test_idx]
 train_blocks, test_blocks = blocks[train_idx], blocks[test_idx]
@@ -145,12 +145,13 @@ for sentence in train_data:
 word_dictionary = list(unique_words)
 tag_set = sorted(unique_tags)
 
+# True for each test token that never appeared in training
 test_words = [word for sentence in test_data for word, _ in sentence]
-oov = np.array([word not in unique_words for word in test_words])
+is_unseen = np.array([word not in unique_words for word in test_words])
 print(f"train {len(train_data):,} sentences in {len(set(train_blocks))} blocks, "
       f"test {len(test_data):,} sentences in {len(set(test_blocks))} blocks")  # fmt: skip
 print(f"{len(word_dictionary):,} training words, {len(tag_set)} tags")
-print(f"test tokens never seen in training: {oov.mean():.1%}")
+print(f"test tokens never seen in training: {is_unseen.mean():.1%}")
 
 # %% [markdown]
 # ## Choose the Lidstone gamma on a validation split
@@ -162,22 +163,26 @@ print(f"test tokens never seen in training: {oov.mean():.1%}")
 # new text.
 
 # %%
-inner = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=0)
-fit_idx, val_idx = next(inner.split(train_data, groups=train_blocks))
+inner_split = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=0)
+fit_idx, val_idx = next(inner_split.split(train_data, groups=train_blocks))
 fit_data = [train_data[i] for i in fit_idx]
 val_data = [train_data[i] for i in val_idx]
+
 fit_trainer = HiddenMarkovModelTrainer(
-    states=sorted({t for s in fit_data for _, t in s}),
-    symbols=sorted({w for s in fit_data for w, _ in s}),
+    states=sorted({tag for sentence in fit_data for _, tag in sentence}),
+    symbols=sorted({word for sentence in fit_data for word, _ in sentence}),
 )
-val_gold = np.array(flatten_tags(val_data))
+val_sentences = [[word for word, _ in sentence] for sentence in val_data]
+val_true = np.array(flatten_tags(val_data))
+
 val_scores = {}
 for gamma in [1.0, 0.5, 0.1, 0.03, 0.01, 0.001]:
-    hmm = LogSpaceHMM.from_nltk(
+    decoder = LogSpaceHMM.from_nltk(
         fit_trainer.train_supervised(fit_data, estimator=make_estimator("lidstone", gamma))
     )
-    val_pred = np.array([t for s in val_data for t in hmm.best_path([w for w, _ in s])])
-    val_scores[gamma] = float(np.mean(val_pred == val_gold))
+    val_tags = [tag for sentence in val_sentences for tag in decoder.best_path(sentence)]
+    val_scores[gamma] = float(np.mean(np.array(val_tags) == val_true))
+
 best_gamma = max(val_scores, key=val_scores.get)
 print(f"validation: {len(fit_data):,} sentences to fit, {len(val_data):,} to score")
 print(f"chosen gamma: {best_gamma}")
@@ -198,14 +203,16 @@ pd.Series(val_scores, name="validation accuracy").rename_axis("gamma").to_frame(
 
 # %%
 trainer = HiddenMarkovModelTrainer(states=tag_set, symbols=word_dictionary)
+lidstone_gammas = sorted({0.1, 0.01, best_gamma})
 estimators = {
     "MLE": make_estimator("mle"),
     "ELE": make_estimator("ele"),
-    **{f"Lidstone {g:g}": make_estimator("lidstone", g) for g in sorted({0.1, 0.01, best_gamma})},
+    **{f"Lidstone {gamma:g}": make_estimator("lidstone", gamma) for gamma in lidstone_gammas},
 }
 best_name = f"Lidstone {best_gamma:g}"
 models = {
-    name: trainer.train_supervised(train_data, estimator=est) for name, est in estimators.items()
+    name: trainer.train_supervised(train_data, estimator=estimator)
+    for name, estimator in estimators.items()
 }
 decoders = {name: LogSpaceHMM.from_nltk(model) for name, model in models.items()}
 
@@ -225,17 +232,21 @@ decoders = {name: LogSpaceHMM.from_nltk(model) for name, model in models.items()
 # decoding.
 
 # %%
-check = [[word for word, _ in sentence] for sentence in test_data[:300]]
-for name in [n for n in decoders if n != "MLE"]:
+check_sentences = [[word for word, _ in sentence] for sentence in test_data[:300]]
+smoothed_names = [name for name in decoders if name != "MLE"]
+
+for name in smoothed_names:
     start = time.perf_counter()
-    ours = [decoders[name].best_path(s) for s in check]
-    t_ours = time.perf_counter() - start
+    ours = [decoders[name].best_path(sentence) for sentence in check_sentences]
+    dskit_seconds = time.perf_counter() - start
+
     start = time.perf_counter()
-    theirs = [models[name].best_path(s) for s in check]
-    t_theirs = time.perf_counter() - start
-    agree = np.mean([a == b for a, b in zip(ours, theirs)])
-    print(f"{name:14s} identical tag sequences: {agree:.1%}  "
-          f"(dskit {t_ours:.1f}s, NLTK {t_theirs:.1f}s)")  # fmt: skip
+    theirs = [models[name].best_path(sentence) for sentence in check_sentences]
+    nltk_seconds = time.perf_counter() - start
+
+    agreement = np.mean([our_tags == their_tags for our_tags, their_tags in zip(ours, theirs)])
+    print(f"{name:14s} identical tag sequences: {agreement:.1%}  "
+          f"(dskit {dskit_seconds:.1f}s, NLTK {nltk_seconds:.1f}s)")  # fmt: skip
 
 # %% [markdown]
 # ## Tag the test set and evaluate
@@ -257,11 +268,13 @@ tag_counts = defaultdict(Counter)
 for sentence in train_data:
     for word, tag in sentence:
         tag_counts[word][tag] += 1
+
 most_frequent = {word: counts.most_common(1)[0][0] for word, counts in tag_counts.items()}
 baselines = {
-    "baseline: always NOUN": [[(w, "NOUN") for w in s] for s in test_sentences],
+    "baseline: always NOUN": [[(word, "NOUN") for word in sentence] for sentence in test_sentences],
     "baseline: most frequent tag": [
-        [(w, most_frequent.get(w, "NOUN")) for w in s] for s in test_sentences
+        [(word, most_frequent.get(word, "NOUN")) for word in sentence]
+        for sentence in test_sentences
     ],
 }
 
@@ -272,24 +285,35 @@ def share(values):
     return float(np.mean(values)) if len(values) else np.nan
 
 
-gold = np.array(flatten_tags(test_data))
-sentence_has_oov = [any(word not in unique_words for word in s) for s in test_sentences]
+def sentence_matches(tagged):
+    """True for each test sentence whose tags all match the true tags."""
+    return [
+        [tag for _, tag in predicted] == [tag for _, tag in true]
+        for predicted, true in zip(tagged, test_data)
+    ]
+
+
+true_tags = np.array(flatten_tags(test_data))
+sentence_has_unseen = [
+    any(word not in unique_words for word in sentence) for sentence in test_sentences
+]
+
 rows = {}
 for name, tagged in {**baselines, **predictions}.items():
-    pred = np.array(flatten_tags(tagged))
-    report = tag_report(gold, pred, labels=tag_set)
-    correct_sents = [[t for _, t in p] == [t for _, t in g] for p, g in zip(tagged, test_data)]
+    predicted = np.array(flatten_tags(tagged))
+    report = tag_report(true_tags, predicted, labels=tag_set)
     rows[name] = {
         "accuracy": report.loc["micro avg", "f1"],
         "macro F1": report.loc["macro avg", "f1"],
-        "accuracy, known words": share(pred[~oov] == gold[~oov]),
-        "accuracy, unseen words": share(pred[oov] == gold[oov]),
-        "sentences fully correct": np.mean(correct_sents),
+        "accuracy, known words": share(predicted[~is_unseen] == true_tags[~is_unseen]),
+        "accuracy, unseen words": share(predicted[is_unseen] == true_tags[is_unseen]),
+        "sentences fully correct": np.mean(sentence_matches(tagged)),
     }
+
+# Baselines first, then the HMMs from best to worst
 summary = pd.DataFrame(rows).T
-summary = pd.concat(
-    [summary.loc[list(baselines)], summary.loc[list(predictions)].sort_values("accuracy")[::-1]]
-)
+hmm_rows = summary.loc[list(predictions)].sort_values("accuracy")[::-1]
+summary = pd.concat([summary.loc[list(baselines)], hmm_rows])
 summary
 
 # %% [markdown]
@@ -304,24 +328,30 @@ summary
 # zero means you cannot tell the two taggers apart.
 
 # %%
+noun_rule_name = "NOUN rule on " + best_name
 correct = {
-    name: np.array(flatten_tags(tagged)) == gold
+    name: np.array(flatten_tags(tagged)) == true_tags
     for name, tagged in {**baselines, **predictions}.items()
 }
-correct["NOUN rule on " + best_name] = np.where(
-    oov, gold == "NOUN", np.array(flatten_tags(predictions[best_name])) == gold
+correct[noun_rule_name] = np.where(
+    is_unseen, true_tags == "NOUN", np.array(flatten_tags(predictions[best_name])) == true_tags
 )
-token_block = np.repeat(test_blocks, [len(s) for s in test_sentences])
+
+# Count correct tokens per test block, so each draw can resample whole blocks
+token_block = np.repeat(test_blocks, [len(sentence) for sentence in test_sentences])
 block_ids, token_block_pos = np.unique(token_block, return_inverse=True)
+n_blocks = len(block_ids)
 block_correct = {
-    name: np.bincount(token_block_pos, weights=c, minlength=len(block_ids))
-    for name, c in correct.items()
+    name: np.bincount(token_block_pos, weights=is_correct, minlength=n_blocks)
+    for name, is_correct in correct.items()
 }
-block_len = np.bincount(token_block_pos, minlength=len(block_ids))
+block_tokens = np.bincount(token_block_pos, minlength=n_blocks)
+
 rng = np.random.default_rng(0)
-draws = rng.integers(0, len(block_ids), size=(2000, len(block_ids)))
-boot_acc = {
-    name: c[draws].sum(axis=1) / block_len[draws].sum(axis=1) for name, c in block_correct.items()
+draws = rng.integers(0, n_blocks, size=(2000, n_blocks))
+boot_accuracy = {
+    name: hits[draws].sum(axis=1) / block_tokens[draws].sum(axis=1)
+    for name, hits in block_correct.items()
 }
 
 
@@ -334,22 +364,26 @@ comparisons = {
     f"{best_name} minus most frequent tag": (best_name, "baseline: most frequent tag"),
     "Lidstone 0.1 minus Lidstone 0.01": ("Lidstone 0.1", "Lidstone 0.01"),
     f"{best_name} minus ELE": (best_name, "ELE"),
-    f"NOUN rule on {best_name} minus {best_name}": ("NOUN rule on " + best_name, best_name),
+    f"NOUN rule on {best_name} minus {best_name}": (noun_rule_name, best_name),
     f"NOUN rule on {best_name} minus most frequent tag": (
-        "NOUN rule on " + best_name,
+        noun_rule_name,
         "baseline: most frequent tag",
     ),
 }
-point = {name: float(c.mean()) for name, c in correct.items()}
-intervals = pd.DataFrame(
-    {name: {"estimate": point[name], **interval(boot_acc[name])} for name in correct}
-    | {
-        label: {"estimate": point[a] - point[b], **interval(boot_acc[a] - boot_acc[b])}
-        for label, (a, b) in comparisons.items()
+point_estimate = {name: float(is_correct.mean()) for name, is_correct in correct.items()}
+
+interval_rows = {
+    name: {"estimate": point_estimate[name], **interval(boot_accuracy[name])} for name in correct
+}
+for label, (first, second) in comparisons.items():
+    interval_rows[label] = {
+        "estimate": point_estimate[first] - point_estimate[second],
+        **interval(boot_accuracy[first] - boot_accuracy[second]),
     }
-).T
+
+intervals = pd.DataFrame(interval_rows).T
 intervals.loc[:, ["estimate", "95% low", "95% high"]].mul(100).round(2).rename(
-    columns=lambda c: c + " (%)"
+    columns=lambda column: column + " (%)"
 )
 
 # %%
@@ -374,10 +408,10 @@ plt.show()
 # %%
 best_pred = flatten_tags(predictions[best_name])
 print(best_name)
-tag_report(gold, best_pred, labels=tag_set)
+tag_report(true_tags, best_pred, labels=tag_set)
 
 # %%
-confusion = tag_confusion(gold, best_pred, labels=tag_set)
+confusion = tag_confusion(true_tags, best_pred, labels=tag_set)
 fig, ax = plt.subplots(figsize=(9, 7))
 sns.heatmap(confusion, annot=True, fmt="d", cmap="Blues", cbar=False, ax=ax,
             annot_kws={"fontsize": 7})  # fmt: skip
@@ -410,26 +444,35 @@ errors.stack().sort_values(ascending=False).head(6).rename("count").to_frame()
 # The tag each model gives the words it never saw
 pd.DataFrame(
     {
-        name: pd.Series(np.array(flatten_tags(tagged))[oov]).value_counts()
+        name: pd.Series(np.array(flatten_tags(tagged))[is_unseen]).value_counts()
         for name, tagged in predictions.items()
     }
 ).fillna(0).astype(int).sort_values(best_name, ascending=False)
 
 # %%
-# Known words before and after the first unseen word in their sentence
-position = []  # "before", "after", or "no unseen word", one entry per test token
+# Label each test token by where it sits relative to the first unseen word in its sentence
+position = []
 for sentence in test_sentences:
-    first = next((i for i, w in enumerate(sentence) if w not in unique_words), None)
+    first_unseen = next((i for i, word in enumerate(sentence) if word not in unique_words), None)
     for i in range(len(sentence)):
-        position.append("no unseen word" if first is None
-                        else "before" if i < first else "after")  # fmt: skip
+        if first_unseen is None:
+            position.append("no unseen word")
+        elif i < first_unseen:
+            position.append("before")
+        else:
+            position.append("after")
 position = np.array(position)
 
-pd.DataFrame({
-    name: {where: share(pred[(position == where) & ~oov] == gold[(position == where) & ~oov])
-           for where in ["before", "after", "no unseen word"]}
-    for name, pred in ((n, np.array(flatten_tags(t))) for n, t in predictions.items())
-}).T.add_prefix("known words, ")  # fmt: skip
+# Accuracy on known words only, in each position
+known_accuracy = {}
+for name, tagged in predictions.items():
+    predicted = np.array(flatten_tags(tagged))
+    known_accuracy[name] = {}
+    for where in ["before", "after", "no unseen word"]:
+        mask = (position == where) & ~is_unseen
+        known_accuracy[name][where] = share(predicted[mask] == true_tags[mask])
+
+pd.DataFrame(known_accuracy).T.add_prefix("known words, ")
 
 # %% [markdown]
 # Ranking survives before the first unseen word: MLE does as well as the smoothed models
@@ -445,16 +488,18 @@ pd.DataFrame({
 # %%
 best_pred_array = np.array(flatten_tags(predictions[best_name]))
 noun_rule = best_pred_array.copy()
-noun_rule[oov] = "NOUN"  # keep the chosen model's tags for known words
+noun_rule[is_unseen] = "NOUN"  # keep the chosen model's tags for known words
 baseline = pd.DataFrame(
     {
         "accuracy, unseen words": {
             **{name: summary.loc[name, "accuracy, unseen words"] for name in summary.index},
-            f"{best_name}, unseen words set to NOUN": share(noun_rule[oov] == gold[oov]),
+            f"{best_name}, unseen words set to NOUN": share(
+                noun_rule[is_unseen] == true_tags[is_unseen]
+            ),
         },
         "accuracy, all words": {
             **{name: summary.loc[name, "accuracy"] for name in summary.index},
-            f"{best_name}, unseen words set to NOUN": share(noun_rule == gold),
+            f"{best_name}, unseen words set to NOUN": share(noun_rule == true_tags),
         },
     }
 )
@@ -481,25 +526,22 @@ baseline
 # %%
 # Probability each smoothed model gives a word it never saw, by tag
 pd.DataFrame(
-    {name: np.exp(decoders[name].unknown_logprob) for name in decoders if name != "MLE"},
+    {name: np.exp(decoders[name].unknown_logprob) for name in smoothed_names},
     index=decoders[best_name].states,
 ).sort_values(best_name, ascending=False)
 
 # %%
-sentence_accuracy = pd.DataFrame({
-    name: {
-        "sentences with an unseen word": share([
-            [t for _, t in p] == [t for _, t in g]
-            for p, g, has in zip(predictions[name], test_data, sentence_has_oov) if has
-        ]),
-        "sentences without": share([
-            [t for _, t in p] == [t for _, t in g]
-            for p, g, has in zip(predictions[name], test_data, sentence_has_oov) if not has
-        ]),
+has_unseen = np.array(sentence_has_unseen)
+sentence_accuracy = {}
+for name, tagged in predictions.items():
+    matches = np.array(sentence_matches(tagged))
+    sentence_accuracy[name] = {
+        "sentences with an unseen word": share(matches[has_unseen]),
+        "sentences without": share(matches[~has_unseen]),
     }
-    for name in predictions
-}).T  # fmt: skip
-print(f"test sentences with at least one unseen word: {np.mean(sentence_has_oov):.1%}")
+sentence_accuracy = pd.DataFrame(sentence_accuracy).T
+
+print(f"test sentences with at least one unseen word: {np.mean(sentence_has_unseen):.1%}")
 sentence_accuracy
 
 # %% [markdown]

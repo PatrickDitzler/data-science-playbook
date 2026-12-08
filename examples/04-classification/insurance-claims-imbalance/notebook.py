@@ -75,7 +75,7 @@ print(f"{len(insurance_df):,} customers, {claim_rate:.2%} filed a recent claim")
 # set the model never saw gives an honest score for new customers.
 
 # %%
-predictors = [c for c in insurance_df.columns if c != "CLAIM"]
+predictors = [column for column in insurance_df.columns if column != "CLAIM"]
 
 Train, holdout = train_test_split(insurance_df, test_size=0.4, random_state=42)
 Validate, Test = train_test_split(holdout, test_size=0.5, random_state=42)
@@ -93,10 +93,10 @@ pd.DataFrame(
 
 # %%
 # Claim rate for customers with and without each yes/no attribute
-binary_cols = [c for c in predictors if set(Train[c].unique()) <= {0, 1}]
+binary_cols = [column for column in predictors if set(Train[column].unique()) <= {0, 1}]
 rates = pd.DataFrame(
-    {"if 0": [Train.loc[Train[c] == 0, "CLAIM"].mean() for c in binary_cols],
-     "if 1": [Train.loc[Train[c] == 1, "CLAIM"].mean() for c in binary_cols]},
+    {"if 0": [Train.loc[Train[column] == 0, "CLAIM"].mean() for column in binary_cols],
+     "if 1": [Train.loc[Train[column] == 1, "CLAIM"].mean() for column in binary_cols]},
     index=binary_cols,
 )  # fmt: skip
 rates["difference"] = rates["if 1"] - rates["if 0"]
@@ -111,11 +111,11 @@ plt.tight_layout()
 plt.show()
 
 # %%
-numeric_cols = [c for c in predictors if c not in binary_cols]
+numeric_cols = [column for column in predictors if column not in binary_cols]
 fig, axes = plt.subplots(2, (len(numeric_cols) + 1) // 2, figsize=(15, 8))
-for ax, col in zip(axes.flatten(), numeric_cols, strict=False):
-    box_by_group(Train, "CLAIM", col, ax=ax, order=[0, 1], labels=["no claim", "claim"])
-    ax.set_title(col, fontweight="bold")
+for ax, column in zip(axes.flatten(), numeric_cols, strict=False):
+    box_by_group(Train, "CLAIM", column, ax=ax, order=[0, 1], labels=["no claim", "claim"])
+    ax.set_title(column, fontweight="bold")
     ax.set_xlabel("")
 for ax in axes.flatten()[len(numeric_cols) :]:
     ax.remove()
@@ -141,27 +141,27 @@ plt.show()
 # %%
 formula = "CLAIM ~ " + " + ".join(predictors)
 
-lr_model = smf.logit(formula, data=Train).fit(disp=0)
-lr_model.summary()
+logit_model = smf.logit(formula, data=Train).fit(disp=0)
+logit_model.summary()
 
 
 # %%
 def odds_ratio_table(model):
     """Coefficients, odds ratios with 95% confidence intervals, and p-values."""
-    ci = np.exp(model.conf_int())
+    ci_bounds = np.exp(model.conf_int())
     return pd.DataFrame(
         {
             "coefficient": model.params,
             "odds ratio": np.exp(model.params),
-            "OR 2.5%": ci[0],
-            "OR 97.5%": ci[1],
+            "OR 2.5%": ci_bounds[0],
+            "OR 97.5%": ci_bounds[1],
             "p-value": model.pvalues,
         }
     )
 
 
-odds_ratios = odds_ratio_table(lr_model)
-print(f"Coefficient for KIDSDRIV: {lr_model.params['KIDSDRIV']:.2f}")
+odds_ratios = odds_ratio_table(logit_model)
+print(f"Coefficient for KIDSDRIV: {logit_model.params['KIDSDRIV']:.2f}")
 print(f"Odds ratio for URBANICITY: {odds_ratios.loc['URBANICITY', 'odds ratio']:.2f}")
 odds_ratios.sort_values("odds ratio", ascending=False)
 
@@ -179,16 +179,16 @@ odds_ratios.sort_values("odds ratio", ascending=False)
 # overall accuracy.
 
 # %%
-lr_probs_validate = lr_model.predict(Validate)
+logit_probs_validate = logit_model.predict(Validate)
 
-lr_class_validate = apply_threshold(lr_probs_validate, 0.5)
+logit_class_validate = apply_threshold(logit_probs_validate, 0.5)
 
-conf_matrix_validate = confusion_array(Validate["CLAIM"], lr_class_validate)
+conf_matrix_validate = confusion_array(Validate["CLAIM"], logit_class_validate)
 confusion_heatmap(conf_matrix_validate, labels=["no claim", "claim"],
                   title="Validation, original model")  # fmt: skip
 plt.show()
 
-validate_summary = classification_summary(Validate["CLAIM"], lr_class_validate)
+validate_summary = classification_summary(Validate["CLAIM"], logit_class_validate)
 print(f"True positives (claims predicted correctly): {conf_matrix_validate[1, 1]}")
 print(f"Accuracy: {validate_summary['accuracy']:.2%}")
 print(f"Sensitivity: {validate_summary['sensitivity']:.2%}")
@@ -197,11 +197,11 @@ print(f"Sensitivity: {validate_summary['sensitivity']:.2%}")
 # The ROC (receiver operating characteristic) curve shows every threshold at once.
 # AUC, the area under that curve, is the chance that a random claimant scores higher
 # than a random non-claimant (0.5 is guessing, 1 is perfect).
-fpr_validate, tpr_validate, _ = roc_curve(Validate["CLAIM"], lr_probs_validate)
+fpr_validate, tpr_validate, _ = roc_curve(Validate["CLAIM"], logit_probs_validate)
 roc_plot({"original model": (fpr_validate, tpr_validate)}, title="ROC, original model")
 plt.show()
 
-auc_value = roc_auc_score(Validate["CLAIM"], lr_probs_validate)
+auc_value = roc_auc_score(Validate["CLAIM"], logit_probs_validate)
 print(f"AUC: {auc_value:.2f}")
 
 # %% [markdown]
@@ -218,21 +218,21 @@ oversample = oversample_X.assign(CLAIM=oversample_y)
 oversample["CLAIM"].value_counts().rename("rows").to_frame()
 
 # %%
-lr_oversample = smf.logit(formula, data=oversample).fit(disp=0)
+logit_oversample = smf.logit(formula, data=oversample).fit(disp=0)
 
-lr_probs_oversample = lr_oversample.predict(Validate)
+logit_probs_oversample = logit_oversample.predict(Validate)
 
-lr_class_oversample = apply_threshold(lr_probs_oversample, 0.5)
+logit_class_oversample = apply_threshold(logit_probs_oversample, 0.5)
 
-conf_matrix_oversample = confusion_array(Validate["CLAIM"], lr_class_oversample)
+conf_matrix_oversample = confusion_array(Validate["CLAIM"], logit_class_oversample)
 confusion_heatmap(conf_matrix_oversample, labels=["no claim", "claim"],
                   title="Validation, oversampled model")  # fmt: skip
 plt.show()
 
-oversample_summary = classification_summary(Validate["CLAIM"], lr_class_oversample)
+oversample_summary = classification_summary(Validate["CLAIM"], logit_class_oversample)
 print(f"Accuracy: {oversample_summary['accuracy']:.2%}")
 print(f"Sensitivity: {oversample_summary['sensitivity']:.2%}")
-print(f"AUC: {roc_auc_score(Validate['CLAIM'], lr_probs_oversample):.2f}")
+print(f"AUC: {roc_auc_score(Validate['CLAIM'], logit_probs_oversample):.2f}")
 
 # %% [markdown]
 # ### The alternative: class weights
@@ -244,10 +244,10 @@ print(f"AUC: {roc_auc_score(Validate['CLAIM'], lr_probs_oversample):.2f}")
 # regression, written in a form that accepts weights.
 
 # %%
-lr_weighted = smf.glm(formula, data=Train, family=sm.families.Binomial(),
+logit_weighted = smf.glm(formula, data=Train, family=sm.families.Binomial(),
                       freq_weights=balanced_weights(Train["CLAIM"])).fit()  # fmt: skip
-lr_probs_weighted = lr_weighted.predict(Validate)
-print(f"AUC: {roc_auc_score(Validate['CLAIM'], lr_probs_weighted):.2f}")
+logit_probs_weighted = logit_weighted.predict(Validate)
+print(f"AUC: {roc_auc_score(Validate['CLAIM'], logit_probs_weighted):.2f}")
 
 # %% [markdown]
 # ### One table, five ways to decide
@@ -269,26 +269,26 @@ print(f"AUC: {roc_auc_score(Validate['CLAIM'], lr_probs_weighted):.2f}")
 train_claim_rate = Train["CLAIM"].mean()
 candidates = {
     "Always 'no claim'": (np.zeros(len(Validate)), 0.5),
-    "Original, t = 0.5": (lr_probs_validate, 0.5),
-    f"Original, t = {train_claim_rate:.2f} (claim rate)": (lr_probs_validate, train_claim_rate),
-    "Oversampled, t = 0.5": (lr_probs_oversample, 0.5),
-    "Class-weighted, t = 0.5": (lr_probs_weighted, 0.5),
+    "Original, t = 0.5": (logit_probs_validate, 0.5),
+    f"Original, t = {train_claim_rate:.2f} (claim rate)": (logit_probs_validate, train_claim_rate),
+    "Oversampled, t = 0.5": (logit_probs_oversample, 0.5),
+    "Class-weighted, t = 0.5": (logit_probs_weighted, 0.5),
 }
 comparison = pd.DataFrame(
     {
         name: {
-            **classification_summary(Validate["CLAIM"], apply_threshold(proba, t)),
+            **classification_summary(Validate["CLAIM"], apply_threshold(proba, threshold)),
             "AUC": roc_auc_score(Validate["CLAIM"], proba),
         }
-        for name, (proba, t) in candidates.items()
+        for name, (proba, threshold) in candidates.items()
     }
 ).T[["accuracy", "sensitivity", "specificity", "precision", "AUC"]]
 comparison
 
 # %%
 roc_plot(
-    {"original": lr_probs_validate, "oversampled": lr_probs_oversample,
-     "class-weighted": lr_probs_weighted},
+    {"original": logit_probs_validate, "oversampled": logit_probs_oversample,
+     "class-weighted": logit_probs_weighted},
     y_true=Validate["CLAIM"], title="ROC on the validation set",
 )  # fmt: skip
 plt.show()
@@ -298,9 +298,9 @@ plt.show()
 # Rebalancing mostly shifts the intercept. The other odds ratios barely change.
 pd.DataFrame(
     {
-        "original": np.exp(lr_model.params),
-        "oversampled": np.exp(lr_oversample.params),
-        "class-weighted": np.exp(lr_weighted.params),
+        "original": np.exp(logit_model.params),
+        "oversampled": np.exp(logit_oversample.params),
+        "class-weighted": np.exp(logit_weighted.params),
     }
 )
 
@@ -314,19 +314,19 @@ pd.DataFrame(
 # goes forward. The test set is used once, here.
 
 # %%
-lr_probs_test = lr_model.predict(Test)
+logit_probs_test = logit_model.predict(Test)
 
-lr_class_test = apply_threshold(lr_probs_test, train_claim_rate)
+logit_class_test = apply_threshold(logit_probs_test, train_claim_rate)
 
-conf_matrix_test = confusion_array(Test["CLAIM"], lr_class_test)
-test_summary = classification_summary(Test["CLAIM"], lr_class_test)
-auc_value_test = roc_auc_score(Test["CLAIM"], lr_probs_test)
+conf_matrix_test = confusion_array(Test["CLAIM"], logit_class_test)
+test_summary = classification_summary(Test["CLAIM"], logit_class_test)
+auc_value_test = roc_auc_score(Test["CLAIM"], logit_probs_test)
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
 confusion_heatmap(conf_matrix_test, labels=["no claim", "claim"],
                   title=f"Test, original model, t = {train_claim_rate:.2f}",
                   ax=axes[0])  # fmt: skip
-fpr_test, tpr_test, _ = roc_curve(Test["CLAIM"], lr_probs_test)
+fpr_test, tpr_test, _ = roc_curve(Test["CLAIM"], logit_probs_test)
 roc_plot({f"original (AUC {auc_value_test:.2f})": (fpr_test, tpr_test)},
          title="ROC on the test set", ax=axes[1])  # fmt: skip
 plt.tight_layout()
@@ -361,8 +361,8 @@ new_customers = pd.DataFrame(
 
 pd.DataFrame(
     {
-        "P(claim), oversampled model": lr_oversample.predict(new_customers).to_numpy(),
-        "P(claim), original model": lr_model.predict(new_customers).to_numpy(),
+        "P(claim), oversampled model": logit_oversample.predict(new_customers).to_numpy(),
+        "P(claim), original model": logit_model.predict(new_customers).to_numpy(),
     },
     index=new_customers.index,
 )

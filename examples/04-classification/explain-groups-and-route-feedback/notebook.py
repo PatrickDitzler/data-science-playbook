@@ -109,17 +109,21 @@ k_check = segmentation.silhouette_by_k(
     scaled_train, range(2, 7), n_init=20, random_state=settings.SEED
 ).set_index("k")
 for k in k_check.index:
-    all_rows = KMeans(n_clusters=k, n_init=20, random_state=settings.SEED).fit_predict(scaled_train)
-    aris = []
+    full_groups = KMeans(n_clusters=k, n_init=20, random_state=settings.SEED).fit_predict(
+        scaled_train
+    )
+    ari_scores = []
     for run in range(1, 11):
         run_rng = np.random.default_rng(settings.SEED + run)
-        rows = np.sort(run_rng.choice(len(scaled_train), int(0.9 * len(scaled_train)), False))
-        again = KMeans(n_clusters=k, n_init=20, random_state=settings.SEED + run).fit_predict(
-            scaled_train.iloc[rows]
-        )
-        aris.append(adjusted_rand_score(all_rows[rows], again))
-    k_check.loc[k, "stability (mean ARI)"] = np.mean(aris)
-    k_check.loc[k, "stability (lowest ARI)"] = np.min(aris)
+        sample_size = int(0.9 * len(scaled_train))
+        sample_rows = np.sort(run_rng.choice(len(scaled_train), sample_size, False))
+        sample_groups = KMeans(
+            n_clusters=k, n_init=20, random_state=settings.SEED + run
+        ).fit_predict(scaled_train.iloc[sample_rows])
+        ari_scores.append(adjusted_rand_score(full_groups[sample_rows], sample_groups))
+
+    k_check.loc[k, "stability (mean ARI)"] = np.mean(ari_scores)
+    k_check.loc[k, "stability (lowest ARI)"] = np.min(ari_scores)
 k_check.round(3)
 
 # %% [markdown]
@@ -157,16 +161,18 @@ print(f"Held-out accuracy, baseline: {accuracy_score(new_groups, baseline.predic
 # base value is the model's average score for that group over the training rows.
 
 # %%
+# The model numbers groups from 0; the tables number them from 1.
 shap_for_group = {
-    k + 1: explain.shap_values_for(booster, new, class_index=k) for k in range(kmeans.n_clusters)
+    index + 1: explain.shap_values_for(booster, new, class_index=index)
+    for index in range(kmeans.n_clusters)
 }
 unit = shap_for_group[1].output
 shap_gap = max(explain.additivity_gap(result) for result in shap_for_group.values())
 print(f"SHAP unit: {unit}; +1 multiplies the odds by e = {np.e:.1f}")
-print(
-    "base value per group: "
-    + ", ".join(f"{g}: {float(r.base_value):+.2f}" for g, r in shap_for_group.items())
+base_values = ", ".join(
+    f"{group}: {float(result.base_value):+.2f}" for group, result in shap_for_group.items()
 )
+print("base value per group: " + base_values)
 print(f"largest gap, base value + pushes vs model score, all groups: {shap_gap:.1e}")
 
 # %% [markdown]
@@ -177,8 +183,8 @@ print(f"largest gap, base value + pushes vs model score, all groups: {shap_gap:.
 # %%
 group_pushes = pd.DataFrame(
     {
-        f"group {g}": explain.shap_by_group(result, new_groups)[g]
-        for g, result in shap_for_group.items()
+        f"group {group}": explain.shap_by_group(result, new_groups)[group]
+        for group, result in shap_for_group.items()
     }
 ).T
 fig, axes = plt.subplots(1, len(group_pushes), figsize=(13, 3), sharex=True)
@@ -207,26 +213,28 @@ group_pushes.round(2)
 # %%
 push_rng = np.random.default_rng(settings.SEED)
 push_rows = []
-for g, result in shap_for_group.items():
-    own = pd.DataFrame(result.values[new_groups == g], columns=columns)
-    order = own.mean().sort_values(ascending=False).index
-    redrawn = np.array(
-        [
-            own.iloc[push_rng.integers(0, len(own), len(own))].mean()[order[:2]].to_numpy()
-            for _ in range(1000)
-        ]
-    )
+for group, result in shap_for_group.items():
+    own_pushes = pd.DataFrame(result.values[new_groups == group], columns=columns)
+    top_two = own_pushes.mean().sort_values(ascending=False).index[:2]
+
+    # Each redraw keeps the mean push of the top two columns.
+    redrawn = []
+    for _ in range(1000):
+        picks = push_rng.integers(0, len(own_pushes), len(own_pushes))
+        redrawn.append(own_pushes.iloc[picks].mean()[top_two].to_numpy())
+    redrawn = np.array(redrawn)
+
     top_low, top_high = np.percentile(redrawn[:, 0], [2.5, 97.5])
     gap_low, gap_high = np.percentile(redrawn[:, 0] - redrawn[:, 1], [2.5, 97.5])
     push_rows.append(
         {
-            "group": g,
-            "held-out employees": len(own),
-            "top column": order[0],
-            "top push": own[order[0]].mean(),
+            "group": group,
+            "held-out employees": len(own_pushes),
+            "top column": top_two[0],
+            "top push": own_pushes[top_two[0]].mean(),
             "top push 95% interval": f"{top_low:.2f} to {top_high:.2f}",
-            "second column": order[1],
-            "gap to second": own[order[0]].mean() - own[order[1]].mean(),
+            "second column": top_two[1],
+            "gap to second": own_pushes[top_two[0]].mean() - own_pushes[top_two[1]].mean(),
             "gap 95% interval": f"{gap_low:.2f} to {gap_high:.2f}",
         }
     )
@@ -240,7 +248,8 @@ pd.DataFrame(push_rows).set_index("group").round(2)
 # rank of 1 means most important.
 
 # %%
-shap_overall = np.mean([np.abs(r.values).mean(axis=0) for r in shap_for_group.values()], axis=0)
+mean_abs_by_group = [np.abs(result.values).mean(axis=0) for result in shap_for_group.values()]
+shap_overall = np.mean(mean_abs_by_group, axis=0)
 shuffled = permutation_importance(
     booster, new, new_groups - 1, scoring="accuracy", n_repeats=10, random_state=settings.SEED
 )
@@ -263,12 +272,12 @@ ranking.round(3)
 # them. "XGBoost group" is the model's answer, and "how sure" is its probability.
 
 # %%
-proba = booster.predict_proba(new)
-ten = new.head(10).copy()
-ten["k-means group"] = new_groups[:10]
-ten["XGBoost group"] = predicted[:10]
-ten["how sure"] = proba[:10].max(axis=1).round(2)
-ten
+group_proba = booster.predict_proba(new)
+first_ten = new.head(10).copy()
+first_ten["k-means group"] = new_groups[:10]
+first_ten["XGBoost group"] = predicted[:10]
+first_ten["how sure"] = group_proba[:10].max(axis=1).round(2)
+first_ten
 
 # %% [markdown]
 # ### Does high agreement mean the groups are real?
@@ -286,20 +295,22 @@ ten
 def group_agreement(table: pd.DataFrame) -> dict:
     """Split, scale, find 4 k-means groups, then score XGBoost on the held-out rows."""
     fit_rows, held_out = train_test_split(table, test_size=0.2, random_state=settings.SEED)
-    scale = StandardScaler().fit(fit_rows)
-    km = KMeans(n_clusters=4, n_init=20, random_state=settings.SEED)
-    fit_groups = km.fit_predict(scale.transform(fit_rows))
-    held_groups = km.predict(scale.transform(held_out))
+    table_scaler = StandardScaler().fit(fit_rows)
+    clusterer = KMeans(n_clusters=4, n_init=20, random_state=settings.SEED)
+    fit_groups = clusterer.fit_predict(table_scaler.transform(fit_rows))
+    held_groups = clusterer.predict(table_scaler.transform(held_out))
+
     model = XGBClassifier(
         n_estimators=TREES, max_depth=3, learning_rate=0.1, n_jobs=2, random_state=settings.SEED,
         device=DEVICE,
     )  # fmt: skip
     model.fit(fit_rows, fit_groups).set_params(device="cpu")
+
     largest = pd.Series(fit_groups).value_counts().idxmax()
     return {
         "XGBoost agreement": accuracy_score(held_groups, model.predict(held_out)),
         "baseline (biggest group)": float(np.mean(held_groups == largest)),
-        "silhouette": silhouette_score(scale.transform(fit_rows), fit_groups),
+        "silhouette": silhouette_score(table_scaler.transform(fit_rows), fit_groups),
     }
 
 
@@ -343,13 +354,14 @@ feedback = feedback[~is_other].copy()
 print(feedback["category"].value_counts().to_string())
 
 # Remove the label words themselves, such as "feature request" or "bugs".
-for name in feedback["category"].unique():
-    words = r"[\s_-]*".join(re.escape(word) for word in name.split())
-    pattern = rf"\b{words}s?\b"
+for label in feedback["category"].unique():
+    label_words = r"[\s_-]*".join(re.escape(word) for word in label.split())
+    pattern = rf"\b{label_words}s?\b"
     found = feedback["text"].str.contains(pattern, case=False, regex=True)
     share = (100 * found.groupby(feedback["category"]).mean()).round(1)
-    print(f"{name!r} removed; % of texts it was in, by label: {share.to_dict()}")
+    print(f"{label!r} removed; % of texts it was in, by label: {share.to_dict()}")
     feedback["text"] = feedback["text"].str.replace(pattern, " ", case=False, regex=True)
+
 older = feedback[feedback["period"] == "earlier"]
 newer = feedback[feedback["period"] == "later"]
 print(f"{len(older):,} older messages to learn from, {len(newer):,} newer ones to test on")
@@ -426,8 +438,8 @@ def cross_validate(make_model) -> tuple[list[float], np.ndarray]:
     return scores, out_of_fold
 
 
-def make_logistic(c: float):
-    return lambda: LogisticRegression(C=c, max_iter=2000, class_weight="balanced")
+def make_logistic(c_value: float):
+    return lambda: LogisticRegression(C=c_value, max_iter=2000, class_weight="balanced")
 
 
 def make_xgboost(depth: int, rate: float, trees: int):
@@ -444,7 +456,10 @@ def make_xgboost(depth: int, rate: float, trees: int):
 
 # C is the inverse of the penalty on large word weights (regularization):
 # a smaller C means a simpler model that memorizes less.
-candidates = {("logistic regression", f"C={c}"): make_logistic(c) for c in (0.1, 0.3, 1, 3, 10)}
+candidates = {
+    ("logistic regression", f"C={c_value}"): make_logistic(c_value)
+    for c_value in (0.1, 0.3, 1, 3, 10)
+}
 for depth in (2, 6):
     for rate in (0.05, 0.2):
         for trees in settings.pick((30,), (100, 300)):
@@ -452,9 +467,9 @@ for depth in (2, 6):
             candidates[("XGBoost", setting)] = make_xgboost(depth, rate, trees)
 
 cv_rows, out_of_fold = [], {}
-for key, make_model in candidates.items():
-    scores, out_of_fold[key] = cross_validate(make_model)
-    cv_rows.append({"model": key[0], "setting": key[1], "CV mean": np.mean(scores),
+for (family, setting), make_model in candidates.items():
+    scores, out_of_fold[(family, setting)] = cross_validate(make_model)
+    cv_rows.append({"model": family, "setting": setting, "CV mean": np.mean(scores),
                     "CV spread (sd)": np.std(scores)})  # fmt: skip
 tuning = pd.DataFrame(cv_rows).set_index(["model", "setting"])
 best_setting = tuning.groupby(level="model")["CV mean"].idxmax()
@@ -471,26 +486,28 @@ tuning.round(3)
 # %%
 models = {"baseline": DummyClassifier(strategy="most_frequent")}
 models.update({family: candidates[key]() for family, key in best_setting.items()})
-routed, newer_proba, rows = {}, {}, []
+routed, newer_proba, result_rows = {}, {}, []
 for name, model in models.items():
     fit_weighted(model, x_older, y_older)
     routed[name] = model.predict(x_newer)
     newer_proba[name] = model.predict_proba(x_newer)
-    cv = tuning.loc[best_setting[name]] if name in best_setting else None
-    rows.append(
+
+    # The baseline has no tuning row, so it gets chance-level CV numbers.
+    cv_result = tuning.loc[best_setting[name]] if name in best_setting else None
+    result_rows.append(
         {
             "model": name,
-            "setting": best_setting[name][1] if cv is not None else "",
+            "setting": best_setting[name][1] if cv_result is not None else "",
             "train": balanced_accuracy_score(y_older, model.predict(x_older)),
-            "CV mean": cv["CV mean"] if cv is not None else 0.5,
-            "CV spread (sd)": cv["CV spread (sd)"] if cv is not None else 0.0,
+            "CV mean": cv_result["CV mean"] if cv_result is not None else 0.5,
+            "CV spread (sd)": cv_result["CV spread (sd)"] if cv_result is not None else 0.0,
             "newer: accuracy": accuracy_score(y_newer, routed[name]),
             "newer: balanced accuracy": balanced_accuracy_score(y_newer, routed[name]),
             "newer: lowest recall": recall_score(y_newer, routed[name], average=None).min(),
             "newer: ROC AUC": roc_auc_score(y_newer == rare_code, newer_proba[name][:, rare_code]),
         }
     )
-pd.DataFrame(rows).set_index("model")
+pd.DataFrame(result_rows).set_index("model")
 
 # %% [markdown]
 # Is the gap between the two models real, or luck in which issues landed in the test
@@ -502,14 +519,15 @@ pd.DataFrame(rows).set_index("model")
 boot_rng = np.random.default_rng(settings.SEED)
 gaps = []
 for _ in range(2000):
-    i = boot_rng.integers(0, len(y_newer), len(y_newer))
+    redraw = boot_rng.integers(0, len(y_newer), len(y_newer))
     gaps.append(
-        balanced_accuracy_score(y_newer[i], routed["logistic regression"][i])
-        - balanced_accuracy_score(y_newer[i], routed["XGBoost"][i])
+        balanced_accuracy_score(y_newer[redraw], routed["logistic regression"][redraw])
+        - balanced_accuracy_score(y_newer[redraw], routed["XGBoost"][redraw])
     )
-gap = balanced_accuracy_score(y_newer, routed["logistic regression"]) - balanced_accuracy_score(
-    y_newer, routed["XGBoost"]
-)
+
+logistic_score = balanced_accuracy_score(y_newer, routed["logistic regression"])
+xgboost_score = balanced_accuracy_score(y_newer, routed["XGBoost"])
+gap = logistic_score - xgboost_score
 low, high = np.percentile(gaps, [2.5, 97.5])
 print(
     f"balanced accuracy, logistic minus XGBoost: {gap:+.3f} (95% interval {low:+.3f} to {high:+.3f})"
@@ -574,10 +592,11 @@ cut_offs.loc[0.2:0.7].round(3)
 # of the other labels.
 
 # %%
-others = newer_proba[chosen_model].copy()
-others[:, rare_code] = -1
+# Hide the rare label so argmax picks the most likely of the others.
+other_proba = newer_proba[chosen_model].copy()
+other_proba[:, rare_code] = -1
 routed["chosen cut-off"] = np.where(
-    newer_proba[chosen_model][:, rare_code] >= cut_off, rare_code, others.argmax(axis=1)
+    newer_proba[chosen_model][:, rare_code] >= cut_off, rare_code, other_proba.argmax(axis=1)
 )
 chosen_recall = pd.Series(
     recall_score(y_newer, routed["chosen cut-off"], average=None), index=labels.classes_
@@ -597,8 +616,8 @@ fig, ax = plt.subplots(figsize=(8, 6.5))
 ax.imshow(matrix, cmap="Blues")
 ax.set_xticks(range(len(labels.classes_)), labels.classes_, rotation=45, ha="right")
 ax.set_yticks(range(len(labels.classes_)), labels.classes_)
-for i, j in np.ndindex(matrix.shape):
-    ax.text(j, i, f"{matrix[i, j]:.0%}", ha="center", va="center", fontsize=8)
+for row, col in np.ndindex(matrix.shape):
+    ax.text(col, row, f"{matrix[row, col]:.0%}", ha="center", va="center", fontsize=8)
 ax.set_title(f"Where messages were sent ({chosen_model}, cut-off {cut_off:.2f})", fontweight="bold")
 plt.tight_layout()
 plt.show()
@@ -621,8 +640,8 @@ plt.show()
 
 # %%
 LIME_SAMPLES = settings.pick(200, 1000)
-chosen = models[chosen_model]
-coefficients = chosen.coef_
+router = models[chosen_model]
+coefficients = router.coef_
 # Two labels: one row of weights, for the second label. Flip it when the rare label is first.
 towards_rare = (
     coefficients[0] * (1 if rare_code == 1 else -1)
@@ -632,28 +651,32 @@ towards_rare = (
 
 
 def route_proba(texts):
-    return chosen.predict_proba(vectorizer.transform(texts))
+    return router.predict_proba(vectorizer.transform(texts))
 
 
 def xgboost_proba(texts):
     return models["XGBoost"].predict_proba(vectorizer.transform(texts))
 
 
-p_rare = newer_proba[chosen_model][:, rare_code]
+rare_proba = newer_proba[chosen_model][:, rare_code]
 is_rare = y_newer == rare_code
-short = newer["text"].str.split().str.len().to_numpy() <= 60
+is_short = newer["text"].str.split().str.len().to_numpy() <= 60
+short_rare = is_short & is_rare
+short_other = is_short & ~is_rare
+missed = short_rare & (rare_proba < cut_off)
+
+# Each case is the row number of one newer issue.
 cases = {}
-if (short & is_rare).any():
-    cases[f"clearest {rare}"] = np.flatnonzero(short & is_rare)[p_rare[short & is_rare].argmax()]
-if (short & ~is_rare).any():
-    cases["clearest other"] = np.flatnonzero(short & ~is_rare)[p_rare[short & ~is_rare].argmin()]
-missed = short & is_rare & (p_rare < cut_off)
+if short_rare.any():
+    cases[f"clearest {rare}"] = np.flatnonzero(short_rare)[rare_proba[short_rare].argmax()]
+if short_other.any():
+    cases["clearest other"] = np.flatnonzero(short_other)[rare_proba[short_other].argmin()]
 if missed.any():
-    cases[f"missed {rare}"] = np.flatnonzero(missed)[p_rare[missed].argmin()]
+    cases[f"missed {rare}"] = np.flatnonzero(missed)[rare_proba[missed].argmin()]
 
 lime_tables, summary = {}, []
-for case, i in cases.items():
-    text = newer["text"].iloc[i]
+for case, row in cases.items():
+    text = newer["text"].iloc[row]
     runs = {}
 
     def explain_once(seed, text=text, runs=runs):
@@ -665,7 +688,8 @@ for case, i in cases.items():
     table = runs[0].copy()
     vocab_index = table["word"].str.lower().map(vectorizer.vocabulary_)
     table["model coefficient"] = [
-        towards_rare[int(j)] if pd.notna(j) else np.nan for j in vocab_index
+        towards_rare[int(word_index)] if pd.notna(word_index) else np.nan
+        for word_index in vocab_index
     ]
     lime_tables[case] = table
     xgb_runs = {}
@@ -678,21 +702,22 @@ for case, i in cases.items():
     xgb_stability = explain.lime_stability(explain_xgboost, seeds=range(5), top=5)
     # Share of the logistic model's top 5 words that XGBoost also has, seed by seed.
     shared_with_xgb = [
-        explain.top_inputs_agree(runs[s], xgb_runs[s], top=5, column="word") for s in runs
+        explain.top_inputs_agree(runs[seed], xgb_runs[seed], top=5, column="word") for seed in runs
     ]
-    known = table.dropna(subset=["model coefficient"])
+    in_vocab = table.dropna(subset=["model coefficient"])
+    top_words = {run["word"].iloc[0] for run in runs.values()}
+    top_fives = {tuple(run["word"].head(5)) for run in runs.values()}
     summary.append(
         {
             "issue": case,
-            "true label": labels.classes_[y_newer[i]],
-            f"chance of {rare}": p_rare[i],
+            "true label": labels.classes_[y_newer[row]],
+            f"chance of {rare}": rare_proba[row],
             "LIME stability (top 5)": stability["agreement"].mean(),
             "lowest pair": stability["agreement"].min(),
-            "same top word, all seeds": len({r["word"].iloc[0] for r in runs.values()}) == 1,
-            "same top 5 order, all seeds": len({tuple(r["word"].head(5)) for r in runs.values()})
-            == 1,
+            "same top word, all seeds": len(top_words) == 1,
+            "same top 5 order, all seeds": len(top_fives) == 1,
             "same sign as coefficient": np.mean(
-                np.sign(known["weight"]) == np.sign(known["model coefficient"])
+                np.sign(in_vocab["weight"]) == np.sign(in_vocab["model coefficient"])
             ),
             "XGBoost LIME stability (top 5)": xgb_stability["agreement"].mean(),
             "XGBoost top 5 shared: mean": np.mean(shared_with_xgb),

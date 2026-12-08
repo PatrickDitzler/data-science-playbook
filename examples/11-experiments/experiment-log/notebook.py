@@ -49,8 +49,8 @@ rng = np.random.default_rng(settings.SEED)
 
 # %%
 people = load_dataset("adult_income")
-text_cols = people.select_dtypes("string").columns
-people[text_cols] = people[text_cols].astype("str")
+text_columns = people.select_dtypes("string").columns
+people[text_columns] = people[text_columns].astype("str")
 numeric = ["age", "education_num", "capital_gain", "capital_loss", "hours_per_week"]
 categorical = ["workclass", "marital_status", "occupation", "relationship", "sex"]
 y_all = (people["class"] == ">50K").astype(int)
@@ -74,7 +74,7 @@ X = people[numeric + categorical]
 X_train, y_train = X.iloc[train_rows], y_all.iloc[train_rows]
 X_pool, y_pool = X.iloc[pool_rows], y_all.iloc[pool_rows]
 X_test, y_test = X.iloc[test_rows], y_all.iloc[test_rows]
-val = np.arange(n_val)  # the first validation set: the first rows of the pool
+first_val_rows = np.arange(n_val)  # the first validation set: the first rows of the pool
 print(f"train {len(X_train):,}, validation {n_val:,} (from a pool of {len(X_pool):,}), "
       f"test {len(X_test):,}")  # fmt: skip
 
@@ -95,8 +95,11 @@ def run_try(name, change, predict_fn):
     start = time.perf_counter()
     train_pred, pool_pred, test_pred = predict_fn()
     pool_preds[name], test_preds[name] = pool_pred, test_pred
-    log.add(name, change, (pool_pred[val] == y_pool.to_numpy()[val]).mean(),
-            time.perf_counter() - start, **{"train accuracy": (train_pred == y_train).mean()})  # fmt: skip
+
+    val_accuracy = (pool_pred[first_val_rows] == y_pool.to_numpy()[first_val_rows]).mean()
+    train_accuracy = (train_pred == y_train).mean()
+    log.add(name, change, val_accuracy, time.perf_counter() - start,
+            **{"train accuracy": train_accuracy})  # fmt: skip
 
 
 def fit_model(model_name, columns, **params):
@@ -104,18 +107,19 @@ def fit_model(model_name, columns, **params):
 
     def predict():
         model = classifiers([model_name])[model_name].set_params(**params)
-        cats = [c for c in categorical if c in columns]
-        pipe = make_pipeline(build_preprocessor([c for c in numeric if c in columns], cats), model)
-        pipe.fit(X_train[columns], y_train)
-        return [pipe.predict(part[columns]) for part in (X_train, X_pool, X_test)]
+        numeric_used = [column for column in numeric if column in columns]
+        categorical_used = [column for column in categorical if column in columns]
+        pipeline = make_pipeline(build_preprocessor(numeric_used, categorical_used), model)
+        pipeline.fit(X_train[columns], y_train)
+        return [pipeline.predict(features[columns]) for features in (X_train, X_pool, X_test)]
 
     return predict
 
 
 def married_rule():
     """A one-line rule a person might write: married people earn over $50,000."""
-    return [part["marital_status"].str.startswith("Married-civ").astype(int).to_numpy()
-            for part in (X_train, X_pool, X_test)]  # fmt: skip
+    return [features["marital_status"].str.startswith("Married-civ").astype(int).to_numpy()
+            for features in (X_train, X_pool, X_test)]  # fmt: skip
 
 
 run_try("1", "baseline: always the most common answer", fit_model("dummy", numeric))
@@ -144,10 +148,10 @@ space = {
     "min_samples_leaf": [10, 20, 50, 100],
     "l2_regularization": [0.0, 0.1, 1.0, 10.0],
 }
-for i, params in enumerate(
-    ParameterSampler(space, settings.pick(3, 30), random_state=settings.SEED)
-):
-    run_try(f"8.{i + 1}", "random settings: " + ", ".join(f"{k}={v}" for k, v in params.items()),
+sampler = ParameterSampler(space, settings.pick(3, 30), random_state=settings.SEED)
+for i, params in enumerate(sampler):
+    described = ", ".join(f"{setting}={value}" for setting, value in params.items())
+    run_try(f"8.{i + 1}", "random settings: " + described,
             fit_model("hist_gb", numeric + categorical, **params))  # fmt: skip
 
 table = log.table()
@@ -172,13 +176,13 @@ print(f"validation minus test: {best['validation accuracy'] - chosen_test:+.4f}"
 # on them too. Here it shows how validation and test scores line up. Each dot is a try.
 
 # %%
-y_test_np = y_test.to_numpy()
-table["test accuracy"] = [(test_preds[n] == y_test_np).mean() for n in table.index]
+test_truth = y_test.to_numpy()
+table["test accuracy"] = [(test_preds[name] == test_truth).mean() for name in table.index]
 fig, ax = plt.subplots(figsize=(6, 6))
 ax.scatter(table["validation accuracy"], table["test accuracy"], color="tab:blue")
 ax.scatter(best["validation accuracy"], chosen_test, color="tab:red", s=80, label="chosen try")
-lims = [table[["validation accuracy", "test accuracy"]].min().min() - 0.01, 0.9]
-ax.plot(lims, lims, ":", color="gray", label="validation = test")
+axis_range = [table[["validation accuracy", "test accuracy"]].min().min() - 0.01, 0.9]
+ax.plot(axis_range, axis_range, ":", color="gray", label="validation = test")
 ax.set_xlabel("Validation accuracy (1,000 rows)")
 ax.set_ylabel("Test accuracy (10,000 rows)")
 ax.legend()
@@ -207,19 +211,19 @@ print(f"best test accuracy of any try: {table['test accuracy'].max():.4f} "
 
 # %%
 names = list(table.index)
-pool_correct = {n: pool_preds[n] == y_pool.to_numpy() for n in names}
-pool_acc = {n: c.mean() for n, c in pool_correct.items()}
-test_acc = table["test accuracy"]
+pool_correct = {name: pool_preds[name] == y_pool.to_numpy() for name in names}
+pool_accuracy = {name: correct.mean() for name, correct in pool_correct.items()}
+test_accuracy = table["test accuracy"]
 rows = []
 for n_tries in [1, 2, 5, 10, len(names)]:
     gaps, picked_test = [], []
     for _ in range(settings.pick(50, 500)):
-        draw = rng.choice(len(X_pool), size=n_val, replace=False)
+        draw_rows = rng.choice(len(X_pool), size=n_val, replace=False)
         candidates = rng.choice(names, size=n_tries, replace=False)
-        scores = {n: pool_correct[n][draw].mean() for n in candidates}
+        scores = {name: pool_correct[name][draw_rows].mean() for name in candidates}
         pick = max(scores, key=scores.get)
-        gaps.append(scores[pick] - pool_acc[pick])
-        picked_test.append(test_acc[pick])
+        gaps.append(scores[pick] - pool_accuracy[pick])
+        picked_test.append(test_accuracy[pick])
     rows.append({"tries to choose from": n_tries, "optimism (average)": np.mean(gaps),
                  "test accuracy of the pick (average)": np.mean(picked_test)})  # fmt: skip
 pd.DataFrame(rows).set_index("tries to choose from")

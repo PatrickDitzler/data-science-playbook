@@ -81,8 +81,8 @@ print(f"train images: {len(x_train):,}, test images: {len(x_test):,}, shape {x_t
 # %%
 fig, axes = plt.subplots(2, 10, figsize=(15, 3.4))
 for label in range(10):
-    for row, idx in enumerate(np.flatnonzero(y_train == label)[:2]):
-        axes[row, label].imshow(x_train[idx])
+    for row, image_index in enumerate(np.flatnonzero(y_train == label)[:2]):
+        axes[row, label].imshow(x_train[image_index])
         axes[row, label].set_xticks([])
         axes[row, label].set_yticks([])
     axes[0, label].set_title(
@@ -153,18 +153,19 @@ plt.show()
 
 # %%
 ship_index = int(np.flatnonzero(y_test == 8)[0])
-x = np.expand_dims(x_test[ship_index], axis=0)
-y = base_model.predict(x, verbose=0)
+ship_image = np.expand_dims(x_test[ship_index], axis=0)
+ship_probs = base_model.predict(ship_image, verbose=0)[0]
+top_three = np.argsort(ship_probs)[::-1][:3]
 print("base network's top guesses for a ship:",
-      {class_names[i]: round(float(y[0, i]), 3) for i in np.argsort(y[0])[::-1][:3]})  # fmt: skip
+      {class_names[label]: round(float(ship_probs[label]), 3) for label in top_three})  # fmt: skip
 
 # %%
 # Across the whole test set: what the base network calls the classes it never saw.
 unseen_test = np.isin(y_test, unseen_classes)
 guesses = base_model.predict(x_test[unseen_test], verbose=0).argmax(axis=1)
 pd.crosstab(
-    pd.Series([class_names[i] for i in y_test[unseen_test]], name="true class"),
-    pd.Series([class_names[i] for i in guesses], name="base network's guess"),
+    pd.Series([class_names[label] for label in y_test[unseen_test]], name="true class"),
+    pd.Series([class_names[label] for label in guesses], name="base network's guess"),
     normalize="index",
 ).round(2)
 
@@ -179,10 +180,10 @@ pd.crosstab(
 # re-run the image layers on every pass.
 
 # %%
-model = keras.Model(inputs=base_model.inputs, outputs=base_model.get_layer("bottleneck").output)
+extractor = keras.Model(inputs=base_model.inputs, outputs=base_model.get_layer("bottleneck").output)
 
-x_train_features = model.predict(x_train, verbose=0)
-x_test_features = model.predict(x_test, verbose=0)
+x_train_features = extractor.predict(x_train, verbose=0)
+x_test_features = extractor.predict(x_test, verbose=0)
 print("feature shape per image:", x_train_features.shape[1:])
 
 # %% [markdown]
@@ -224,15 +225,22 @@ def fit_head(head, features, labels):
     )  # fmt: skip
 
 
-classification = build_head(model.output_shape[1:])
-hist = fit_head(classification, x_train_features, y_train)
-print(f"{epochs_run(hist)} epochs")
-best = int(np.argmin(hist.history["val_loss"]))
-print(f"kept epoch {best + 1}: training accuracy {hist.history['accuracy'][best]:.3f}, "
-      f"validation accuracy {hist.history['val_accuracy'][best]:.3f}")  # fmt: skip
-print(f"last epoch {epochs_run(hist)}: training accuracy {hist.history['accuracy'][-1]:.3f}, "
-      f"validation accuracy {hist.history['val_accuracy'][-1]:.3f}")  # fmt: skip
-plot_history(hist, "accuracy", title="New head (ten classes)")
+def recall_per_class(predicted):
+    """Share of each class's test images that ``predicted`` labels correctly."""
+    return np.array([(predicted[y_test == label] == label).mean() for label in range(10)])
+
+
+transfer_head = build_head(extractor.output_shape[1:])
+head_history = fit_head(transfer_head, x_train_features, y_train)
+scores = head_history.history
+print(f"{epochs_run(head_history)} epochs")
+
+best_epoch = int(np.argmin(scores["val_loss"]))
+print(f"kept epoch {best_epoch + 1}: training accuracy {scores['accuracy'][best_epoch]:.3f}, "
+      f"validation accuracy {scores['val_accuracy'][best_epoch]:.3f}")  # fmt: skip
+print(f"last epoch {epochs_run(head_history)}: training accuracy {scores['accuracy'][-1]:.3f}, "
+      f"validation accuracy {scores['val_accuracy'][-1]:.3f}")  # fmt: skip
+plot_history(head_history, "accuracy", title="New head (ten classes)")
 plt.show()
 
 # %% [markdown]
@@ -243,21 +251,21 @@ plt.show()
 # for each true class, which class the model picked.
 
 # %%
-pred = classification.predict(x_test_features, verbose=0).argmax(axis=1)
+test_pred = transfer_head.predict(x_test_features, verbose=0).argmax(axis=1)
 per_class = pd.DataFrame(
     {
         "class": class_names,
-        "seen by base network": [c in seen_classes for c in range(10)],
-        "test accuracy (recall)": [(pred[y_test == c] == c).mean() for c in range(10)],
+        "seen by base network": [label in seen_classes for label in range(10)],
+        "test accuracy (recall)": recall_per_class(test_pred),
     }
 )
-print(f"overall test accuracy: {(pred == y_test).mean():.3f}")
+print(f"overall test accuracy: {(test_pred == y_test).mean():.3f}")
 print(per_class.groupby("seen by base network")["test accuracy (recall)"].mean().round(3))
 per_class
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 7))
-confusion_heatmap(confusion_matrix(y_test, pred, labels=range(10)), class_names,
+confusion_heatmap(confusion_matrix(y_test, test_pred, labels=range(10)), class_names,
                   title="Transfer model, test set", ax=ax)  # fmt: skip
 plt.tight_layout()
 plt.show()
@@ -292,23 +300,23 @@ baselines = {
     ),
 }
 recall = {"trained extractor (transfer)": per_class["test accuracy (recall)"].to_numpy()}
-overall = {"trained extractor (transfer)": (pred == y_test).mean()}
-for name, (train_x, test_x, rescale) in baselines.items():
-    head = build_head(train_x.shape[1:], rescale=rescale, name=name.replace(" ", "_"))
-    head_hist = fit_head(head, train_x, y_train)
-    base_pred = head.predict(test_x, verbose=0).argmax(axis=1)
-    recall[name] = np.array([(base_pred[y_test == c] == c).mean() for c in range(10)])
-    overall[name] = (base_pred == y_test).mean()
-    kept = int(np.argmin(head_hist.history["val_loss"])) + 1
-    print(f"{name}: {epochs_run(head_hist)} epochs, kept epoch {kept}")
+overall = {"trained extractor (transfer)": (test_pred == y_test).mean()}
+for name, (train_inputs, test_inputs, rescale) in baselines.items():
+    head = build_head(train_inputs.shape[1:], rescale=rescale, name=name.replace(" ", "_"))
+    baseline_history = fit_head(head, train_inputs, y_train)
+    baseline_pred = head.predict(test_inputs, verbose=0).argmax(axis=1)
+    recall[name] = recall_per_class(baseline_pred)
+    overall[name] = (baseline_pred == y_test).mean()
+    kept_epoch = int(np.argmin(baseline_history.history["val_loss"])) + 1
+    print(f"{name}: {epochs_run(baseline_history)} epochs, kept epoch {kept_epoch}")
 
 recall = pd.DataFrame(recall, index=pd.Index(class_names, name="class"))
-seen = recall.index.isin([class_names[c] for c in seen_classes])
+is_seen = recall.index.isin([class_names[label] for label in seen_classes])
 summary = pd.DataFrame(
     {
         "all ten classes": overall,
-        "seven seen classes": recall[seen].mean(),
-        "three unseen classes": recall[~seen].mean(),
+        "seven seen classes": recall[is_seen].mean(),
+        "three unseen classes": recall[~is_seen].mean(),
     }
 )
 summary["unseen minus seen"] = summary["three unseen classes"] - summary["seven seen classes"]
@@ -328,14 +336,17 @@ recall.round(3)
 
 # %%
 gain = recall["trained extractor (transfer)"] - recall["untrained extractor"]
-observed_gap = gain[~seen].mean() - gain[seen].mean()
+observed_gap = gain[~is_seen].mean() - gain[is_seen].mean()
 subset_gaps = []
 for picked in itertools.combinations(range(10), 3):
     mask = np.isin(np.arange(10), picked)
     subset_gaps.append(gain[mask].mean() - gain[~mask].mean())
-share = np.mean(np.array(subset_gaps) <= observed_gap + 1e-12)
+
+# The small tolerance counts the observed set itself despite rounding
+share_as_low = np.mean(np.array(subset_gaps) <= observed_gap + 1e-12)
 print(f"gain on unseen minus gain on seen: {observed_gap:+.3f}")
-print(f"sets of 3 classes (of {len(subset_gaps)}) with a gap this low or lower: {share:.1%}")
+print(f"sets of 3 classes (of {len(subset_gaps)}) with a gap this low or lower: "
+      f"{share_as_low:.1%}")  # fmt: skip
 gain.rename("gain from transfer").round(3).to_frame()
 
 # %% [markdown]
@@ -358,20 +369,20 @@ sweep_inputs = {
 sweep_rows, sweep_gains = [], []
 for seed in sweep_seeds:
     seed_recall = {}
-    for name, (train_x, test_x, rescale) in sweep_inputs.items():
+    for name, (train_inputs, test_inputs, rescale) in sweep_inputs.items():
         set_seed(seed, deterministic=True)
-        head = build_head(train_x.shape[1:], rescale=rescale, name=name.split(" ")[0])
-        head_hist = fit_head(head, train_x, y_train)
-        seed_pred = head.predict(test_x, verbose=0).argmax(axis=1)
-        seed_recall[name] = np.array([(seed_pred[y_test == c] == c).mean() for c in range(10)])
+        head = build_head(train_inputs.shape[1:], rescale=rescale, name=name.split(" ")[0])
+        seed_history = fit_head(head, train_inputs, y_train)
+        seed_pred = head.predict(test_inputs, verbose=0).argmax(axis=1)
+        seed_recall[name] = recall_per_class(seed_pred)
         sweep_rows.append(
             {
                 "seed": seed,
                 "head": name,
-                "epochs run": epochs_run(head_hist),
+                "epochs run": epochs_run(seed_history),
                 "all ten classes": (seed_pred == y_test).mean(),
-                "seven seen classes": seed_recall[name][seen].mean(),
-                "three unseen classes": seed_recall[name][~seen].mean(),
+                "seven seen classes": seed_recall[name][is_seen].mean(),
+                "three unseen classes": seed_recall[name][~is_seen].mean(),
             }
         )
     sweep_gains.append(
@@ -380,8 +391,8 @@ for seed in sweep_seeds:
 
 sweep = pd.DataFrame(sweep_rows)
 print(sweep.round(3).to_string(index=False))
-score_cols = ["all ten classes", "seven seen classes", "three unseen classes"]
-sweep.groupby("head")[score_cols].agg(["mean", "min", "max"]).round(3).T
+score_columns = ["all ten classes", "seven seen classes", "three unseen classes"]
+sweep.groupby("head")[score_columns].agg(["mean", "min", "max"]).round(3).T
 
 # %%
 # Gain from transfer per seed: on the seven seen classes, the three unseen, and each
@@ -389,18 +400,18 @@ sweep.groupby("head")[score_cols].agg(["mean", "min", "max"]).round(3).T
 sweep_gains = pd.DataFrame(
     sweep_gains, columns=class_names, index=pd.Index(sweep_seeds, name="seed")
 )
-sweep_gains.insert(0, "three unseen", sweep_gains.loc[:, ~seen].mean(axis=1))
-sweep_gains.insert(0, "seven seen", sweep_gains.loc[:, class_names].loc[:, seen].mean(axis=1))
+sweep_gains.insert(0, "three unseen", sweep_gains.loc[:, ~is_seen].mean(axis=1))
+sweep_gains.insert(0, "seven seen", sweep_gains.loc[:, class_names].loc[:, is_seen].mean(axis=1))
 sweep_gains.agg(["mean", "min", "max"]).T.round(3)
 
 # %% [markdown]
 # Send the ship from earlier through the extractor and the new head.
 
 # %%
-features = model.predict(x, verbose=0)
-predictions = classification.predict(features, verbose=0)
-print(f"probability of 'ship': {predictions[0][8]:.3f}; "
-      f"predicted class: {class_names[int(predictions[0].argmax())]}")  # fmt: skip
+ship_features = extractor.predict(ship_image, verbose=0)
+ship_probs = transfer_head.predict(ship_features, verbose=0)[0]
+print(f"probability of 'ship': {ship_probs[8]:.3f}; "
+      f"predicted class: {class_names[int(ship_probs.argmax())]}")  # fmt: skip
 
 # %% [markdown]
 # ## Findings

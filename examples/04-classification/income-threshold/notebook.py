@@ -136,8 +136,8 @@ fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
 high_earner.groupby(X_train["education_num"]).mean().plot.bar(ax=axes[0], color="tab:blue")
 axes[0].set_title("By years of education", fontweight="bold")
 
-order = high_earner.groupby(X_train["marital_status"]).mean().sort_values()
-order.plot.barh(ax=axes[1], color="tab:orange")
+by_marital = high_earner.groupby(X_train["marital_status"]).mean().sort_values()
+by_marital.plot.barh(ax=axes[1], color="tab:orange")
 axes[1].set_title("By marital status", fontweight="bold")
 
 hours_band = pd.cut(X_train["hours_per_week"], [0, 20, 35, 40, 50, 99],
@@ -157,7 +157,7 @@ pd.DataFrame(
     {
         "share non-zero": (capital > 0).mean(),
         "share above 50K when non-zero": [
-            high_earner[X_train[c] > 0].mean() for c in capital.columns
+            high_earner[X_train[column] > 0].mean() for column in capital.columns
         ],
     }
 )
@@ -181,9 +181,9 @@ pd.DataFrame(
 
 # %%
 def net_capital(table):
-    out = table.drop(columns=["capital_gain", "capital_loss"])
-    out["capital_net"] = table["capital_gain"] - table["capital_loss"]
-    return out
+    netted = table.drop(columns=["capital_gain", "capital_loss"])
+    netted["capital_net"] = table["capital_gain"] - table["capital_loss"]
+    return netted
 
 
 preprocessing = ColumnTransformer(
@@ -259,10 +259,10 @@ pd.DataFrame(
 # validation set for choosing the threshold.
 
 # %%
-log_pipeline = make_pipeline(preprocessing, LogisticRegression(random_state=42, max_iter=1000))
-gb_pipeline = make_pipeline(preprocessing, HistGradientBoostingClassifier(random_state=42))
+logistic_pipeline = make_pipeline(preprocessing, LogisticRegression(random_state=42, max_iter=1000))
+boosting_pipeline = make_pipeline(preprocessing, HistGradientBoostingClassifier(random_state=42))
 
-oof_labels = cross_val_predict(log_pipeline, X_train, y_train, cv=cv_folds)
+oof_labels = cross_val_predict(logistic_pipeline, X_train, y_train, cv=cv_folds)
 
 precision = round(precision_score(y_train, oof_labels, pos_label=">50K"), 2)
 recall = round(recall_score(y_train, oof_labels, pos_label=">50K"), 2)
@@ -272,11 +272,11 @@ print(f"logistic regression at the default threshold: precision {precision}, "
 
 # %%
 # Column 1 is ">50K", because the classes are sorted alphabetically
-log_train_proba = cross_val_predict(
-    log_pipeline, X_train, y_train, cv=cv_folds, method="predict_proba"
+logistic_train_proba = cross_val_predict(
+    logistic_pipeline, X_train, y_train, cv=cv_folds, method="predict_proba"
 )[:, 1]
-gb_train_proba = cross_val_predict(
-    gb_pipeline, X_train, y_train, cv=cv_folds, method="predict_proba"
+boosting_train_proba = cross_val_predict(
+    boosting_pipeline, X_train, y_train, cv=cv_folds, method="predict_proba"
 )[:, 1]
 
 # %% [markdown]
@@ -306,11 +306,11 @@ gb_train_proba = cross_val_predict(
 
 # %%
 y_oof = to_binary(y_train, ">50K")
-flags = apply_threshold(log_train_proba, 0.5)
+flags = apply_threshold(logistic_train_proba, 0.5)
 
 counts = confusion_counts(y_oof, flags)
 precision, recall = precision_and_recall(y_oof, flags)
-(fpr_at_half,), _ = roc_points(y_oof, log_train_proba, [0.5])
+(fpr_at_half,), _ = roc_points(y_oof, logistic_train_proba, [0.5])
 sk_fp_rate = counts["fp"] / (counts["fp"] + counts["tn"])
 
 checks = pd.DataFrame(
@@ -341,8 +341,8 @@ print("confusion counts at 0.5:", counts)
 # rounding of the exact AUC.
 
 # %%
-grid_fpr, grid_tpr = roc_points(y_oof, log_train_proba, np.linspace(0, 1, 101))
-fpr_sk, tpr_sk, thresholds_sk = roc_curve(y_oof, log_train_proba)
+grid_fpr, grid_tpr = roc_points(y_oof, logistic_train_proba, np.linspace(0, 1, 101))
+fpr_sk, tpr_sk, thresholds_sk = roc_curve(y_oof, logistic_train_proba)
 
 ax = roc_plot(
     {"scikit-learn (every threshold)": (fpr_sk, tpr_sk)},
@@ -353,13 +353,13 @@ ax.legend(loc="lower right")
 plt.show()
 
 # Given the same thresholds, the from-scratch function matches scikit-learn exactly
-same_fpr, same_tpr = roc_points(y_oof, log_train_proba, thresholds_sk)
+same_fpr, same_tpr = roc_points(y_oof, logistic_train_proba, thresholds_sk)
 print(
     "largest TPR/FPR difference at scikit-learn's thresholds:",
     max(np.abs(np.subtract(same_tpr, tpr_sk)).max(), np.abs(np.subtract(same_fpr, fpr_sk)).max()),
 )
 print(f"AUC from the 101-point grid: {auc_from_points(grid_fpr, grid_tpr):.4f}")
-print(f"AUC, scikit-learn:           {roc_auc_score(y_oof, log_train_proba):.4f}")  # fmt: skip
+print(f"AUC, scikit-learn:           {roc_auc_score(y_oof, logistic_train_proba):.4f}")  # fmt: skip
 
 # %% [markdown]
 # ### Both models, ROC and precision-recall
@@ -371,14 +371,14 @@ print(f"AUC, scikit-learn:           {roc_auc_score(y_oof, log_train_proba):.4f}
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
-curves = {"Logistic regression": log_train_proba, "Gradient boosting": gb_train_proba}
+curves = {"Logistic regression": logistic_train_proba, "Gradient boosting": boosting_train_proba}
 roc_plot(curves, y_true=y_oof, title="ROC (out-of-fold)", ax=axes[0])
 precision_recall_plot(curves, y_true=y_oof, title="Precision-recall (out-of-fold)",
                       ax=axes[1])  # fmt: skip
 plt.tight_layout()
 plt.show()
 
-pd.DataFrame({name: ranking_scores(y_oof, p) for name, p in curves.items()}).T
+pd.DataFrame({name: ranking_scores(y_oof, proba) for name, proba in curves.items()}).T
 
 # %% [markdown]
 # ## Choose the threshold
@@ -392,7 +392,7 @@ pd.DataFrame({name: ranking_scores(y_oof, p) for name, p in curves.items()}).T
 #   threshold that still meets the target, so precision drops as little as possible.
 
 # %%
-sweep = threshold_table(y_oof, log_train_proba)
+sweep = threshold_table(y_oof, logistic_train_proba)
 sweep.set_index("threshold")[["precision", "recall", "f1", "fpr", "accuracy",
                               "predicted_positive_rate"]].round(3)  # fmt: skip
 
@@ -418,13 +418,13 @@ plt.show()
 
 # %%
 # The same two rules, applied to gradient boosting's own out-of-fold probabilities
-gb_sweep = threshold_table(y_oof, gb_train_proba)
-gb_thresholds = {
+boosting_sweep = threshold_table(y_oof, boosting_train_proba)
+boosting_thresholds = {
     "default 0.5": 0.5,
-    "best F1": float(best_threshold(gb_sweep, "f1")["threshold"]),
-    "recall >= 0.80": float(threshold_for_recall(gb_sweep, 0.80)["threshold"]),
+    "best F1": float(best_threshold(boosting_sweep, "f1")["threshold"]),
+    "recall >= 0.80": float(threshold_for_recall(boosting_sweep, 0.80)["threshold"]),
 }
-print("gradient boosting:", gb_thresholds)
+print("gradient boosting:", boosting_thresholds)
 
 # %% [markdown]
 # ## Evaluate on the held-out test set
@@ -434,23 +434,23 @@ print("gradient boosting:", gb_thresholds)
 # probabilities.
 
 # %%
-log_pipeline.fit(X_train, y_train)
-gb_pipeline.fit(X_train, y_train)
+logistic_pipeline.fit(X_train, y_train)
+boosting_pipeline.fit(X_train, y_train)
 
 test_labels = to_binary(y_test, ">50K")
-log_test_proba = log_pipeline.predict_proba(X_test)[:, 1]
-gb_test_proba = gb_pipeline.predict_proba(X_test)[:, 1]
+logistic_test_proba = logistic_pipeline.predict_proba(X_test)[:, 1]
+boosting_test_proba = boosting_pipeline.predict_proba(X_test)[:, 1]
 
 test_results = pd.DataFrame(
     {
-        f"{model}, {rule} (t = {t:.2f})": classification_summary(
-            test_labels, apply_threshold(proba, t)
+        f"{model}, {rule} (t = {threshold:.2f})": classification_summary(
+            test_labels, apply_threshold(proba, threshold)
         )
         for model, proba, rules in [
-            ("Logistic", log_test_proba, chosen_thresholds),
-            ("Gradient boosting", gb_test_proba, gb_thresholds),
+            ("Logistic", logistic_test_proba, chosen_thresholds),
+            ("Gradient boosting", boosting_test_proba, boosting_thresholds),
         ]
-        for rule, t in rules.items()
+        for rule, threshold in rules.items()
     }
 ).T
 test_results
@@ -458,17 +458,17 @@ test_results
 # %%
 pd.DataFrame(
     {
-        "Logistic regression": ranking_scores(test_labels, log_test_proba),
-        "Gradient boosting": ranking_scores(test_labels, gb_test_proba),
+        "Logistic regression": ranking_scores(test_labels, logistic_test_proba),
+        "Gradient boosting": ranking_scores(test_labels, boosting_test_proba),
     }
 ).T
 
 # %%
 fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
-for ax, (rule, t) in zip(axes, chosen_thresholds.items(), strict=True):
-    confusion_heatmap(confusion_array(test_labels, apply_threshold(log_test_proba, t)),
-                      labels=["<=50K", ">50K"], title=f"Logistic, {rule} (t = {t:.2f})",
-                      ax=ax)  # fmt: skip
+for ax, (rule, threshold) in zip(axes, chosen_thresholds.items(), strict=True):
+    test_flags = apply_threshold(logistic_test_proba, threshold)
+    confusion_heatmap(confusion_array(test_labels, test_flags), labels=["<=50K", ">50K"],
+                      title=f"Logistic, {rule} (t = {threshold:.2f})", ax=ax)  # fmt: skip
 plt.tight_layout()
 plt.show()
 
@@ -517,10 +517,12 @@ def push_plot(table, value, label, title, ax):
     ax.set_title(title, fontweight="bold")
 
 
-used = number_cols + text_cols
-explain_X = X_test[used].sample(n=settings.pick(40, 200), random_state=42)
+explain_columns = number_cols + text_cols
+explain_X = X_test[explain_columns].sample(n=settings.pick(40, 200), random_state=42)
 # One permutation per row keeps this to seconds. Seed 0 also picks the 100 background people.
-shap_result = shap_values_for(log_pipeline, explain_X, background=X_train[used], seed=0)
+shap_result = shap_values_for(
+    logistic_pipeline, explain_X, background=X_train[explain_columns], seed=0
+)
 print(f"SHAP explains the {shap_result.output} of >50K for {len(explain_X)} test people.")
 print(f"base value (average prediction over the seed-0 background): {shap_result.base_value:.3f}")
 print(f"additivity check, largest gap: {additivity_gap(shap_result):.1e} (about 0 is right)")
@@ -542,9 +544,14 @@ print(f"additivity check, largest gap: {additivity_gap(shap_result):.1e} (about 
 shap_seeds = range(5)
 runs = {0: shap_result}
 for seed in shap_seeds[1:]:
-    runs[seed] = shap_values_for(log_pipeline, explain_X, background=X_train[used], seed=seed)
+    runs[seed] = shap_values_for(
+        logistic_pipeline, explain_X, background=X_train[explain_columns], seed=seed
+    )
 by_seed = pd.DataFrame(
-    {seed: shap_importance(r).set_index("feature")["mean_abs_shap"] for seed, r in runs.items()}
+    {
+        seed: shap_importance(result).set_index("feature")["mean_abs_shap"]
+        for seed, result in runs.items()
+    }
 )
 seed_ranks = by_seed.rank(ascending=False).astype(int)
 shap_rank = (
@@ -563,13 +570,18 @@ shap_rank = (
     .reset_index()
 )
 shap_rank["shap_share"] = shap_rank["mean_abs_shap"] / shap_rank["mean_abs_shap"].sum()
-bases = pd.Series({seed: r.base_value for seed, r in runs.items()})
+bases = pd.Series({seed: result.base_value for seed, result in runs.items()})
 print(f"base value over {len(runs)} seeds: {bases.min():.3f} to {bases.max():.3f}")
 
-perm = permutation_importance(log_pipeline, X_test[used], y_test, scoring="roc_auc",
-                              n_repeats=settings.pick(2, 5), random_state=42)  # fmt: skip
+permutation = permutation_importance(logistic_pipeline, X_test[explain_columns], y_test,
+                                     scoring="roc_auc", n_repeats=settings.pick(2, 5),
+                                     random_state=42)  # fmt: skip
 perm_rank = pd.DataFrame(
-    {"feature": used, "auc_drop": perm.importances_mean, "auc_drop_std": perm.importances_std}
+    {
+        "feature": explain_columns,
+        "auc_drop": permutation.importances_mean,
+        "auc_drop_std": permutation.importances_std,
+    }
 ).sort_values("auc_drop", ascending=False, ignore_index=True)
 perm_rank["perm_share"] = perm_rank["auc_drop"] / perm_rank["auc_drop"].sum()
 ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
@@ -612,7 +624,7 @@ with pd.option_context("display.float_format", "{:.4f}".format, "display.width",
 # The per-person SHAP values come from the seed-0 run.
 
 # %%
-scores = log_pipeline.predict_proba(explain_X)[:, 1]
+scores = logistic_pipeline.predict_proba(explain_X)[:, 1]
 picks = {
     "highest score": int(scores.argmax()),
     "lowest score": int(scores.argmin()),
@@ -622,23 +634,24 @@ lime_samples = settings.pick(300, 1000)
 
 
 def lime_for(row, seed):
-    return lime_tabular_row(log_pipeline, X_train[used], row, num_features=len(used),
-                            num_samples=lime_samples, seed=seed)  # fmt: skip
+    return lime_tabular_row(logistic_pipeline, X_train[explain_columns], row,
+                            num_features=len(explain_columns), num_samples=lime_samples,
+                            seed=seed)  # fmt: skip
 
 
 fig, axes = plt.subplots(len(picks), 2, figsize=(14, 4.2 * len(picks)))
 summary = []
-for (name, i), ax_row in zip(picks.items(), axes, strict=True):
-    row = explain_X.iloc[i]
-    shap_table = shap_row(shap_result, i)
+for (name, position), ax_row in zip(picks.items(), axes, strict=True):
+    row = explain_X.iloc[position]
+    shap_table = shap_row(shap_result, position)
     lime_table = lime_for(row, seed=0)
     stability = lime_stability(lambda seed, row=row: lime_for(row, seed), seeds=range(5))
     side_by_side = shap_table.merge(lime_table, on="feature", how="left").rename(
         columns={"contribution": "shap", "weight": "lime"}
     )
-    print(f"{name}: probability of >50K {scores[i]:.3f}")
+    print(f"{name}: probability of >50K {scores[position]:.3f}")
     display(side_by_side.head(6))
-    summary.append({"person": name, "probability": scores[i],
+    summary.append({"person": name, "probability": scores[position],
                     "shap_lime_top3_shared": top_inputs_agree(shap_table, lime_table),
                     "sign_agree_top5": (np.sign(side_by_side["shap"].head(5))
                                         == np.sign(side_by_side["lime"].head(5))).mean(),
@@ -649,7 +662,7 @@ plt.tight_layout()
 plt.show()
 
 # SHAP compares each person with its background people. How many of them have no gains?
-background_0 = X_train[used].sample(100, random_state=0)  # the seed-0 background
+background_0 = X_train[explain_columns].sample(100, random_state=0)  # the seed-0 background
 print(
     f"seed-0 background with zero capital gains: {(background_0['capital_gain'] == 0).mean():.2f}"
 )

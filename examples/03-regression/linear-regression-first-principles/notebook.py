@@ -68,8 +68,8 @@ slopes = np.linspace(0, 100, 201)  # grams per extra millimeter of flipper
 intercepts = np.linspace(-15_000, 5_000, 201)  # grams
 sse_grid = ols.sse_surface(flipper, mass, slopes, intercepts)
 
-i, j = np.unravel_index(sse_grid.argmin(), sse_grid.shape)
-grid_slope, grid_intercept = slopes[i], intercepts[j]
+slope_index, intercept_index = np.unravel_index(sse_grid.argmin(), sse_grid.shape)
+grid_slope, grid_intercept = slopes[slope_index], intercepts[intercept_index]
 print(f"{sse_grid.size:,} candidate lines")
 print(f"best line on the grid: slope {grid_slope:.1f} g/mm, intercept {grid_intercept:,.0f} g")
 
@@ -77,7 +77,7 @@ print(f"best line on the grid: slope {grid_slope:.1f} g/mm, intercept {grid_inte
 fig, ax = plt.subplots(figsize=(8, 5))
 levels = np.sort(np.quantile(sse_grid, [0.001, 0.01, 0.03, 0.1, 0.3, 0.6]))
 contours = ax.contour(slopes, intercepts, sse_grid.T, levels=levels, cmap="viridis")
-ax.clabel(contours, fmt=lambda v: f"{v:.1e}", fontsize=8)
+ax.clabel(contours, fmt=lambda level: f"{level:.1e}", fontsize=8)
 ax.scatter(grid_slope, grid_intercept, color="red", zorder=5, label="lowest grid point")
 ax.set(xlabel="Slope (g per mm)", ylabel="Intercept (g)",
        title="Sum of squared errors over the grid")  # fmt: skip
@@ -112,10 +112,10 @@ lhs = np.array([[np.sum(flipper**2), np.sum(flipper)],
 rhs = np.array([np.sum(flipper * mass), np.sum(mass)])
 solved_slope, solved_intercept = np.linalg.solve(lhs, rhs)
 print(f"exact: slope {solved_slope:.3f} g/mm, intercept {solved_intercept:,.1f} g")
-extra = ols.sse(flipper, mass, grid_slope, grid_intercept) / ols.sse(
+sse_ratio = ols.sse(flipper, mass, grid_slope, grid_intercept) / ols.sse(
     flipper, mass, solved_slope, solved_intercept
 )
-print(f"the grid line's SSE is {extra - 1:.1%} above the exact minimum")
+print(f"the grid line's SSE is {sse_ratio - 1:.1%} above the exact minimum")
 
 # %% [markdown]
 # Solving the two equations by hand gives a shortcut. The slope is the covariance of
@@ -136,8 +136,12 @@ candidates = {
 }
 pd.DataFrame(
     {
-        name: {"slope (g per mm)": a, "intercept (g)": b, "SSE": ols.sse(flipper, mass, a, b)}
-        for name, (a, b) in candidates.items()
+        name: {
+            "slope (g per mm)": slope,
+            "intercept (g)": intercept,
+            "SSE": ols.sse(flipper, mass, slope, intercept),
+        }
+        for name, (slope, intercept) in candidates.items()
     }
 ).T
 

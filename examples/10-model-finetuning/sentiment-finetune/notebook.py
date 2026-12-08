@@ -111,19 +111,24 @@ pd.crosstab(reviews["split"], reviews["label"].map({0: "negative", 1: "positive"
 # %%
 model, tokenizer = classifier.load_classifier(BASE_MODEL)
 sample = pool.sample(n=min(len(pool), 2_000), random_state=settings.SEED)
-token_counts = pd.Series([len(ids) for ids in tokenizer(sample["text"].tolist())["input_ids"]])
+sample_ids = tokenizer(sample["text"].tolist())["input_ids"]
+token_counts = pd.Series([len(ids) for ids in sample_ids])
 
 print(f"median review length: {token_counts.median():.0f} tokens")
 pd.DataFrame(
-    {"share of reviews that fit": [(token_counts <= n).mean() for n in (128, 256, 512)]},
+    {
+        "share of reviews that fit": [
+            (token_counts <= max_tokens).mean() for max_tokens in (128, 256, 512)
+        ]
+    },
     index=pd.Index([128, 256, 512], name="max tokens"),
 )
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4))
 ax.hist(token_counts.clip(upper=1_000), bins=50, color="#4C72B0")
-for n in (128, 256, 512):
-    ax.axvline(n, color="black", linestyle="--", linewidth=1)
+for cutoff in (128, 256, 512):
+    ax.axvline(cutoff, color="black", linestyle="--", linewidth=1)
 ax.set_xlabel("review length in tokens (clipped at 1,000)")
 ax.set_ylabel("reviews")
 ax.set_title("Review lengths and the truncation points")
@@ -159,12 +164,12 @@ if settings.FAST:
     print(f"FAST mode: {TRAIN_ROWS} training rows, max length {MAX_LENGTH}")
 else:
     step_seconds = device.time_train_step(model, BATCH_SIZE, MAX_LENGTH)
-    estimate = device.estimate_run_seconds(
+    estimated_seconds = device.estimate_run_seconds(
         step_seconds, TRAIN_ROWS, BATCH_SIZE, EPOCHS,
         # Prediction time counts too: validation after every epoch, then the test set.
         eval_rows=N_VALID * EPOCHS + len(test),
     )  # fmt: skip
-    print(f"estimated run: about {max(10, round(estimate / 600) * 10)} min")
+    print(f"estimated run: about {max(10, round(estimated_seconds / 600) * 10)} min")
 
 # %%
 train, valid = data.training_split(pool, TRAIN_ROWS, N_VALID)
@@ -232,16 +237,18 @@ run.history
 # %%
 length_options = sorted({MAX_LENGTH, 512})
 valid_by_length = {
-    n: classifier.predict_classifier(run.model, tokenizer, valid["text"], max_length=n)
-    for n in length_options
+    length: classifier.predict_classifier(run.model, tokenizer, valid["text"], max_length=length)
+    for length in length_options
 }
 y_valid = valid["label"].to_numpy()
 length_check = pd.DataFrame(
     {
-        "validation accuracy": [(valid_by_length[n]["label"] == y_valid).mean() for n in length_options],
+        "validation accuracy": [
+            (valid_by_length[length]["label"] == y_valid).mean() for length in length_options
+        ],
     },
     index=pd.Index(length_options, name="max tokens at prediction"),
-)  # fmt: skip
+)
 INFER_LENGTH = int(length_check["validation accuracy"].idxmax())  # first max = shorter
 print(f"chosen prediction length: {INFER_LENGTH} tokens")
 length_check
@@ -265,15 +272,18 @@ predictions = {
     f"TF-IDF + logistic regression ({len(pool):,} rows)": tfidf_all.predict(test["text"]),
 }
 results = pd.DataFrame(
-    {name: evaluate.classification_metrics(y_test, pred) for name, pred in predictions.items()}
+    {
+        name: evaluate.classification_metrics(y_test, predicted)
+        for name, predicted in predictions.items()
+    }
 ).T.sort_values("accuracy", ascending=False)
 results
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 3.5))
 ax.barh(results.index[::-1], results["accuracy"][::-1], color="#4C72B0")
-for y, value in enumerate(results["accuracy"][::-1]):
-    ax.text(value + 0.003, y, f"{value:.3f}", va="center")
+for bar_row, value in enumerate(results["accuracy"][::-1]):
+    ax.text(value + 0.003, bar_row, f"{value:.3f}", va="center")
 ax.set_xlim(max(0.0, results["accuracy"].min() - 0.1), 1.0)
 ax.set_xlabel("accuracy on the test subset")
 ax.set_title("Same 1,000 test reviews, four models")
@@ -294,20 +304,22 @@ plt.show()
 # A small one, such as below 0.05, means the gap is unlikely to be luck.
 
 # %%
-correct = {name: pred == y_test for name, pred in predictions.items()}
-pd.DataFrame({name: evaluate.accuracy_interval(c) for name, c in correct.items()}).T[
-    ["accuracy", "low", "high"]
-].sort_values("accuracy", ascending=False)
+correct = {name: predicted == y_test for name, predicted in predictions.items()}
+intervals = pd.DataFrame(
+    {name: evaluate.accuracy_interval(is_correct) for name, is_correct in correct.items()}
+).T
+intervals[["accuracy", "low", "high"]].sort_values("accuracy", ascending=False)
 
 # %%
+# Every pair of models, each listed once
 names = list(predictions)
-gaps = pd.DataFrame(
-    {
-        f"{a} minus {b}": evaluate.paired_difference(y_test, predictions[a], predictions[b])
-        for i, a in enumerate(names)
-        for b in names[i + 1 :]
-    }
-).T
+gap_rows = {}
+for i, first in enumerate(names):
+    for second in names[i + 1 :]:
+        gap_rows[f"{first} minus {second}"] = evaluate.paired_difference(
+            y_test, predictions[first], predictions[second]
+        )
+gaps = pd.DataFrame(gap_rows).T
 gaps[["difference", "low", "high", "a_only", "b_only", "p_value"]].rename(
     columns={"a_only": "only first right", "b_only": "only second right"}
 )
@@ -326,19 +338,19 @@ evaluate.confusion_table(y_test, finetuned["label"])
 # Label 1 means positive.
 
 # %%
-valid_ft = valid_by_length[INFER_LENGTH]
+valid_finetuned = valid_by_length[INFER_LENGTH]["label"]
 valid_tfidf = tfidf_same.predict(valid["text"])
 both = pd.crosstab(
-    pd.Series(valid_ft["label"] == y_valid, name="fine-tuned right"),
+    pd.Series(valid_finetuned == y_valid, name="fine-tuned right"),
     pd.Series(valid_tfidf == y_valid, name="TF-IDF right"),
 )
 both
 
 # %%
-evaluate.disagreements(valid["text"], y_valid, valid_ft["label"], valid_tfidf, n=10)
+evaluate.disagreements(valid["text"], y_valid, valid_finetuned, valid_tfidf, n=10)
 
 # %%
-evaluate.disagreements(valid["text"], y_valid, valid_tfidf, valid_ft["label"], n=10)
+evaluate.disagreements(valid["text"], y_valid, valid_tfidf, valid_finetuned, n=10)
 
 # %% [markdown]
 # ## Which words did the fine-tuned model rest on? (LIME)
@@ -368,53 +380,60 @@ else:
     from dskit.explain import lime_stability, lime_text, top_inputs_agree
 
     def finetuned_proba(texts):
-        p = classifier.predict_classifier(run.model, tokenizer, texts,
-                                          max_length=INFER_LENGTH)["score"]  # fmt: skip
-        return np.column_stack([1 - p, p])
+        positive = classifier.predict_classifier(run.model, tokenizer, texts,
+                                                 max_length=INFER_LENGTH)["score"]  # fmt: skip
+        return np.column_stack([1 - positive, positive])
 
     tfidf_test = tfidf_all.predict(test["text"])
-    ft_pred, ft_conf = finetuned["label"], np.abs(finetuned["score"] - 0.5)
-    short = (test["text"].str.split().str.len() <= 100).to_numpy()
+    finetuned_pred = finetuned["label"]
+    confidence = np.abs(finetuned["score"] - 0.5)
+    is_short = (test["text"].str.split().str.len() <= 100).to_numpy()
     picks = {
-        "confident positive": short & (ft_pred == 1) & (y_test == 1),
-        "confident negative": short & (ft_pred == 0) & (y_test == 0),
-        "confident but wrong": short & (ft_pred != y_test),
-        "right where TF-IDF is wrong": short & (ft_pred == y_test) & (tfidf_test != y_test),
+        "confident positive": is_short & (finetuned_pred == 1) & (y_test == 1),
+        "confident negative": is_short & (finetuned_pred == 0) & (y_test == 0),
+        "confident but wrong": is_short & (finetuned_pred != y_test),
+        "right where TF-IDF is wrong": (
+            is_short & (finetuned_pred == y_test) & (tfidf_test != y_test)
+        ),
     }
-    lime_rows = {name: int(np.where(mask, ft_conf, -1).argmax())
+    lime_rows = {name: int(np.where(mask, confidence, -1).argmax())
                  for name, mask in picks.items() if mask.any()}  # fmt: skip
     lime_cache = {}
 
-    def lime_once(model_name, i, seed):
-        key = (model_name, i, seed)
+    def lime_once(model_name, row, seed):
+        """One LIME run, cached so the plot below reuses it."""
+        key = (model_name, row, seed)
         if key not in lime_cache:
             proba = finetuned_proba if model_name == "fine-tuned" else tfidf_all.predict_proba
-            lime_cache[key] = lime_text(proba, test["text"].iloc[i].lower(), num_features=8,
+            lime_cache[key] = lime_text(proba, test["text"].iloc[row].lower(), num_features=8,
                                         num_samples=LIME_SAMPLES, seed=seed)  # fmt: skip
         return lime_cache[key]
 
-    summary = []
-    for name, i in lime_rows.items():
-        ft_table, tf_table = lime_once("fine-tuned", i, 0), lime_once("tfidf", i, 0)
-        stability = lime_stability(lambda s, i=i: lime_once("fine-tuned", i, s), LIME_SEEDS, top=5)
-        summary.append({
-            "review": name, "true": y_test[i], "P(positive)": finetuned["score"][i],
-            "fine-tuned top 5": ", ".join(ft_table["word"].head(5)),
-            "TF-IDF top 5": ", ".join(tf_table["word"].head(5)),
-            "shared": top_inputs_agree(ft_table, tf_table, top=5, column="word"),
+    summary_rows = []
+    for name, row in lime_rows.items():
+        finetuned_words = lime_once("fine-tuned", row, 0)
+        tfidf_words = lime_once("tfidf", row, 0)
+        stability = lime_stability(
+            lambda seed, row=row: lime_once("fine-tuned", row, seed), LIME_SEEDS, top=5
+        )
+        summary_rows.append({
+            "review": name, "true": y_test[row], "P(positive)": finetuned["score"][row],
+            "fine-tuned top 5": ", ".join(finetuned_words["word"].head(5)),
+            "TF-IDF top 5": ", ".join(tfidf_words["word"].head(5)),
+            "shared": top_inputs_agree(finetuned_words, tfidf_words, top=5, column="word"),
             "stability": stability["agreement"].mean(),
         })  # fmt: skip
-        print(f"{name} (true {y_test[i]}): {test['text'].iloc[i][:250]}...")
-    lime_summary = pd.DataFrame(summary).set_index("review")
+        print(f"{name} (true {y_test[row]}): {test['text'].iloc[row][:250]}...")
+    lime_summary = pd.DataFrame(summary_rows).set_index("review")
 lime_summary
 
 # %%
 if lime_summary is not None:
     fig, axes = plt.subplots(1, len(lime_rows), figsize=(4.2 * len(lime_rows), 3.8))
-    for ax, (name, i) in zip(np.atleast_1d(axes), lime_rows.items()):
-        table = lime_once("fine-tuned", i, 0).iloc[::-1]
-        ax.barh(table["word"], table["weight"],
-                color=np.where(table["weight"] > 0, "#4C72B0", "#C44E52"))  # fmt: skip
+    for ax, (name, row) in zip(np.atleast_1d(axes), lime_rows.items()):
+        words = lime_once("fine-tuned", row, 0).iloc[::-1]
+        ax.barh(words["word"], words["weight"],
+                color=np.where(words["weight"] > 0, "#4C72B0", "#C44E52"))  # fmt: skip
         ax.axvline(0, color="black", linewidth=0.8)
         ax.set_title(name, fontsize=11)
         ax.set_xlabel("LIME weight (towards positive)")
@@ -444,7 +463,8 @@ metrics = {
     "epochs": EPOCHS,
     "batch_size": BATCH_SIZE,
     "test_metrics": {
-        name: {k: round(v, 4) for k, v in row.items()} for name, row in results.iterrows()
+        name: {metric: round(value, 4) for metric, value in scores.items()}
+        for name, scores in results.iterrows()
     },
 }
 print("metrics.json written:", evaluate.save_metrics(metrics))

@@ -70,8 +70,8 @@ pd.set_option("display.float_format", "{:.4f}".format)
 
 # %%
 people = load_dataset("adult_income")
-text_cols = people.select_dtypes("string").columns
-people[text_cols] = people[text_cols].astype("str")
+text_columns = people.select_dtypes("string").columns
+people[text_columns] = people[text_columns].astype("str")
 numeric = ["age", "education_num", "capital_gain", "capital_loss", "hours_per_week"]
 categorical = ["workclass", "marital_status", "occupation", "relationship", "sex"]
 y_all = (people["class"] == ">50K").astype(int).to_numpy()
@@ -80,12 +80,16 @@ n_test, n_val, n_train = settings.pick((400, 400, 800), (10_000, 2_000, 20_000))
 order = np.random.default_rng(settings.SEED).permutation(len(people))
 test_rows, val_rows = order[:n_test], order[n_test : n_test + n_val]
 train_rows = order[n_test + n_val : n_test + n_val + n_train]
-prep = build_preprocessor(numeric, categorical).fit(people.iloc[train_rows][numeric + categorical])
+preprocessor = build_preprocessor(numeric, categorical)
+preprocessor.fit(people.iloc[train_rows][numeric + categorical])
 
 
 def matrix(rows):
-    out = prep.transform(people.iloc[rows][numeric + categorical])
-    return np.asarray(out.toarray() if hasattr(out, "toarray") else out, dtype="float64")
+    """The preprocessed inputs for these rows, as a dense array."""
+    transformed = preprocessor.transform(people.iloc[rows][numeric + categorical])
+    if hasattr(transformed, "toarray"):
+        transformed = transformed.toarray()
+    return np.asarray(transformed, dtype="float64")
 
 
 X_train, X_val, X_test = matrix(train_rows), matrix(val_rows), matrix(test_rows)
@@ -115,7 +119,10 @@ BUDGET = settings.pick(2e7, 2e8)  # arithmetic per run, a stand-in for a fixed t
 def n_weights(config) -> int:
     """How many numbers the network learns, for these settings."""
     sizes = [X_train.shape[1]] + [config["width"]] * config["layers"] + [1]
-    return sum(a * b + b for a, b in itertools.pairwise(sizes))
+    # Each layer has a weight per input and output pair, plus a bias per output
+    return sum(
+        n_inputs * n_outputs + n_outputs for n_inputs, n_outputs in itertools.pairwise(sizes)
+    )
 
 
 def train(config, seed: int = 0):
@@ -131,12 +138,12 @@ def train(config, seed: int = 0):
         alpha=config["alpha"], random_state=seed,
     )  # fmt: skip
     rng = np.random.default_rng(seed)
-    seen = 0
-    while seen < rows_allowed:
-        take = rng.permutation(len(X_train))[: rows_allowed - seen]
-        model.partial_fit(X_train[take], y_train[take], classes=[0, 1])
-        seen += len(take)
-    return model, seen
+    rows_seen = 0
+    while rows_seen < rows_allowed:
+        batch_rows = rng.permutation(len(X_train))[: rows_allowed - rows_seen]
+        model.partial_fit(X_train[batch_rows], y_train[batch_rows], classes=[0, 1])
+        rows_seen += len(batch_rows)
+    return model, rows_seen
 
 
 def accuracy(model, X, y) -> float:
@@ -163,19 +170,22 @@ print(f"start validation accuracy: {accuracy(start_model, X_val, y_val):.4f}")
 
 # %%
 def random_proposer(config, history, rng):
-    key = rng.choice(list(CHOICES))
-    value = rng.choice([v for v in CHOICES[key] if v != config[key]])
-    return str(key), value.item() if hasattr(value, "item") else value
+    setting = rng.choice(list(CHOICES))
+    value = rng.choice([option for option in CHOICES[setting] if option != config[setting]])
+    return str(setting), value.item() if hasattr(value, "item") else value
 
 
 def greedy_proposer(config, history, rng):
     step = len(history)
-    key = list(CHOICES)[(step // 2) % len(CHOICES)]
-    values = CHOICES[key]
-    i = values.index(config[key]) + (1 if step % 2 == 0 else -1)
-    if not 0 <= i < len(values):  # at the end of the list: go the other way
-        i = values.index(config[key]) + (-1 if step % 2 == 0 else 1)
-    return key, values[i]
+    setting = list(CHOICES)[(step // 2) % len(CHOICES)]
+    values = CHOICES[setting]
+    current = values.index(config[setting])
+
+    # Even steps try the next value up, odd steps the next value down
+    new_index = current + (1 if step % 2 == 0 else -1)
+    if not 0 <= new_index < len(values):  # at the end of the list: go the other way
+        new_index = current + (-1 if step % 2 == 0 else 1)
+    return setting, values[new_index]
 
 
 def llm_proposer(config, history, rng):
@@ -194,13 +204,13 @@ def llm_proposer(config, history, rng):
     else:
         answer = llm.ask_local([prompt], max_new_tokens=40, max_length=1024)[0]
     # Read the two fields with patterns, since a small model may not finish the JSON.
-    key = re.search(r'"setting"\s*:\s*"(\w+)"', answer)
-    value = re.search(r'"value"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)', answer)
-    if key and value and key.group(1) in CHOICES:
-        key, value = key.group(1), float(value.group(1))
-        match = [v for v in CHOICES[key] if np.isclose(v, value)]
-        if match and match[0] != config[key]:
-            return key, match[0]
+    setting_match = re.search(r'"setting"\s*:\s*"(\w+)"', answer)
+    value_match = re.search(r'"value"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)', answer)
+    if setting_match and value_match and setting_match.group(1) in CHOICES:
+        setting, value = setting_match.group(1), float(value_match.group(1))
+        allowed = [option for option in CHOICES[setting] if np.isclose(option, value)]
+        if allowed and allowed[0] != config[setting]:
+            return setting, allowed[0]
     return random_proposer(config, history, rng)
 
 
@@ -217,20 +227,23 @@ def improve(proposer, steps: int, seed: int = 0):
     rng = np.random.default_rng(seed)
     config = dict(CONFIG)
     model, _ = train(config)
-    best = accuracy(model, X_val, y_val)
+    best_score = accuracy(model, X_val, y_val)
     history, rows = [], []
     for step in range(1, steps + 1):
-        key, value = proposer(config, history, rng)
-        trial = {**config, key: value}
-        start = time.perf_counter()
-        trial_model, seen = train(trial)
+        setting, value = proposer(config, history, rng)
+        trial = {**config, setting: value}
+
+        start_time = time.perf_counter()
+        trial_model, rows_seen = train(trial)
         score = accuracy(trial_model, X_val, y_val)
-        kept = score > best
-        history.append([key, value, round(score, 4), kept])
-        rows.append({"step": step, "change": f"{key} -> {value}", "validation accuracy": score,
-                     "rows seen": seen, "seconds": time.perf_counter() - start, "kept": kept})  # fmt: skip
+        kept = score > best_score
+
+        history.append([setting, value, round(score, 4), kept])
+        rows.append({"step": step, "change": f"{setting} -> {value}",
+                     "validation accuracy": score, "rows seen": rows_seen,
+                     "seconds": time.perf_counter() - start_time, "kept": kept})  # fmt: skip
         if kept:
-            config, model, best = trial, trial_model, score
+            config, model, best_score = trial, trial_model, score
     return config, model, pd.DataFrame(rows).set_index("step")
 
 
@@ -263,10 +276,10 @@ plt.show()
 # they show how much of the gain is real.
 
 # %%
+# The start settings first, then each proposer's final settings
+candidates = {"start": (CONFIG, start_model, None), **runs}
 report = []
-for name, (config, model, _) in [("start", (CONFIG, start_model, None))] + [
-    (n, r) for n, r in runs.items()
-]:
+for name, (config, model, _) in candidates.items():
     report.append({"settings": name, "validation accuracy": accuracy(model, X_val, y_val),
                    "test accuracy": accuracy(model, X_test, y_test)})  # fmt: skip
 report = pd.DataFrame(report).set_index("settings")
@@ -283,7 +296,7 @@ gains
 
 # %%
 seed_rows = []
-for name, config in [("start", CONFIG)] + [(n, r[0]) for n, r in runs.items()]:
+for name, (config, _, _) in candidates.items():
     for seed in settings.pick([1], [1, 2, 3]):
         model, _ = train(config, seed=seed)
         seed_rows.append(

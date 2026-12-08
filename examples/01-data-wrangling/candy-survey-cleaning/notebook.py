@@ -65,14 +65,16 @@ print(candy.shape)
 candy[["Q1: GOING OUT?", "Q2: GENDER", "Q3: AGE", "Q6 | 100 Grand Bar", "Q6 | Kit Kat"]].head()
 
 # %%
-candy[["Q1: GOING OUT?", "Q2: GENDER"]].apply(lambda s: s.value_counts(dropna=False)).fillna(0)
+candy[["Q1: GOING OUT?", "Q2: GENDER"]].apply(
+    lambda column: column.value_counts(dropna=False)
+).fillna(0)
 
 # %%
 print("distinct country answers:", candy["Q4: COUNTRY"].nunique())
 print("age answers that are blank:", int(candy["Q3: AGE"].isna().sum()))
+not_a_number = pd.to_numeric(candy["Q3: AGE"], errors="coerce").isna()
 print(
-    "age answers that are text, not a number:",
-    int((pd.to_numeric(candy["Q3: AGE"], errors="coerce").isna() & candy["Q3: AGE"].notna()).sum()),
+    "age answers that are text, not a number:", int((not_a_number & candy["Q3: AGE"].notna()).sum())
 )
 
 # %% [markdown]
@@ -88,7 +90,7 @@ print(
 
 # %%
 candy = clean_column_names(candy, {"Õ": "'"})
-[c for c in candy.columns if "Hershey" in c]
+[column for column in candy.columns if "Hershey" in column]
 
 # %% [markdown]
 # ### Country: tidy the text, then apply a rule
@@ -185,9 +187,8 @@ candy.shape
 # %%
 print(candy["Q2: GENDER"].value_counts(dropna=False))
 kept = candy["Q2: GENDER"].isin(["Male", "Female"])
-print(
-    f"blank: {candy['Q2: GENDER'].isna().sum()}, other answers: {(~kept).sum() - candy['Q2: GENDER'].isna().sum()}"
-)
+blank = candy["Q2: GENDER"].isna().sum()
+print(f"blank: {blank}, other answers: {(~kept).sum() - blank}")
 candy = candy[kept]
 quality_log["gender filtered"] = data_quality(candy)
 candy.shape
@@ -221,7 +222,7 @@ quality_table
 # answers. Most of them rated no treat at all.
 
 # %%
-rating_columns = [c for c in candy.columns if c.startswith("Q6 | ")]
+rating_columns = [column for column in candy.columns if column.startswith("Q6 | ")]
 rated_nothing = (candy[rating_columns] == "SKIPPED").all(axis=1)
 print(f"respondents who rated no treat: {rated_nothing.sum()} of {len(candy)}")
 
@@ -255,7 +256,7 @@ extremes = pd.concat([treat_scores.head(10), treat_scores.tail(10)])
 colors = sns.color_palette("colorblind")
 fig, ax = plt.subplots(figsize=(9, 7))
 ax.barh(extremes.index, extremes["net"],
-        color=[colors[2] if v > 0 else colors[3] for v in extremes["net"]])  # fmt: skip
+        color=[colors[2] if net > 0 else colors[3] for net in extremes["net"]])  # fmt: skip
 ax.axvline(0, color="black", linewidth=1)
 ax.invert_yaxis()
 ax.set_xlabel("JOY count minus DESPAIR count")
@@ -339,20 +340,23 @@ pd.DataFrame(test_results).T
 # direction are shown.
 
 # %%
-logit = models["Logistic regression"]
-coefficients = pd.Series(logit[-1].coef_[0], index=logit[0].get_feature_names_out()).sort_values()
+logistic = models["Logistic regression"]
+coefficients = pd.Series(
+    logistic[-1].coef_[0], index=logistic[0].get_feature_names_out()
+).sort_values()
 coefficients.index = coefficients.index.str.replace("onehotencoder__Q6 | ", "", regex=False)
 print("one-hot columns the model sees:", len(coefficients))
-top = pd.concat([coefficients.head(8), coefficients.tail(8)])
+top_weights = pd.concat([coefficients.head(8), coefficients.tail(8)])
+bar_colors = [colors[0] if weight > 0 else colors[1] for weight in top_weights.values]
 
 fig, ax = plt.subplots(figsize=(9, 7))
-ax.barh(top.index, top.values, color=[colors[0] if v > 0 else colors[1] for v in top.values])
+ax.barh(top_weights.index, top_weights.values, color=bar_colors)
 ax.axvline(0, color="black", linewidth=1)
 ax.set_xlabel("Coefficient (positive = more likely male)")
 ax.set_title("Ratings that move the gender prediction most", fontsize=14, fontweight="bold")
 plt.tight_layout()
 plt.show()
-top.round(3)
+top_weights.round(3)
 
 # %% [markdown]
 # ## Findings

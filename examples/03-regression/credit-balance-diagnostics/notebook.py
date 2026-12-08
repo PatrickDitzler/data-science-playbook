@@ -67,7 +67,7 @@ pd.set_option("display.precision", 3)
 # %%
 credit_df = load_dataset("credit")
 text_cols = credit_df.select_dtypes(exclude="number").columns
-credit_df[text_cols] = credit_df[text_cols].apply(lambda col: col.str.strip())
+credit_df[text_cols] = credit_df[text_cols].apply(lambda column: column.str.strip())
 
 credit_df = credit_df.assign(
     Student=(credit_df["Student"] == "Yes").astype(int),
@@ -92,10 +92,10 @@ print(f"cardholders: {len(credit_df)}, of whom students: {credit_df['Student'].s
 
 # %%
 rng = np.random.default_rng(settings.SEED)
-sample = rng.choice([True, False], size=len(credit_df), p=[0.5, 0.5])
+in_train = rng.choice([True, False], size=len(credit_df), p=[0.5, 0.5])
 
-train_credit = credit_df[sample]
-validate_credit = credit_df[~sample]
+train_credit = credit_df[in_train]
+validate_credit = credit_df[~in_train]
 print(f"training: {len(train_credit)} rows, validation: {len(validate_credit)} rows")
 
 # %% [markdown]
@@ -130,7 +130,7 @@ plt.show()
 # slope were zero. Below 0.05 is called significant.
 
 # %%
-predictors = [c for c in credit_df.columns if c != "Balance"]
+predictors = [column for column in credit_df.columns if column != "Balance"]
 credit_full = smf.ols("Balance ~ " + " + ".join(predictors), data=train_credit).fit()
 print(credit_full.summary().tables[1])
 print(f"adjusted R-squared: {credit_full.rsquared_adj:.3f}")
@@ -187,12 +187,12 @@ candidates = {
     }
 }
 for dropped in ["Limit", "Rating"]:
-    kept = [c for c in predictors if c != dropped]
+    kept = [column for column in predictors if column != dropped]
     formula = "Balance ~ " + " + ".join(kept)
-    fit = smf.ols(formula, data=train_credit).fit()
+    model = smf.ols(formula, data=train_credit).fit()
     candidates[f"drop {dropped}"] = {
-        "adjusted R-squared": fit.rsquared_adj,
-        "residual SE": np.sqrt(fit.scale),
+        "adjusted R-squared": model.rsquared_adj,
+        "residual SE": np.sqrt(model.scale),
         "5-fold CV RMSE": cv_rmse(formula, train_credit),
     }
 candidates["keep both"] = {
@@ -210,7 +210,7 @@ drop_col = choice.removeprefix("drop ")
 keep_col = "Rating" if drop_col == "Limit" else "Limit"
 print(f"drop {drop_col}, keep {keep_col}")
 
-predictors_reduced = [c for c in predictors if c != drop_col]
+predictors_reduced = [column for column in predictors if column != drop_col]
 credit_reduced = smf.ols("Balance ~ " + " + ".join(predictors_reduced), data=train_credit).fit()
 print(credit_reduced.summary().tables[1])
 
@@ -231,7 +231,7 @@ pd.DataFrame(
     },
     index=[f"{keep_col} coefficient", f"{keep_col} std. error", "adjusted R-squared",
            f"{keep_col} VIF"],
-).map(lambda v: f"{v:.4g}")  # fmt: skip
+).map(lambda value: f"{value:.4g}")  # fmt: skip
 
 # %% [markdown]
 # ## Residual checks
@@ -257,11 +257,13 @@ plt.show()
 # the middle half of the values. Anything more than 1.5 IQRs beyond it is flagged.
 
 # %%
-std_res = standardized_residuals(credit_reduced)
-low, high = iqr_fences(std_res)
-flagged = iqr_outliers(std_res)
-print(f"fences: {low:.2f} to {high:.2f}; flagged cardholders: {flagged.sum()} of {len(std_res)}")
-train_credit.loc[flagged[flagged].index].assign(standardized_residual=std_res[flagged])
+std_residuals = standardized_residuals(credit_reduced)
+low, high = iqr_fences(std_residuals)
+flagged = iqr_outliers(std_residuals)
+print(
+    f"fences: {low:.2f} to {high:.2f}; flagged cardholders: {flagged.sum()} of {len(std_residuals)}"
+)
+train_credit.loc[flagged[flagged].index].assign(standardized_residual=std_residuals[flagged])
 
 # %% [markdown]
 # ## A smaller model
@@ -315,7 +317,7 @@ standardized_coefficients(credit_final).sort_values(key=abs, ascending=False).to
 # similar, they describe customers in general, not the quirks of one sample.
 
 # %%
-val_pred = credit_final.predict(validate_credit)
+validation_pred = credit_final.predict(validate_credit)
 train_mean = np.full(len(validate_credit), train_credit["Balance"].mean())
 pd.DataFrame(
     {
@@ -325,7 +327,7 @@ pd.DataFrame(
         "training (in-sample)": regression_report(
             train_credit["Balance"], credit_final.fittedvalues
         ),
-        "validation": regression_report(validate_credit["Balance"], val_pred),
+        "validation": regression_report(validate_credit["Balance"], validation_pred),
     }
 ).T
 
