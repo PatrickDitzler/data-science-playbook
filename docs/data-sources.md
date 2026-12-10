@@ -96,15 +96,15 @@ Last checked: December 2026.
     The reviews themselves come from IMDB.
   * `examples/08-nlp/llm-eval-first/eval_set.csv`: 100 reviews from `imdb_reviews`, 50 negative and 50 positive, committed with the example.
     The same terms apply as for `imdb_reviews`.
-* NLTK data: `dskit.nlp.text` downloads two NLTK packages on first use, the `punkt_tab` sentence tokenizer models and the `stopwords` lists.
-  They come from the nltk_data repository on GitHub, which carries an Apache-2.0 license file.
-  The NLTK data index lists no license for either package (checked December 2026).
-  They are not shared here.
   * `credit`: the ISLR and ISLR2 packages on CRAN are GPL-2.
     The book's site (statlearning.com) lists `Credit.csv` with no data terms, under a general "All Rights Reserved" footer.
     So this sample is GPL-2 data inside a repo whose code is MIT licensed.
   * `lego`: the Rebrickable downloads and terms pages could not be read: they block automated visits.
     The license entry above was not re-checked in December 2026.
+* NLTK data: `dskit.nlp.text` downloads two NLTK packages on first use, the `punkt_tab` sentence tokenizer models and the `stopwords` lists.
+  They come from the nltk_data repository on GitHub, which carries an Apache-2.0 license file.
+  The NLTK data index lists no license for either package (checked December 2026).
+  They are not shared here.
 
 ## Pretrained models
 

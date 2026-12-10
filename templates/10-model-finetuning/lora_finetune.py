@@ -61,8 +61,8 @@ CONFIG = {
     # The adapter's size (its rank). Higher can learn more but trains slower.
     # 4 to 16 is typical. Raise it if the held-out scores after training barely improve.
     # Those are also the scores you report, so a rank chosen from them makes the
-    # reported gain a little optimistic. For a clean score, compare ranks on a few
-    # separate pairs, then score the chosen rank on the held-out pairs once.
+    # reported gain a little optimistic. For a clean score, compare ranks on a
+    # separate set of pairs, then score the chosen rank on the held-out pairs once.
     "LORA_RANK": 8,
     # How many passes over the training pairs (epochs). Start with 1. More passes can
     # overfit: the model memorizes the pairs and does worse on new prompts.

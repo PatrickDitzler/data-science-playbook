@@ -343,10 +343,11 @@ seeds.groupby("settings")["test accuracy"].agg(["mean", "min", "max"])
 #   training run.
 # * **The tuned network beats both baselines, but only just beats the plain one.** On
 #   test, always predicting the majority class scores 0.7617 and logistic regression
-#   0.8488, against 0.8539 for the random proposer's settings. The start network
-#   (0.8460) scores below logistic regression, so about a third of the loop's test gain
-#   only catches up with a plain linear model. The lead that remains is 0.0051, and all
-#   three new seeds of the tuned settings (0.8515 to 0.8555) stay above 0.8488.
+#   0.8488, against 0.8539 for the random proposer's settings. In this run the start
+#   network (0.8460) scores below logistic regression, and across three new seeds the
+#   start settings average 0.8488, the same. So the first part of the loop's gain only
+#   reaches a plain linear model. The lead that remains is 0.0051, and all three new
+#   seeds of the tuned settings (0.8515 to 0.8555) stay above 0.8488.
 # * **Some kept changes are noise.** Step 28 was kept for a validation score of 0.8610
 #   against 0.8605, a difference of one row in 2,000. The loop keeps any rise, however
 #   small, so its log needs a person's reading.
