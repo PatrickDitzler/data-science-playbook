@@ -166,7 +166,7 @@ def train_classifier(
 def predict_classifier(
     model, tokenizer, texts, *, max_length: int = 256, batch_size: int = 32
 ) -> dict:
-    """Return predicted labels, P(label 1) and the seconds it took, for ``texts``."""
+    """Return predicted labels, P(label 1), and the seconds it took, for ``texts``."""
     import torch
 
     device = next(model.parameters()).device

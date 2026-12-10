@@ -15,7 +15,7 @@ source = "https://archive.ics.uci.edu/static/public/320/student+performance.zip"
 license = "CC BY 4.0 (UCI Machine Learning Repository; Cortez and Silva, 2008)"
 commit_sample = true
 returns = "frame"
-description = "Portuguese secondary-school students: background, habits and three term grades in maths."
+description = "Portuguese secondary-school students: background, habits, and three term grades in maths."
 
 [adult_income]
 kind = "library"
@@ -49,7 +49,7 @@ license = "Published openly by the Israeli Ministry of Health; not redistributed
 commit_sample = false
 returns = "frame"
 local_file = "covid_symptoms.csv"
-description = "One row per test: five symptoms, age band, sex, contact indication and test result."
+description = "One row per test: five symptoms, age band, sex, contact indication, and test result."
 
 [employee_attrition]
 kind = "local"
@@ -58,7 +58,7 @@ license = "IBM sample data; also on Kaggle as 'IBM HR Analytics Employee Attriti
 commit_sample = false
 returns = "frame"
 local_file = "employee_attrition.csv"
-description = "1,470 fictional employees with pay, years at the company and satisfaction scores."
+description = "1,470 fictional employees with pay, years at the company, and satisfaction scores."
 
 [credit]
 kind = "library"
@@ -66,7 +66,7 @@ source = "statsmodels.datasets.get_rdataset('Credit', 'ISLR'), rows with Balance
 license = "GPL-2 (ISLR R package data)"
 commit_sample = true
 returns = "frame"
-description = "Made-up credit-card customers: income, limit, rating, cards, age, education and balance."
+description = "Made-up credit-card customers: income, limit, rating, cards, age, education, and balance."
 
 [air_passengers]
 kind = "library"
@@ -90,7 +90,7 @@ source = "https://cdn.rebrickable.com/media/downloads/ (12 gzipped CSV tables)"
 license = "Rebrickable database downloads, free to use; LEGO is a trademark of the LEGO Group."
 commit_sample = true
 returns = "tables"
-description = "The LEGO catalog: sets, themes, parts, colors, minifigures and the inventories that link them."
+description = "The LEGO catalog: sets, themes, parts, colors, minifigures, and the inventories that link them."
 
 [candy_2017]
 kind = "url"
@@ -108,7 +108,7 @@ license = "survivoR package data (MIT); the Excel export is not redistributed."
 commit_sample = false
 returns = "tables"
 local_file = "survivor_tables.xlsx"
-description = "Reality-competition seasons, contestants, votes and jury votes."
+description = "Reality-competition seasons, contestants, votes, and jury votes."
 
 [nyc_payroll]
 kind = "url"
@@ -132,7 +132,7 @@ source = "seaborn.load_dataset('diamonds')"
 license = "ggplot2 example data (GPL-2)"
 commit_sample = false
 returns = "frame"
-description = "About 54,000 diamonds with price, carat and quality grades."
+description = "About 54,000 diamonds with price, carat, and quality grades."
 
 [mpg]
 kind = "library"
@@ -156,7 +156,7 @@ source = "seaborn.load_dataset('tips')"
 license = "Public example data (Bryant and Smith, 1995)"
 commit_sample = false
 returns = "frame"
-description = "Restaurant bills and tips with day, time and party size."
+description = "Restaurant bills and tips with day, time, and party size."
 
 [nycflights13]
 kind = "library"
@@ -188,7 +188,7 @@ source = "nltk.corpus.brown (universal tagset)"
 license = "Distributed with NLTK for research use"
 commit_sample = false
 returns = "frame"
-description = "Brown corpus sentences, one row per word. Each word has its part of speech (noun, verb and so on) and genre."
+description = "Brown corpus sentences, one row per word. Each word has its part of speech (noun, verb, and so on) and genre."
 
 [shakespeare]
 kind = "url"

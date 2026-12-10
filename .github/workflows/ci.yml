@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  # The full check: lint, format, unit tests and every notebook in FAST mode.
+  # The full check: lint, format, unit tests, and every notebook in FAST mode.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -28,7 +28,7 @@ jobs:
         run: uv python install
       - name: Run the setup script with every extra (it also runs poe doctor)
         run: bash setup.sh --full
-      - name: Lint, format, unit tests and FAST-mode notebooks
+      - name: Lint, format, unit tests, and FAST-mode notebooks
         run: uv run poe check
 
   # Windows and macOS: the setup script (which runs poe doctor) and the unit tests only,

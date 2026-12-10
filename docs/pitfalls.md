@@ -38,7 +38,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
   The `leakage-auditor` reviewer checks for this.
 
 ### Duplicated rows across splits
-- **What it is:** the same row, person or item sits in both training and test data.
+- **What it is:** the same row, person, or item sits in both training and test data.
 - **Example:** one patient has several visits in the table, and a random split puts some visits in training and others in the test set.
 - **Why it hurts:** the model is then tested on what it memorized, so the test score is better than it will be for new people.
 - **How to spot it:** count exact duplicates and repeated IDs.
@@ -83,7 +83,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **Example:** a straight line fitted to sales that rise and fall with the seasons.
 - **Why it hurts:** the model does poorly everywhere, on training and new data alike.
 - **How to spot it:** training and validation scores are both close to the baseline.
-- **How to fix it:** add more useful features, use a more flexible model or lower the regularization.
+- **How to fix it:** add more useful features, use a more flexible model, or lower the regularization.
 - **In this repo:** the `fit-auditor` reviewer checks for this.
 
 ### Unstable cross-validation scores
@@ -92,7 +92,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **Why it hurts:** one number hides how unsure the score is.
 - **How to spot it:** report the [standard deviation](glossary.md#statistics) (typical distance from the average) across folds.
   Watch for a spread as big as the gap between models.
-- **How to fix it:** use more folds or repeats, more data or a simpler model.
+- **How to fix it:** use more folds or repeats, more data, or a simpler model.
   Report the mean and spread together.
 - **In this repo:** the `fit-auditor` reviewer checks for this.
 
@@ -120,7 +120,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **Example:** with 95% negatives, a model that always says "no" scores 95% accuracy.
 - **Why it hurts:** that model catches no positives at all, so it is useless, and the accuracy hides it.
 - **How to spot it:** accuracy is the headline score and one class is rare.
-- **How to fix it:** report [recall](glossary.md#scores-for-predicting-categories), [precision](glossary.md#scores-for-predicting-categories), [F1](glossary.md#scores-for-predicting-categories), [balanced accuracy](glossary.md#scores-for-predicting-categories) or [PR-AUC](glossary.md#scores-for-predicting-categories), next to the baseline.
+- **How to fix it:** report [recall](glossary.md#scores-for-predicting-categories), [precision](glossary.md#scores-for-predicting-categories), [F1](glossary.md#scores-for-predicting-categories), [balanced accuracy](glossary.md#scores-for-predicting-categories), or [PR-AUC](glossary.md#scores-for-predicting-categories), next to the baseline.
   Recall (also called sensitivity) is the share of real positives the model catches, and precision is the share of flagged cases that are real.
 - **In this repo:** the `evaluation-skeptic` reviewer checks for this.
 
@@ -180,7 +180,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 
 ## Statistics (checked by `stats-skeptic`)
 ### Violated test assumptions
-- **What it is:** tests like the [t-test](glossary.md#statistics) rely on [assumptions](glossary.md#statistics), such as independent rows, roughly normal (bell-shaped) data and equal spread.
+- **What it is:** tests like the [t-test](glossary.md#statistics) rely on [assumptions](glossary.md#statistics), such as independent rows, roughly normal (bell-shaped) data, and equal spread.
 - **Example:** you compare two small groups with a t-test, and one group has a long tail of very high values.
 - **Why it hurts:** if the assumptions fail, the [p-value](glossary.md#statistics) is unreliable.
 - **How to spot it:** no check for normal shape or equal spread.
@@ -214,13 +214,13 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **What it is:** two things moving together does not show that one causes the other.
 - **Example:** ice cream sales and drownings rise together, because both go up in hot weather.
 - **Why it hurts:** acting on a link that is not a cause does not bring the change you expect.
-- **How to spot it:** words like "causes", "drives" or "leads to" about observed data or model coefficients.
+- **How to spot it:** words like "causes", "drives", or "leads to" about observed data or model coefficients.
 - **How to fix it:** say "is linked with" and name likely [confounders](glossary.md#statistics) (third factors that move both).
   Proving a cause needs an experiment or a causal study design.
 - **In this repo:** the `stats-skeptic` reviewer checks for this.
 
 ### Cleaning that depends on the outcome
-- **What it is:** rows removed by gaps, outlier fences (cut-offs that mark extreme values) or filters differ by outcome.
+- **What it is:** rows removed by gaps, outlier fences (cut-offs that mark extreme values), or filters differ by outcome.
 - **Example:** patients who left a study early have gaps in their records, so dropping rows with gaps removes them.
 - **Why it hurts:** the result then describes the kept rows only.
 - **How to spot it:** a step that drops rows with gaps, or a fence, removes many rows.
@@ -231,15 +231,15 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 
 ## Clustering and themes (checked by `fit-auditor`, `stats-skeptic`, and `evaluation-skeptic`)
 ### Clustering always returns groups
-- **What it is:** [clustering](glossary.md#patterns-time-and-text) methods such as k-means, hierarchical clustering, a [topic model (NMF)](glossary.md#patterns-time-and-text) and the rest return the number of groups you ask for, even from random noise.
+- **What it is:** [clustering](glossary.md#patterns-time-and-text) methods such as k-means, hierarchical clustering, a [topic model (NMF)](glossary.md#patterns-time-and-text), and the rest return the number of groups you ask for, even from random noise.
 - **Example:** give k-means a table of random numbers, and it returns exactly as many groups as you asked for.
 - **Why it hurts:** groups found in noise lead to decisions about people or texts that do not differ.
-- **How to spot it:** groups are reported with no [silhouette score](glossary.md#patterns-time-and-text), no stability check and no second method.
+- **How to spot it:** groups are reported with no [silhouette score](glossary.md#patterns-time-and-text), no stability check, and no second method.
   A good silhouette alone does not prove groups: noise can pass it.
 - **How to fix it:** compare more than one method and check that the groups stay the same across reruns.
   A density method ([HDBSCAN](glossary.md#patterns-time-and-text)) that finds no groups is a warning.
 - **In this repo:** use `compare_methods` and `stability` in `dskit.cluster.segmentation`.
-  The `fit-auditor`, `stats-skeptic` and `evaluation-skeptic` reviewers check for this.
+  The `fit-auditor`, `stats-skeptic`, and `evaluation-skeptic` reviewers check for this.
 
 ### Number of groups treated as a fact
 - **What it is:** the number of groups or themes is a choice you make, not something the data proves.
@@ -273,7 +273,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 
 ### Reading too much into a theme's top words
 - **What it is:** a list of top words is not a theme name.
-- **Example:** a theme's top words come from greetings, signatures or one long message.
+- **Example:** a theme's top words come from greetings, signatures, or one long message.
 - **Why it hurts:** the theme gets a name that does not match what its messages are about.
 - **How to spot it:** themes named from top words only, with no example messages read.
 - **How to fix it:** read example messages for every theme and rename it in plain words.
@@ -285,7 +285,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **What it is:** a "topic" can be one product, one customer writing many times, or one copied template.
 - **Example:** most messages in a theme come from one customer who wrote in many times.
 - **Why it hurts:** the theme looks like a common concern when it is one source.
-- **How to spot it:** most of a theme's messages share one product, author or near-identical text.
+- **How to spot it:** most of a theme's messages share one product, author, or near-identical text.
 - **How to fix it:** cross-tabulate themes with product or author.
   Report such themes as what they are.
 - **In this repo:** the `stats-skeptic` reviewer checks for this.

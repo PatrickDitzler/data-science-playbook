@@ -271,7 +271,7 @@ def split_and_encode_letters(
     Position ``i`` is 1 when its letter equals ``positives[i]``, else 0. A missing code
     stays missing (``<NA>``) in every column, so a column's mean is the share of known
     codes. For four-letter personality types, ``positives="ENFP"`` encodes E/I, N/S,
-    F/T and P/J.
+    F/T, and P/J.
     """
     if len(positives) != len(names):
         raise ValueError(

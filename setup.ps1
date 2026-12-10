@@ -14,7 +14,7 @@ $script:Installed = $false
 foreach ($arg in $Rest) {
     if ($arg -eq "--full") { $Full = $true }
     elseif ($arg -eq "--gpu") { $Gpu = $true }
-    else { Write-Host "Unknown option $arg. Use -Full, -Gpu or nothing."; exit 1 }
+    else { Write-Host "Unknown option $arg. Use -Full, -Gpu, or nothing."; exit 1 }
 }
 if ($Gpu) { $Full = $true }
 
@@ -45,7 +45,7 @@ if ($Full) {
 }
 Write-Host "`nInstalling Python and the libraries. The first run takes 5 to 10 minutes..."
 uv sync --inexact --locked @extras
-if ($LASTEXITCODE -ne 0) { Write-Host "`nThe install failed. Read the message above, fix it and run this script again."; exit 1 }
+if ($LASTEXITCODE -ne 0) { Write-Host "`nThe install failed. Read the message above, fix it, and run this script again."; exit 1 }
 
 if ($Gpu) {
     # Each library's own install page says which GPU build fits your GPU and driver.
@@ -54,7 +54,7 @@ if ($Gpu) {
 
 Using a GPU on Windows. Everything already works on the CPU.
 * PyTorch: the installed build uses the CPU. Open https://pytorch.org/get-started/locally/,
-  pick Pip, Windows and your GPU. Copy the --index-url it shows, then run:
+  pick Pip, Windows, and your GPU. Copy the --index-url it shows, then run:
     uv pip install --python .venv --reinstall-package torch torch==$torchVersion --index-url <that URL>
   Running this setup script again puts the CPU build back.
 * XGBoost: the installed build already uses an NVIDIA GPU when it finds one.

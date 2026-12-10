@@ -14,7 +14,7 @@ for arg in "$@"; do
     case "$arg" in
         --full) full=1 ;;
         --gpu) full=1; gpu=1 ;;
-        *) echo "Unknown option $arg. Use --full, --gpu or nothing."; exit 1 ;;
+        *) echo "Unknown option $arg. Use --full, --gpu, or nothing."; exit 1 ;;
     esac
 done
 
@@ -52,7 +52,7 @@ if [ "$full" = 1 ]; then
 fi
 echo; echo "Installing Python and the libraries. The first run takes 5 to 10 minutes..."
 if ! uv sync --inexact --locked "${extras[@]}"; then
-    echo; echo "The install failed. Read the message above, fix it and run this script again."; exit 1
+    echo; echo "The install failed. Read the message above, fix it, and run this script again."; exit 1
 fi
 
 if [ "$gpu" = 1 ]; then

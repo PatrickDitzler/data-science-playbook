@@ -38,7 +38,7 @@ Detail and fixes for each: [docs/pitfalls.md](docs/pitfalls.md).
 - Report the numbers you got, including disappointing ones.
 - Numbers from FAST mode or stand-in data are not results. Say so.
 - Never hide warnings. Fix their cause.
-- Never commit data, model weights or personal information. Run outputs go to `data/outputs/`.
+- Never commit data, model weights, or personal information. Run outputs go to `data/outputs/`.
 
 ## Talking to the user
 Assume the user may not know the technical words.

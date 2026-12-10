@@ -106,16 +106,18 @@ class LogSpaceHMM:
         states = list(tagger._states)
         symbols = list(tagger._symbols)
 
-        def ln(dist, item):
+        def natural_logprob(dist, item):
             return dist.logprob(item) * LN2  # NLTK stores log base 2
 
         def emission_row(word):
-            return np.array([ln(tagger._outputs[state], word) for state in states])
+            return np.array([natural_logprob(tagger._outputs[state], word) for state in states])
 
         def transition_row(from_state):
-            return [ln(tagger._transitions[from_state], to_state) for to_state in states]
+            return [
+                natural_logprob(tagger._transitions[from_state], to_state) for to_state in states
+            ]
 
-        log_start = np.array([ln(tagger._priors, state) for state in states])
+        log_start = np.array([natural_logprob(tagger._priors, state) for state in states])
         log_trans = np.array([transition_row(from_state) for from_state in states])
         emission = {word: emission_row(word) for word in symbols}
         unseen = object()  # a symbol no estimator has seen

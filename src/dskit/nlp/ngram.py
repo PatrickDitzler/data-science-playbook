@@ -146,28 +146,28 @@ class AddKBackoffLM:
         """Return ``P(word | context)``. Only the last ``n - 1`` context tokens count."""
         return self._prob(self._map(word), self._history(context))
 
-    def _prob(self, word, h: tuple) -> float:
-        order = len(h)
-        V = self.vocab_size
+    def _prob(self, word, history: tuple) -> float:
+        order = len(history)
+        vocab_size = self.vocab_size
         if order == 0:
-            denominator = self.totals[0].get((), 0) + self.k * V
+            denominator = self.totals[0].get((), 0) + self.k * vocab_size
             return (self.tables[0][()][word] + self.k) / denominator if denominator else 0.0
-        if h not in self.totals[order]:
-            return self._prob(word, h[1:])
-        count = self.tables[order][h][word]
+        if history not in self.totals[order]:
+            return self._prob(word, history[1:])
+        count = self.tables[order][history][word]
         if count > 0:
-            return (count + self.k) / (self.totals[order][h] + self.k * V)
-        return self._backoff_weight(h) * self._prob(word, h[1:])
+            return (count + self.k) / (self.totals[order][history] + self.k * vocab_size)
+        return self._backoff_weight(history) * self._prob(word, history[1:])
 
-    def _backoff_weight(self, h: tuple) -> float:
-        """Return the scale that shares ``h``'s leftover probability like the shorter model."""
-        if h not in self._alpha:
-            seen = self.tables[len(h)][h]
+    def _backoff_weight(self, history: tuple) -> float:
+        """Return the scale that shares ``history``'s leftover probability like the shorter model."""
+        if history not in self._alpha:
+            seen = self.tables[len(history)][history]
             reserved = self.k * (self.vocab_size - len(seen))
-            reserved /= self.totals[len(h)][h] + self.k * self.vocab_size
-            lower_unseen = 1.0 - sum(self._prob(word, h[1:]) for word in seen)
-            self._alpha[h] = reserved / lower_unseen if lower_unseen > 1e-12 else 0.0
-        return self._alpha[h]
+            reserved /= self.totals[len(history)][history] + self.k * self.vocab_size
+            lower_unseen = 1.0 - sum(self._prob(word, history[1:]) for word in seen)
+            self._alpha[history] = reserved / lower_unseen if lower_unseen > 1e-12 else 0.0
+        return self._alpha[history]
 
     def logprob(self, word, context: Sequence = ()) -> float:
         """Return the natural log of ``P(word | context)``, or -inf when it is 0."""

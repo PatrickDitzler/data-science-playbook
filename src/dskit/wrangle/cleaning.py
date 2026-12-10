@@ -174,7 +174,7 @@ def recode_with_codebook(
     """Return the codebook's columns, each recoded, with incomplete rows dropped.
 
     With ``dropna`` on, a row is dropped if any column is blank, "don't know",
-    "refused" or an unexpected code.
+    "refused", or an unexpected code.
     """
     recoded = pd.DataFrame({column: recode(df[column], spec) for column, spec in codebook.items()})
     return recoded.dropna() if dropna else recoded
@@ -218,8 +218,8 @@ def outlier_bounds(series: pd.Series, method: str = "iqr", k: float | None = Non
         return float(q1 - k * (q3 - q1)), float(q3 + k * (q3 - q1))
     if method == "3sd":
         k = 3.0 if k is None else k
-        mean, sd = values.mean(), values.std()
-        return float(mean - k * sd), float(mean + k * sd)
+        mean, std = values.mean(), values.std()
+        return float(mean - k * std), float(mean + k * std)
     raise ValueError(
         f"Unknown outlier method {method!r}: only two rules are built in. Use 'iqr' or '3sd'."
     )

@@ -32,7 +32,7 @@ def _load(source):
 
 
 def _output_numbers(notebook: dict) -> list[str]:
-    """Every number printed by the notebook: streams, plain text and HTML tables."""
+    """Every number printed by the notebook: streams, plain text, and HTML tables."""
     chunks = []
     for cell in notebook["cells"]:
         for output in cell.get("outputs", []):

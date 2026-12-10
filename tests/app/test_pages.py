@@ -1,4 +1,4 @@
-"""Load every app page, set its inputs and check that results appear."""
+"""Load every app page, set its inputs, and check that results appear."""
 
 from __future__ import annotations
 

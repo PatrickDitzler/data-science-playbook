@@ -84,6 +84,9 @@ Last checked: December 2026.
   It also drops issues marked spam or invalid, the VS Code team's own test plans, very short texts, and texts mostly in other alphabets.
   The December 2026 download kept 5,994 issues, 464 to 533 a month.
   Without the internet it falls back to 20 Newsgroups help-forum posts, which have no dates.
+  scikit-learn's `fetch_20newsgroups` downloads them (the "bydate" version, from a copy on figshare).
+  Their home page (qwone.com/~jason/20Newsgroups/, checked December 2026) credits Ken Lang with collecting them and states no license.
+  They are not shared here.
 * Why not the CFPB complaint database: its bulk file (`complaints.csv.zip`, checked December 2026) has no narrative column, and its field documentation says complaint narratives "have been removed from the database".
 * `student_performance`, `mushroom`, `adult_income`: licenses confirmed on the UCI Machine Learning Repository pages as CC BY 4.0.
 * Three committed samples have terms that are not clear-cut.
@@ -100,17 +103,22 @@ Last checked: December 2026.
 ## Pretrained models
 
 None of these weights are in the repo.
-They download from the Hugging Face Hub on first use and are saved locally.
+They download on first use and are saved locally: the Hugging Face models from the Hub, and MobileNetV2 from Keras's own storage.
 Fine-tuned weights and adapters go to `data/outputs/`, which git ignores.
-Each model card was checked for its license and for any access approval ("gated").
+Each model card or download page was checked for its license and for any access approval ("gated").
 
 | Model | Used in | License | Parameters | Gated |
 |---|---|---|---|---|
 | [distilbert/distilbert-base-uncased](https://huggingface.co/distilbert/distilbert-base-uncased) | sentiment fine-tune (base model) | Apache-2.0 | 67M | no |
 | [distilbert/distilbert-base-uncased-finetuned-sst-2-english](https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english) | movie-review sentiment, sentiment fine-tune | Apache-2.0 | 67M | no |
 | [HuggingFaceTB/SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | LoRA instruction tuning | Apache-2.0 | 135M | no |
+| [MobileNetV2, ImageNet weights](https://keras.io/api/applications/mobilenet/) | `image_classifier` template (`weights="imagenet"`) | none stated (see below) | 2.3M without the top layer | no |
 
 The first model is also the base of the `finetune_text_classifier` template, and SmolLM2 of the `lora_finetune` template.
 In `sentiment-finetune`, the second model is the off-the-shelf comparison.
+Keras downloads the MobileNetV2 weights from storage.googleapis.com/tensorflow/keras-applications/mobilenet_v2/.
+Neither the Keras applications pages nor the TensorFlow MobileNet page (checked December 2026) states a license for these weights.
+The Keras code itself is Apache-2.0.
+The weights were trained on ImageNet, whose images have their own research-only terms.
 
 The transfer-learning example (`09-deep-learning/transfer-learning`) trains its own small network on CIFAR-10 and downloads no pretrained weights.
