@@ -8,7 +8,7 @@
 # "#SBATCH --gres=gpu:1" and set DSKIT_DEVICE=gpu.
 #
 # What to change:
-#   - the #SBATCH lines: time, memory and partition names differ per cluster
+#   - the #SBATCH lines: time, memory, and partition names differ per cluster
 #   - PROJECT_DIR: where you cloned the repo on the cluster (run setup.sh there once)
 #   - DSKIT_DATA_DIR and DSKIT_OUTPUT_DIR: shared folders your cluster gives you
 #   - the notebook file and the --set values

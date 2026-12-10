@@ -25,8 +25,10 @@ def sample_size(baseline: float, lift: float, alpha: float = 0.05, power: float 
     ``baseline`` is the current rate, such as 0.10, and ``lift`` the change in it you care
     about, such as 0.01 for 10% to 11%. Round up, because you cannot recruit part of a visitor.
     """
-    h = abs(proportion_effectsize(baseline + lift, baseline))
-    per_group = NormalIndPower().solve_power(effect_size=h, alpha=alpha, power=power, ratio=1.0)
+    cohens_h = abs(proportion_effectsize(baseline + lift, baseline))
+    per_group = NormalIndPower().solve_power(
+        effect_size=cohens_h, alpha=alpha, power=power, ratio=1.0
+    )
     return int(np.ceil(per_group))
 
 
@@ -37,8 +39,8 @@ def detectable_lift(
 
     This is the minimum detectable effect. A smaller real lift may well go unseen.
     """
-    h = NormalIndPower().solve_power(nobs1=n_per_group, alpha=alpha, power=power, ratio=1.0)
-    upper = np.sin(np.arcsin(np.sqrt(baseline)) + h / 2) ** 2
+    cohens_h = NormalIndPower().solve_power(nobs1=n_per_group, alpha=alpha, power=power, ratio=1.0)
+    upper = np.sin(np.arcsin(np.sqrt(baseline)) + cohens_h / 2) ** 2
     return float(upper - baseline)
 
 

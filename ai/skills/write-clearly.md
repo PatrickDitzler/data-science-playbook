@@ -20,7 +20,7 @@ Write for them; an expert will not mind.
 - US spelling in prose. Never rename files or folders to change spelling.
 - In markdown files, put one sentence per line. Tables and glossary bullets are exempt.
 - Use the Oxford comma: "A, B, and C".
-- Every line follows from the one before it. No dropped-in tips, reminders or "see the glossary" lines.
+- Every line follows from the one before it. No dropped-in tips, reminders, or "see the glossary" lines.
 - Say a standalone fact once, in its own home, and link to it. FAST mode lives in `docs/commands.md`.
 - Be approachable, informative, and objective. Cut any sentence the reader would not miss.
 

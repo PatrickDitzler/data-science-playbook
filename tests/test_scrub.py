@@ -112,7 +112,7 @@ def _strings(value, key: str = ""):
 
 
 def _notebook_text(text: str) -> str:
-    """All text in an .ipynb: sources, every output and every metadata field."""
+    """All text in an .ipynb: sources, every output, and every metadata field."""
     return "\n".join(_strings(json.loads(text)))
 
 
@@ -228,7 +228,7 @@ def test_history_has_no_forbidden_strings():
 
 
 def test_no_private_terms():
-    """Today's tree, every commit message and every file version in history."""
+    """Today's tree, every commit message, and every file version in history."""
     if PRIVATE_RE is None:
         pytest.skip("no local private terms file; skipping the private-terms check")
     hits = _find(PRIVATE_RE, tree_texts()) + _find(PRIVATE_RE, history_texts())

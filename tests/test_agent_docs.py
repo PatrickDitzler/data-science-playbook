@@ -1,4 +1,4 @@
-"""The agent guidance files stay small, well-formed and pointing at things that exist."""
+"""The agent guidance files stay small, well-formed, and pointing at things that exist."""
 
 from __future__ import annotations
 

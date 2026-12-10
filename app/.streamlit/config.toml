@@ -1,5 +1,5 @@
 # The app's one theme. Light and dark share the layout and chart colors; only the
-# background, surface, text and border colors change. Readers can switch in the app menu.
+# background, surface, text, and border colors change. Readers can switch in the app menu.
 
 [theme]
 baseRadius = "0.6rem"

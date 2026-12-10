@@ -19,7 +19,7 @@ The data changed over the weeks, and a random split would have shown a far bette
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Data: COVID-19 test results with symptoms, published by the Israeli Ministry of Health.
+- Data: COVID-19 test results with symptoms, published by the Israeli Ministry of Health (published openly; not shared here).
   It is local only and not shared here (see [`docs/data-sources.md`](../../../docs/data-sources.md)).
   Without a local copy, the notebook runs on stand-in data with the same columns.
 - Template: [`templates/04-classification/keras_tabular_classifier.py`](../../../templates/04-classification/keras_tabular_classifier.py)

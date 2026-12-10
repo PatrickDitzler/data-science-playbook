@@ -92,7 +92,7 @@ def trend_design(
     if kind == "seasonal":
         if seasons is None or period is None or reference is None:
             raise ValueError(
-                "A seasonal trend needs seasons, period and reference, and one is missing. "
+                "A seasonal trend needs seasons, period, and reference, and one is missing. "
                 "Pass all three."
             )
         labels = season_labels(period)

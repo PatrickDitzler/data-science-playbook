@@ -9,7 +9,7 @@ and uses the CPU.
 ``pick(setting, library)`` does all of that and prints one line saying why. ``library`` is
 ``"torch"``, ``"keras"``, or ``"xgboost"``. The name it returns is the one that library
 expects. PyTorch: ``"cuda"`` (NVIDIA, or AMD through ROCm), ``"mps"`` (Apple), ``"xpu"``
-(Intel) or ``"cpu"``. XGBoost: ``"cuda"`` or ``"cpu"``. Keras: ``"gpu"`` or ``"cpu"``.
+(Intel), or ``"cpu"``. XGBoost: ``"cuda"`` or ``"cpu"``. Keras: ``"gpu"`` or ``"cpu"``.
 """
 
 from __future__ import annotations

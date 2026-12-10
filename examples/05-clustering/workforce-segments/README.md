@@ -19,7 +19,7 @@ One segment mostly restates the performance rating, and the data has no column f
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Data: IBM HR Analytics Employee Attrition sample data (fictional employees, also on Kaggle as "IBM HR Analytics Employee Attrition & Performance").
+- Data: IBM HR Analytics Employee Attrition sample data (fictional employees, also on Kaggle as "IBM HR Analytics Employee Attrition & Performance"; IBM sample data, not shared here).
   It is not shared here.
   Put a copy in `data/raw/` with `uv run poe import-data`.
   Otherwise the notebook uses stand-in data with the same columns.

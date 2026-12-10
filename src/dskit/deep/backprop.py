@@ -142,10 +142,10 @@ def finite_difference_gradients(params: dict, x1, x2, x3, y, eps: float = 1e-6) 
     """
     grads = {}
     for name in PARAM_NAMES:
-        up, down = dict(params), dict(params)
-        up[name] += eps
-        down[name] -= eps
-        loss_up = (predict_one(up, x1, x2, x3)["out"] - y) ** 2
-        loss_down = (predict_one(down, x1, x2, x3)["out"] - y) ** 2
-        grads[name] = float((loss_up - loss_down) / (2 * eps))
+        raised, lowered = dict(params), dict(params)
+        raised[name] += eps
+        lowered[name] -= eps
+        loss_raised = (predict_one(raised, x1, x2, x3)["out"] - y) ** 2
+        loss_lowered = (predict_one(lowered, x1, x2, x3)["out"] - y) ** 2
+        grads[name] = float((loss_raised - loss_lowered) / (2 * eps))
     return grads

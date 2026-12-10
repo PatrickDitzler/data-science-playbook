@@ -74,7 +74,7 @@ SECTIONS = [
         "question": "Can I sort cases into yes or no, and where should I draw the line?",
         "situation": "A survey team wants to flag likely high earners without too many false alarms.",
         "after": (
-            "Train a yes or no model, pick the cut-off that fits the cost of each mistake and "
+            "Train a yes or no model, pick the cut-off that fits the cost of each mistake, and "
             "see why the model decided."
         ),
         "page": "pages/2_Threshold_explorer.py",

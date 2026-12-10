@@ -451,7 +451,7 @@ plt.show()
 
 # %% [markdown]
 # Two plain fixes: fix the sample size before the test and look once at the end, or use
-# a method built for repeated looks, such as a sequential test. Kohavi, Tang and Xu
+# a method built for repeated looks, such as a sequential test. Kohavi, Tang, and Xu
 # cover both, and much more, in the book linked under "Read more".
 
 # %% [markdown]

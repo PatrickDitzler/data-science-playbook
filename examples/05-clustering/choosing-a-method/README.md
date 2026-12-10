@@ -19,7 +19,7 @@ Read the four groups as slices of one cloud, not as separate kinds of people.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Data: scikit-learn's `make_blobs` and `make_moons`, then the IBM HR Analytics Employee Attrition sample data (fictional employees).
+- Data: scikit-learn's `make_blobs` and `make_moons`, then the IBM HR Analytics Employee Attrition sample data (fictional employees; IBM sample data, not shared here).
   The employee data is not shared here.
   Put a copy in `data/raw/` with `uv run poe import-data`.
   Otherwise the notebook uses stand-in data with the same columns.

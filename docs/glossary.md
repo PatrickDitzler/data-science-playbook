@@ -118,7 +118,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Power / minimum detectable effect:** power is how often a test finds a real effect of a given size, usually set at 80%. The minimum detectable effect is the smallest effect the test finds that often, with the sample you have.
 - **Peeking:** checking a test's p-value again and again as data arrives, and stopping at the first small one. It makes false alarms far more common than the 5% you planned.
 
-## Patterns, time and text
+## Patterns, time, and text
 - **Clustering:** grouping similar rows without a target. **k-means** needs you to choose the number of groups, k.
 - **Hierarchical clustering:** joins the closest rows, then the closest groups, step by step. The tree it builds shows groupings at every level.
 - **Elbow plot:** how tightly the clusters fit for each k. Where the line stops falling fast is a sensible k.
@@ -137,7 +137,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Smoothing / moving average:** in forecasting, averaging recent values to forecast the next one. Compare it with the naive forecast, "next equals last". In counting text, smoothing adds a small number to every count (add-k), so unseen words do not get a chance of 0.
 - **Naive / seasonal naive forecast:** repeat the last value, or the value from the same point in the last season. Every forecast should beat them.
 - **Lag feature:** the value of a series a fixed number of periods back, used as a column so any model can learn from the past. Calendar features, such as the month or the day of the week, go next to them.
-- **Token:** a word, a piece of a word or a single character. It is the unit a text model reads, and each model takes only so many at once.
+- **Token:** a word, a piece of a word, or a single character. It is the unit a text model reads, and each model takes only so many at once.
 - **TF-IDF:** word counts, weighted down for words that appear in almost every document, so rare telling words stand out.
 - **Topic model (NMF):** treats each text as a mix of themes and each theme as a mix of words. It finds themes without labels.
 - **Corpus:** a large collection of text, often labeled by hand.

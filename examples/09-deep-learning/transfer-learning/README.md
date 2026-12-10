@@ -20,7 +20,7 @@ With only three unseen classes, a gap like that is common by chance, so the two 
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Data: CIFAR-10 (Krizhevsky, 2009) via `keras.datasets.cifar10`, downloaded on first use by `uv run poe fetch`.
+- Data: CIFAR-10 (Krizhevsky, 2009) via `keras.datasets.cifar10`, downloaded on first use by `uv run poe fetch` (released for research by its author; not shared here).
 - Template: `09-deep-learning/image_classifier`.
   The example trains its own base network, so it can control which classes that network saw.
   The template does what you do in real work: it loads a network pretrained on ImageNet, a large set of labeled photos, from `keras.applications` and reuses it the same way.
