@@ -194,7 +194,7 @@ for ax, (group, pushes) in zip(axes, group_pushes.iterrows(), strict=True):
     ax.axvline(0, color="black", linewidth=0.8)
     ax.set_title(group, fontweight="bold")
     ax.invert_yaxis()
-axes[0].set_xlabel(f"mean push towards own group ({unit})")
+axes[0].set_xlabel(f"mean push toward own group ({unit})")
 fig.suptitle("What marks out each group (held-out employees)", fontweight="bold")
 plt.tight_layout()
 plt.show()

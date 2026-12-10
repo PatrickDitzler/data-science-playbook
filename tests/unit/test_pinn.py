@@ -68,7 +68,7 @@ def test_unknown_is_learned_and_returned():
         steps=200,
     )
     assert set(result.unknowns) == {"friction"}
-    assert result.unknowns["friction"] > 1.0  # moved from the guess towards the true 4
+    assert result.unknowns["friction"] > 1.0  # moved from the guess toward the true 4
     assert len(result.losses) == 200
 
 

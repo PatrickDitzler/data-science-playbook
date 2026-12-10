@@ -768,9 +768,9 @@ def nycflights13(n: int = 200, seed: int = 42) -> pd.DataFrame:
     distance = rng.choice([200, 760, 1065, 1400, 2475], n)
     air_time = (distance / 7.5 + rng.normal(0, 10, n)).round()
     arr_delay = (dep_delay + rng.normal(-5, 10, n)).round()
-    cancelled = rng.random(n) < 0.02
+    canceled = rng.random(n) < 0.02
     for values in (dep_delay, arr_delay, air_time):
-        values[cancelled] = np.nan
+        values[canceled] = np.nan
     time_hour = [
         f"2013-{month_no:02d}-{day_no:02d} {hour_no:02d}:00:00"
         for month_no, day_no, hour_no in zip(month, day, hour)
@@ -778,9 +778,9 @@ def nycflights13(n: int = 200, seed: int = 42) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "year": 2013, "month": month, "day": day,
-            "dep_time": np.where(cancelled, np.nan, sched_dep + dep_delay.clip(0)),
+            "dep_time": np.where(canceled, np.nan, sched_dep + dep_delay.clip(0)),
             "sched_dep_time": sched_dep, "dep_delay": dep_delay,
-            "arr_time": np.where(cancelled, np.nan, (sched_dep + 300) % 2400),
+            "arr_time": np.where(canceled, np.nan, (sched_dep + 300) % 2400),
             "sched_arr_time": (sched_dep + 300) % 2400, "arr_delay": arr_delay,
             "carrier": _choice(rng, ["UA", "B6", "EV", "DL", "AA"], n),
             "flight": rng.integers(1, 5000, n),
@@ -902,7 +902,7 @@ def shakespeare(n: int = 200, seed: int = 42) -> pd.DataFrame:
         "this night",
     ]
     verbs = ["doth love", "shall see", "hath slain", "must speak", "will not hear", "did command"]
-    objects = ["the crown", "thy heart", "my sword", "the morning", "our cause", "his honour"]
+    objects = ["the crown", "thy heart", "my sword", "the morning", "our cause", "his honor"]
     works = []
     for play in range(12):
         lines = []
@@ -936,7 +936,7 @@ FEEDBACK_THEMES = {
             "I am still waiting for my refund",
             "the refund has not reached my card",
             "I returned the item but got no money back",
-            "please refund the cancelled order",
+            "please refund the canceled order",
         ],
     ),
     "charged twice": (

@@ -149,7 +149,7 @@ timing_table
 fig, ax = plt.subplots(figsize=(8, 4.5))
 timing_table["seconds"].sort_values().plot.barh(ax=ax, logx=True)
 ax.set_xlabel("Seconds (log scale, fastest of the repeats)")
-ax.set_title(f"Labelling {len(df):,} rows six ways", fontsize=14, fontweight="bold")
+ax.set_title(f"Labeling {len(df):,} rows six ways", fontsize=14, fontweight="bold")
 plt.tight_layout()
 plt.show()
 

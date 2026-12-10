@@ -1,4 +1,4 @@
-"""The writing rules in ai/skills/write-clearly.md, checked cheaply on every markdown file."""
+"""The writing rules in ai/skills/write-clearly.md, checked cheaply on markdown, code, and config."""
 
 from __future__ import annotations
 
@@ -22,9 +22,13 @@ BRITISH = re.compile(
     r"\b(colours?|behaviours?|favour\w*|organis\w*|summaris\w*|recognis\w*|"
     r"visualis\w*|catalogue|licences?|modelling|labelled|centre|analysed?|normalis\w*|"
     r"optimis(?:e|ed|es|er|ers|ing|ation|ations)\b|standardis\w*|minimis\w*|maximis\w*|categoris\w*|memoris\w*|generalis\w*|"
-    r"prioritis\w*|regularis\w*|learnt|whilst)\b",
+    r"prioritis\w*|regularis\w*|learnt|whilst|towards|afterwards|enrolments?|tokenis\w*|"
+    r"labelling|maths|honours?|cancell\w*)\b",
     re.IGNORECASE,
 )
+#: a path or identifier, such as vectorisation_benchmark or pca-tsne-visualisation,
+#: keeps the spelling its folder or file already has
+NAME_TOKEN = re.compile(r"[\w.]*[_/-][\w./-]*")
 #: stock call-out lines dropped into a page; say a pointer once, in a sentence that fits
 CALLOUT = re.compile(
     r"unknown word\?|unfamiliar word\?|new to (?:this|these) (?:word|term)s?\?|"
@@ -57,6 +61,20 @@ def slug(heading: str) -> str:
 def test_no_banned_words_or_british_spelling(path):
     text = prose((ROOT / path).read_text(encoding="utf-8"))
     assert not BANNED.findall(text), f"{path}: banned words {BANNED.findall(text)}"
+    assert not BRITISH.findall(text), f"{path}: British spelling {BRITISH.findall(text)}"
+
+
+def code_and_config_files():
+    tracked = subprocess.run(
+        ["git", "ls-files", "*.py", "*.toml"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    return [path for path in tracked if path != "tests/test_writing.py"]
+
+
+@pytest.mark.parametrize("path", code_and_config_files())
+def test_no_british_spelling_in_code_or_config(path):
+    """Printed text, plot labels, comments, and descriptions use US spelling too."""
+    text = NAME_TOKEN.sub(" ", prose((ROOT / path).read_text(encoding="utf-8")))
     assert not BRITISH.findall(text), f"{path}: British spelling {BRITISH.findall(text)}"
 
 

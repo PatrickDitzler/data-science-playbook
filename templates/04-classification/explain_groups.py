@@ -220,7 +220,7 @@ if explain_now:
         ax.axvline(0, color="black", linewidth=0.8)
         ax.set_title(group, fontweight="bold")
         ax.invert_yaxis()
-    fig.suptitle(f"Mean push towards own group ({unit}, new rows)", fontweight="bold")
+    fig.suptitle(f"Mean push toward own group ({unit}, new rows)", fontweight="bold")
     plt.tight_layout()
     plt.show()
 

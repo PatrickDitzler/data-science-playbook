@@ -15,7 +15,7 @@ source = "https://archive.ics.uci.edu/static/public/320/student+performance.zip"
 license = "CC BY 4.0 (UCI Machine Learning Repository; Cortez and Silva, 2008)"
 commit_sample = true
 returns = "frame"
-description = "Portuguese secondary-school students: background, habits and three term grades in maths."
+description = "Portuguese secondary-school students: background, habits and three term grades in math."
 
 [adult_income]
 kind = "library"

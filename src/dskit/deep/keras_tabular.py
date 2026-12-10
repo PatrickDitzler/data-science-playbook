@@ -91,7 +91,7 @@ def save_and_reload(model, X, path: str | Path | None = None) -> tuple[keras.Mod
 
     Returns the reloaded model and the largest gap between the two models' predictions
     on ``X``. A gap of 0.0 means the saved file is exact. Without a ``path`` the file goes
-    to a temporary folder that is deleted afterwards.
+    to a temporary folder that is deleted afterward.
     """
     X = to_dense(X)
     if path is None:
