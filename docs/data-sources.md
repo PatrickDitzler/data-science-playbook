@@ -105,7 +105,7 @@ Last checked: December 2026.
 None of these weights are in the repo.
 They download on first use and are saved locally: the Hugging Face models from the Hub, and MobileNetV2 from Keras's own storage.
 Fine-tuned weights and adapters go to `data/outputs/`, which git ignores.
-Each model card was checked for its license and for any access approval ("gated").
+Each model card or download page was checked for its license and for any access approval ("gated").
 
 | Model | Used in | License | Parameters | Gated |
 |---|---|---|---|---|
@@ -117,7 +117,8 @@ Each model card was checked for its license and for any access approval ("gated"
 The first model is also the base of the `finetune_text_classifier` template, and SmolLM2 of the `lora_finetune` template.
 In `sentiment-finetune`, the second model is the off-the-shelf comparison.
 Keras downloads the MobileNetV2 weights from storage.googleapis.com/tensorflow/keras-applications/mobilenet_v2/.
-Neither the Keras applications pages nor the TensorFlow MobileNet page (checked December 2026) states a license for these weights; the Keras code itself is Apache-2.0.
+Neither the Keras applications pages nor the TensorFlow MobileNet page (checked December 2026) states a license for these weights.
+The Keras code itself is Apache-2.0.
 The weights were trained on ImageNet, whose images have their own research-only terms.
 
 The transfer-learning example (`09-deep-learning/transfer-learning`) trains its own small network on CIFAR-10 and downloads no pretrained weights.
