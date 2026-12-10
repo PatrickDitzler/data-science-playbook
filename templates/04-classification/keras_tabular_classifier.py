@@ -85,7 +85,9 @@ CONFIG = {
     # rare.
     "CLASS_WEIGHTS": None,
     # The model says "yes" when its probability is at least this. Lower it to catch more
-    # "yes" cases, at the cost of more false alarms. Set it from the validation table.
+    # "yes" cases, at the cost of more false alarms. Set it from the validation table,
+    # never from the test score. A test score you saw before changing this no longer
+    # counts as a clean test.
     "THRESHOLD": 0.5,
     # The most passes over the training data (epochs). Early stopping can end sooner.
     "EPOCHS": 50,

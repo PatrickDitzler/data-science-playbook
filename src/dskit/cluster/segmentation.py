@@ -134,7 +134,7 @@ def dendrogram_plot(
     if k is not None and k > 1:
         heights = np.sort(linkage_matrix[:, 2])
         threshold = (heights[-k] + heights[-k + 1]) / 2
-        ax.axhline(threshold, color="grey", linestyle="--", linewidth=1)
+        ax.axhline(threshold, color="gray", linestyle="--", linewidth=1)
     truncate = {}
     if truncate_leaves is not None and len(linkage_matrix) + 1 > truncate_leaves:
         truncate = {"truncate_mode": "lastp", "p": truncate_leaves, "show_contracted": True}
@@ -142,7 +142,7 @@ def dendrogram_plot(
         linkage_matrix,
         ax=ax,
         color_threshold=threshold if threshold is not None else 0,
-        above_threshold_color="grey",
+        above_threshold_color="gray",
         no_labels=not truncate,
         **truncate,
     )
@@ -365,7 +365,7 @@ def plot_groups(data, labels: pd.Series, ax=None, title: str = ""):
         values = PCA(n_components=2, random_state=42).fit_transform(values)
     labels = np.asarray(labels)
     noise = labels == 0
-    ax.scatter(values[noise, 0], values[noise, 1], c="lightgrey", marker="x", s=12)
+    ax.scatter(values[noise, 0], values[noise, 1], c="lightgray", marker="x", s=12)
     ax.scatter(values[~noise, 0], values[~noise, 1], c=labels[~noise], cmap="tab10", s=12)
     ax.set_title(title, fontsize=11, fontweight="bold")
     ax.set_xticks([])

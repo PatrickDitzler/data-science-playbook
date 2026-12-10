@@ -641,7 +641,8 @@ pd.DataFrame(
 #   (95% CI 0.36-0.40). So the richest group has about 38% of the poorest group's odds.
 # * **Income adds little to prediction once age is known.** Cross-validated ROC AUC on
 #   the training part rises only from 0.763 to 0.769 when income joins age, sex, weight,
-#   and fried potatoes, where 0.5 is a coin flip. The model ranks a diagnosed person
+#   and fried potatoes, where 0.5 is a coin flip and weight with fried potatoes alone
+#   gives 0.622. The model ranks a diagnosed person
 #   above an undiagnosed one 76.3% of the time without income, and 76.9% with it. The
 #   test set, scored once, gives the full model 0.769. So age is the better guide to
 #   whom a health campaign should reach.

@@ -144,7 +144,7 @@ styles = [("tab:orange", "--"), ("tab:green", ":"), ("tab:blue", "-")]
 for name, (color, line_style) in zip(shown, styles, strict=True):
     ax.plot(times, predictions[name], color=color, linestyle=line_style, linewidth=2, label=name)
 ax.scatter(data["time"], data["position"], color="black", zorder=5, label="measurements")
-ax.axvspan(0, T_LAST, color="grey", alpha=0.15)
+ax.axvspan(0, T_LAST, color="gray", alpha=0.15)
 ax.set(xlabel="time (seconds)", ylabel="position", ylim=(-1.6, 1.6))
 ax.set_title("Inside the shaded part the models see data; to its right they predict")
 ax.legend(loc="lower right")

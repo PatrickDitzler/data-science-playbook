@@ -16,6 +16,8 @@ Every step and its score go in a log, as the [notebook](notebook.ipynb) shows in
 **The loop found a real gain, smaller than it thinks.**
 With a random proposer, it kept 4 of 30 changes and raised validation accuracy by 0.0120, but test accuracy by only 0.0079.
 Retrained with three new seeds, its settings still beat the start on test in every run.
+On test, the tuned network (0.8539) beats always predicting the majority class (0.7617) and a plain logistic regression (0.8488), but the lead over logistic regression is only 0.0051.
+The start network (0.8460) scores below logistic regression, so part of the loop's gain only catches up with a plain linear model.
 Some kept changes were noise: one was kept for one more right answer in 2,000 rows.
 The loop changed five numbers within lists a person wrote, and nothing else.
 

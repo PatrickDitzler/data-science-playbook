@@ -248,7 +248,7 @@ if top_feature in CONFIG["CATEGORICAL"]:
 
 fig, ax = plt.subplots(figsize=(7, 4))
 ax.scatter(input_values, dependence["contribution"], alpha=0.6)
-ax.axhline(0, color="grey", linewidth=0.8)
+ax.axhline(0, color="gray", linewidth=0.8)
 ax.set(xlabel=top_feature, ylabel="SHAP contribution (probability points)",
        title=f"SHAP dependence: {top_feature}")  # fmt: skip
 plt.tight_layout()
@@ -278,7 +278,7 @@ for position in CONFIG["ROWS_TO_EXPLAIN"]:
         shown = table.iloc[::-1]
         colors = np.where(shown[value_column] > 0, "tab:red", "tab:blue")
         ax.barh(shown[label_column].astype(str), shown[value_column], color=colors)
-        ax.axvline(0, color="grey", linewidth=0.8)
+        ax.axvline(0, color="gray", linewidth=0.8)
 
     prediction = shap_result.model_output[position]
     axes[0].set(title=f"SHAP, test row {position}: {shap_result.base_value:.2f} average "
