@@ -180,7 +180,7 @@ def test_split_and_encode_letters():
     assert out.loc[1].tolist() == [0, 0, 0, 0]
     assert out.loc[2].isna().all()
     assert out.loc[3].tolist() == [1, 0, 1, 0]
-    # same result as comparing each position with a vectorised string slice
+    # same result as comparing each position with a vectorized string slice
     for i, letter in enumerate("ENFP"):
         expected = (codes.str[i] == letter).astype(int)[codes.notna()]
         assert np.allclose(out.iloc[:, i].dropna(), expected)

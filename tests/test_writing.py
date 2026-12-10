@@ -1,4 +1,4 @@
-"""The writing rules in ai/skills/write-clearly.md, checked cheaply on every markdown file."""
+"""The writing rules in ai/skills/write-clearly.md, checked cheaply on markdown, code, and config."""
 
 from __future__ import annotations
 
@@ -19,10 +19,13 @@ BANNED = re.compile(
     re.IGNORECASE,
 )
 BRITISH = re.compile(
-    r"\b(colours?|behaviours?|favour\w*|organis\w*|summaris\w*|recognis\w*|"
-    r"visualis\w*|catalogue|licences?|modelling|labelled|centre|analysed?|normalis\w*|"
+    r"\b(colours?|behaviours?|favour\w*|organis(?:e|ed|es|er|ers|ing|ation|ations)\b|summaris\w*|"
+    r"recognis\w*|visualis\w*|vectoris\w*|initialis\w*|randomis\w*|utilis\w*|"
+    r"realis(?:e|ed|es|ing|ation)\b|characteris(?:e|ed|es|ing|ation)\b|catalogue|licences?|"
+    r"modelling|labelled|centres?|centred|analysed?|normalis\w*|"
     r"optimis(?:e|ed|es|er|ers|ing|ation|ations)\b|standardis\w*|minimis\w*|maximis\w*|categoris\w*|memoris\w*|generalis\w*|"
-    r"prioritis\w*|regularis\w*|learnt|whilst)\b",
+    r"prioritis\w*|regularis\w*|learnt|whilst|towards|afterwards|enrolments?|tokenis\w*|"
+    r"labelling|maths|honours?|cancell(?:ed|ing))\b",
     re.IGNORECASE,
 )
 #: stock call-out lines dropped into a page; say a pointer once, in a sentence that fits
@@ -57,6 +60,45 @@ def slug(heading: str) -> str:
 def test_no_banned_words_or_british_spelling(path):
     text = prose((ROOT / path).read_text(encoding="utf-8"))
     assert not BANNED.findall(text), f"{path}: banned words {BANNED.findall(text)}"
+    assert not BRITISH.findall(text), f"{path}: British spelling {BRITISH.findall(text)}"
+
+
+def code_and_config_files():
+    tracked = subprocess.run(
+        ["git", "ls-files", "*.py", "*.toml"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    return [path for path in tracked if path != "tests/test_writing.py"]
+
+
+def repo_names() -> set[str]:
+    """Every folder and file name in the repo, with and without its extension, in lower case."""
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    names = set()
+    for path in tracked:
+        for part in path.split("/"):
+            names.update({part.lower(), part.rsplit(".", 1)[0].lower()})
+    return names
+
+
+def code_words(text: str, names: set[str]) -> str:
+    """The words in a code or config file, without URLs, inline code, or folder and file names.
+
+    A folder or file such as vectorisation_benchmark keeps its existing spelling.
+    """
+    text = re.sub(r"https?://\S+", " ", text)
+    # inline code on one line, such as dplyr's `summarise`, is a name, not a word
+    text = re.sub(r"`[^`\n]*`", " ", text)
+    return re.sub(
+        r"[\w.-]+", lambda word: " " if word.group().lower() in names else word.group(), text
+    )
+
+
+@pytest.mark.parametrize("path", code_and_config_files())
+def test_no_british_spelling_in_code_or_config(path):
+    """Printed text, plot labels, comments, identifiers, and descriptions use US spelling too."""
+    text = code_words((ROOT / path).read_text(encoding="utf-8"), repo_names())
     assert not BRITISH.findall(text), f"{path}: British spelling {BRITISH.findall(text)}"
 
 

@@ -652,7 +652,7 @@ for ax, (name, lime_table) in zip(np.atleast_1d(axes), lime_tables.items()):
     ax.barh(lime_table["word"], lime_table["mean"], color=colors, xerr=spread, capsize=2)
     ax.axvline(0, color="black", linewidth=0.8)
     ax.set_title(name, fontsize=11)
-    ax.set_xlabel("LIME weight (towards positive)")
+    ax.set_xlabel("LIME weight (toward positive)")
 fig.suptitle("Words that pushed each prediction (LIME, mean and range over 5 seeds)",
              fontweight="bold")  # fmt: skip
 plt.tight_layout()

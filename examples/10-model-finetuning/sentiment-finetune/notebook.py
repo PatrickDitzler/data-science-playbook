@@ -436,7 +436,7 @@ if lime_summary is not None:
                 color=np.where(words["weight"] > 0, "#4C72B0", "#C44E52"))  # fmt: skip
         ax.axvline(0, color="black", linewidth=0.8)
         ax.set_title(name, fontsize=11)
-        ax.set_xlabel("LIME weight (towards positive)")
+        ax.set_xlabel("LIME weight (toward positive)")
     fig.suptitle("Words that pushed the fine-tuned model (LIME, seed 0)", fontweight="bold")
     plt.tight_layout()
     plt.show()

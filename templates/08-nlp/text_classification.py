@@ -294,7 +294,7 @@ if CONFIG["EXPLAIN"]:
                     color=np.where(table["mean"] > 0, "tab:red", "tab:blue"))  # fmt: skip
             ax.axvline(0, color="black", linewidth=0.8)
             ax.set_title(case, fontweight="bold")
-            ax.set_xlabel("LIME weight (towards the predicted label)")
+            ax.set_xlabel("LIME weight (toward the predicted label)")
         fig.suptitle("LIME: mean weight and range over 5 seeds", fontweight="bold")
         plt.tight_layout()
         plt.show()

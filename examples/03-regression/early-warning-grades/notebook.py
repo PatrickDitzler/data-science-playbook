@@ -211,7 +211,7 @@ class GradeFeatureBuilder(BaseEstimator, TransformerMixin):
 
 # The term grades not yet known at each moment
 moments = {
-    "at enrolment": ("G1", "G2"),
+    "at enrollment": ("G1", "G2"),
     "after term 1": ("G2",),
     "after term 2": (),
 }
@@ -378,7 +378,7 @@ rng = np.random.default_rng(settings.SEED)
 y_true = y_test.to_numpy()
 resamples = [rng.integers(0, len(y_true), len(y_true)) for _ in range(2000)]
 comparisons = {
-    "SVR vs mean, at enrolment": ("at enrolment", y_pred_baseline),
+    "SVR vs mean, at enrollment": ("at enrollment", y_pred_baseline),
     "SVR vs mean, after term 1": ("after term 1", y_pred_baseline),
     "SVR vs mean, after term 2": ("after term 2", y_pred_baseline),
     "SVR vs final = first-term grade": ("after term 1", y_copy["after term 1"]),

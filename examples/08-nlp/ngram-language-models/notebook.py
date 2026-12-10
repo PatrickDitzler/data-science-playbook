@@ -100,7 +100,7 @@ ensure_nltk(download=not settings.FAST)  # never downloads in FAST mode
 print("tokenizer:", tokenizer_name())
 
 works["tokens"] = [clean_text(text) for text in works["text"]]
-print("tokenised")
+print("tokenized")
 
 train_docs = works.loc[works["split"] == "train", "tokens"].tolist()
 test_docs = works.loc[works["split"] == "test", "tokens"]
@@ -197,7 +197,7 @@ restoration
 
 # %%
 works["all_tokens"] = [clean_text(text, remove_stopwords=False) for text in works["text"]]
-print("tokenised")
+print("tokenized")
 train_works = works.loc[works["split"] == "train", "all_tokens"].tolist()
 validation_works = works.loc[works["split"] == "validation", "all_tokens"].tolist()
 test_works = works.loc[works["split"] == "test", "all_tokens"].tolist()
