@@ -230,9 +230,11 @@ print(f"distinct combinations of the {len(features)} features: {n_distinct}")
 # ## Split by date
 #
 # Sort the tests by date. Train on the earliest 60% of tests. Use the next 20% as a
-# validation set, to decide when to stop training and where to set the threshold. Hold
-# back the last 20% as the test set for the final comparison. The cuts fall between
-# days, so no day is split. The test set plays no part in training.
+# validation set, to decide when to stop training, where to set the threshold, and which screen to keep. Hold
+# back the last 20% as the test set. The cuts fall between
+# days, so no day is split. The test set plays no part in training or in any choice.
+# Every model below is scored on the validation weeks.
+# Only the last section scores a model on the test weeks, once, for the chosen screen.
 
 # %%
 validation_start = covid["Test_date"].quantile(0.6)
@@ -264,9 +266,9 @@ pd.DataFrame(
 ).T
 
 # %% [markdown]
-# The test weeks have a lower positive share than the training weeks. Fewer of their
-# positives report any symptom. A model learns from the training weeks, so expect it to
-# do worse on the test weeks than a random split would suggest.
+# The validation and test weeks have a lower positive share than the training weeks.
+# Fewer of their positives report any symptom. A model learns from the training weeks,
+# so expect it to do worse on later weeks than a random split would suggest.
 #
 # ## A plain network
 #
@@ -301,14 +303,15 @@ def screening_metrics(y_true, y_pred):
 
 
 labels = ["Negative", "Positive"]
-test_proba_unweighted = predict_proba(model, x_test)
-y_predicted = (test_proba_unweighted >= 0.5).astype(int)
-print(pd.Series(screening_metrics(y_test, y_predicted)).round(4).to_string())
-confusion_heatmap(confusion_matrix(y_test, y_predicted), labels, title="Unweighted (test set)")
+y_predicted = (predict_proba(model, x_val) >= 0.5).astype(int)
+print(pd.Series(screening_metrics(y_val, y_predicted)).round(4).to_string())
+confusion_heatmap(
+    confusion_matrix(y_val, y_predicted), labels, title="Unweighted (validation weeks)"
+)
 plt.show()
 
 # %% [markdown]
-# Accuracy is high, but the confusion matrix shows the problem. The
+# On the validation weeks, accuracy is high, but the confusion matrix shows the problem. The
 # [confusion matrix](../../../docs/glossary.md#scores-for-predicting-categories) is a table of right and wrong answers by class. Far more
 # positives are missed (false negatives) than healthy people flagged (false positives).
 # For a screen, that is the wrong way around.
@@ -361,13 +364,65 @@ plot_history(history, "loss", title="Class-weighted network: loss")
 plt.show()
 
 # %%
-test_proba_weighted = predict_proba(weighted_model, x_test)
-y_predicted_weighted = (test_proba_weighted >= 0.5).astype(int)
-print(pd.Series(screening_metrics(y_test, y_predicted_weighted)).round(4).to_string())
+y_predicted_weighted = (predict_proba(weighted_model, x_val) >= 0.5).astype(int)
+print(pd.Series(screening_metrics(y_val, y_predicted_weighted)).round(4).to_string())
 confusion_heatmap(
-    confusion_matrix(y_test, y_predicted_weighted), labels, title="Class-weighted (test set)"
+    confusion_matrix(y_val, y_predicted_weighted),
+    labels,
+    title="Class-weighted (validation weeks)",
 )
 plt.show()
+
+# %%
+# Who does the weighted network still miss on the validation weeks?
+missed = x_val[(y_val == 1).to_numpy() & (y_predicted_weighted == 0)]
+print(f"positives the weighted network misses: {len(missed):,}")
+print(
+    f"missed positives with no reported symptom: {(missed[symptom_cols].sum(axis=1) == 0).mean():.1%}"
+)
+print(f"missed positives with no known exposure:   {(missed['Known_contact'] == 0).mean():.1%}")
+
+# %% [markdown]
+# ### What a random split would have shown
+#
+# Many tutorials split rows at random instead of by date. Train the same weighted
+# network that way and score it on its own random 20% of tests. Then compare it with
+# the weighted network above on the validation weeks, the weeks right after its
+# training weeks.
+
+# %%
+x_rest, x_test_random, y_rest, y_test_random = train_test_split(
+    covid[features], covid["Corona"], test_size=0.2, stratify=covid["Corona"], random_state=42
+)
+x_train_random, x_val_random, y_train_random, y_val_random = train_test_split(
+    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=42
+)
+set_seed(42)
+random_model = build_dense_classifier(num_features, hidden=(128,), name="random_split")
+random_model.fit(
+    x_train_random, y_train_random,
+    validation_data=(x_val_random, y_val_random),
+    epochs=settings.pick(2, 20),
+    batch_size=64,
+    class_weight=balanced_class_weights(y_train_random.astype(int)),
+    callbacks=[early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)],
+    verbose=0,
+)  # fmt: skip
+y_predicted_random = (predict_proba(random_model, x_test_random) >= 0.5).astype(int)
+pd.DataFrame(
+    {
+        "random split (random hold-out)": {
+            "scored rows": len(y_test_random),
+            "positive share": y_test_random.mean(),
+            **screening_metrics(y_test_random, y_predicted_random),
+        },
+        "date split (validation weeks)": {
+            "scored rows": len(y_val),
+            "positive share": y_val.mean(),
+            **screening_metrics(y_val, y_predicted_weighted),
+        },
+    }
+).T
 
 # %% [markdown]
 # ## Choose the threshold from a cost
@@ -376,6 +431,7 @@ plt.show()
 # a missed positive counts as much as 10 false alarms. That is an assumption: change
 # `MISS_COST` to match your setting. For each model, try thresholds on the validation
 # set and keep the one with the lowest total cost.
+# Then compare every candidate screen on the validation weeks, and keep the one with the lowest validation cost.
 #
 # Two simple baselines go into the same comparison. A
 # [baseline](../../../docs/glossary.md#splitting-and-validation) is a plain method any model has to beat to
@@ -404,112 +460,115 @@ scorers = {
 }
 threshold_grid = np.round(np.arange(0.01, 1.0, 0.01), 2)
 chosen = {}
+val_proba = {}
 for name, scorer in scorers.items():
-    table = threshold_table(y_val, scorer(x_val), threshold_grid)
+    val_proba[name] = scorer(x_val)
+    table = threshold_table(y_val, val_proba[name], threshold_grid)
     table["cost"] = MISS_COST * table["fn"] + table["fp"]
     chosen[name] = table.loc[table["cost"].idxmin(), "threshold"]
 pd.Series(chosen, name="threshold chosen on validation")
 
+# %% [markdown]
+# ### Compare the candidate screens on the validation weeks
+#
+# Seven candidate screens go into the comparison: the two baselines, each network at 0.5, and each scored model at its chosen threshold.
+# The screen with the lowest validation cost is the one you keep.
+# The chosen thresholds were tuned on these same weeks, so their validation costs are a little optimistic next to the fixed ones.
+
 # %%
-test_proba_lookup = lookup_proba(x_test)
-rule_flags = (x_test[symptom_cols].sum(axis=1) > 0) | (x_test["Known_contact"] == 1)
-
-predictions = {
-    "always negative": np.zeros(len(y_test), dtype=int),
-    "rule: any symptom or known exposure": rule_flags.astype(int).to_numpy(),
-    f"lookup table, threshold {chosen['lookup table']:.2f}": (
-        test_proba_lookup >= chosen["lookup table"]
-    ).astype(int),
-    "unweighted, threshold 0.5": y_predicted,
-    "class-weighted, threshold 0.5": y_predicted_weighted,
-    f"unweighted, threshold {chosen['unweighted']:.2f}": (
-        test_proba_unweighted >= chosen["unweighted"]
-    ).astype(int),
+# Each screen: which score it uses (None for the fixed rules) and its threshold
+screens = {
+    "always negative": (None, None),
+    "rule: any symptom or known exposure": ("rule", None),
+    f"lookup table, threshold {chosen['lookup table']:.2f}": ("lookup table", chosen["lookup table"]),
+    "unweighted, threshold 0.5": ("unweighted", 0.5),
+    "class-weighted, threshold 0.5": ("class-weighted", 0.5),
+    f"unweighted, threshold {chosen['unweighted']:.2f}": ("unweighted", chosen["unweighted"]),
     f"class-weighted, threshold {chosen['class-weighted']:.2f}": (
-        test_proba_weighted >= chosen["class-weighted"]
-    ).astype(int),
-}
-comparison = pd.DataFrame(
-    {name: screening_metrics(y_test, predicted) for name, predicted in predictions.items()}
-).T
-for name, predicted in predictions.items():
-    _, false_alarms, missed_positives, _ = confusion_matrix(
-        y_test, predicted, labels=[0, 1]
-    ).ravel()
-    comparison.loc[name, "missed positives"] = missed_positives
-    comparison.loc[name, "false alarms"] = false_alarms
-    comparison.loc[name, "cost"] = MISS_COST * missed_positives + false_alarms
+        "class-weighted", chosen["class-weighted"]
+    ),
+}  # fmt: skip
 
-comparison.astype({"missed positives": int, "false alarms": int, "cost": int})
+
+def screen_flags(rows, proba, source, threshold):
+    """Return 0/1 flags for one screen on ``rows``, given each model's scores ``proba``."""
+    if source is None:
+        return np.zeros(len(rows), dtype=int)
+    if source == "rule":
+        flags = (rows[symptom_cols].sum(axis=1) > 0) | (rows["Known_contact"] == 1)
+        return flags.astype(int).to_numpy()
+    return (proba[source] >= threshold).astype(int)
+
+
+def cost_table(y_true, predictions):
+    """Screening scores, misses, false alarms, and cost for each screen's flags."""
+    table = pd.DataFrame(
+        {name: screening_metrics(y_true, predicted) for name, predicted in predictions.items()}
+    ).T
+    for name, predicted in predictions.items():
+        _, false_alarms, missed_positives, _ = confusion_matrix(
+            y_true, predicted, labels=[0, 1]
+        ).ravel()
+        table.loc[name, "missed positives"] = missed_positives
+        table.loc[name, "false alarms"] = false_alarms
+        table.loc[name, "cost"] = MISS_COST * missed_positives + false_alarms
+    return table.astype({"missed positives": int, "false alarms": int, "cost": int})
+
+
+val_comparison = cost_table(
+    y_val, {name: screen_flags(x_val, val_proba, *spec) for name, spec in screens.items()}
+)
+chosen_screen = val_comparison["cost"].idxmin()
+print(f"validation positive share: {y_val.mean():.1%}")
+print(f"chosen screen (lowest validation cost): {chosen_screen}")
+val_comparison
+
 
 # %%
 # ROC AUC (area under the receiver operating characteristic curve) is the chance that
 # a random positive scores above a random negative. It judges ranking over all thresholds.
-# Spearman correlation says how alike two scores order the test rows (1 = same order).
+# Spearman correlation says how alike two scores order the validation rows (1 = same order).
+def safe_auc(y_true, scores):
+    """ROC AUC, or NaN when only one class is present (possible in FAST mode)."""
+    return roc_auc_score(y_true, scores) if y_true.nunique() == 2 else float("nan")
+
+
 pd.DataFrame(
     {
-        "test ROC AUC": {
-            "lookup table": roc_auc_score(y_test, test_proba_lookup),
-            "unweighted": roc_auc_score(y_test, test_proba_unweighted),
-            "class-weighted": roc_auc_score(y_test, test_proba_weighted),
-        },
+        "validation ROC AUC": {name: safe_auc(y_val, proba) for name, proba in val_proba.items()},
         "Spearman with class-weighted": {
-            "lookup table": spearmanr(test_proba_lookup, test_proba_weighted).statistic,
-            "unweighted": spearmanr(test_proba_unweighted, test_proba_weighted).statistic,
-            "class-weighted": 1.0,
+            name: spearmanr(proba, val_proba["class-weighted"]).statistic
+            for name, proba in val_proba.items()
         },
     }
 )
-
-# %%
-# Who does the weighted network still miss?
-missed = x_test[(y_test == 1).to_numpy() & (y_predicted_weighted == 0)]
-print(f"positives the weighted network misses: {len(missed):,}")
-print(
-    f"missed positives with no reported symptom: {(missed[symptom_cols].sum(axis=1) == 0).mean():.1%}"
-)
-print(f"missed positives with no known exposure:   {(missed['Known_contact'] == 0).mean():.1%}")
 
 # %% [markdown]
-# ### What a random split would have shown
+# ### Score the chosen screen on the test weeks, once
 #
-# Many tutorials split rows at random instead of by date. Train the same weighted
-# network that way and score it on a random 20% of tests. Then compare it with the
-# date split above.
+# The choice is made.
+# Now score the chosen screen, next to the always-negative baseline, on the test weeks.
+# The test weeks drift from the validation weeks: positives are rarer and fewer report a symptom.
+# So the validation ranking guides the choice, and the test score confirms it or does not.
 
 # %%
-x_rest, x_test_random, y_rest, y_test_random = train_test_split(
-    covid[features], covid["Corona"], test_size=0.2, stratify=covid["Corona"], random_state=42
-)
-x_train_random, x_val_random, y_train_random, y_val_random = train_test_split(
-    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=42
-)
-set_seed(42)
-random_model = build_dense_classifier(num_features, hidden=(128,), name="random_split")
-random_model.fit(
-    x_train_random, y_train_random,
-    validation_data=(x_val_random, y_val_random),
-    epochs=settings.pick(2, 20),
-    batch_size=64,
-    class_weight=balanced_class_weights(y_train_random.astype(int)),
-    callbacks=[early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)],
-    verbose=0,
-)  # fmt: skip
-y_predicted_random = (predict_proba(random_model, x_test_random) >= 0.5).astype(int)
-pd.DataFrame(
+test_proba = {
+    "lookup table": lookup_proba(x_test),
+    "unweighted": predict_proba(model, x_test),
+    "class-weighted": predict_proba(weighted_model, x_test),
+}
+test_comparison = cost_table(
+    y_test,
     {
-        "random split": {
-            "test rows": len(y_test_random),
-            "positive share": y_test_random.mean(),
-            **screening_metrics(y_test_random, y_predicted_random),
-        },
-        "date split (last weeks)": {
-            "test rows": len(y_test),
-            "positive share": y_test.mean(),
-            **screening_metrics(y_test, y_predicted_weighted),
-        },
-    }
-).T
+        name: screen_flags(x_test, test_proba, *screens[name])
+        for name in dict.fromkeys([chosen_screen, "always negative"])
+    },
+)
+print(f"test positive share: {y_test.mean():.1%}")
+chosen_source = screens[chosen_screen][0]
+if chosen_source in test_proba:
+    print(f"chosen screen, test ROC AUC: {safe_auc(y_test, test_proba[chosen_source]):.4f}")
+test_comparison
 
 # %% [markdown]
 # ## Findings
@@ -522,39 +581,51 @@ pd.DataFrame(
 #   30.1%. This suggests symptom recording changed during the period. The lower recall
 #   on later weeks goes with that change.
 # * **A random split looks far better than it is.** Split at random, the weighted
-#   network catches 83.4% of positives (precision 23.9%), against 64.2% (precision
-#   11.8%) when trained on earlier weeks and tested on the last ones. A real screen
-#   always works on future tests, so the date split is the honest one. Precision falls
-#   partly because positives are rarer in the last weeks, so compare recall.
+#   network catches 83.4% of positives (precision 23.9%) on its own random hold-out.
+#   Trained on earlier weeks, it catches 70.1% (precision 11.7%) on the validation weeks
+#   that follow. A real screen always works on future tests, so the date split is the
+#   honest one. Precision falls partly because positives are rarer in later weeks, so
+#   compare recall.
 # * **Missing age marks dates, not people.** Age is recorded only from 17 March to 14
 #   April. Dropping incomplete rows would remove 50% of tests and raise the positive
 #   share from 5.4% to 7.8%. So the model leaves age out and keeps the rows.
-# * **Accuracy hides the misses.** Always saying "negative" scores 97.9% test accuracy,
-#   and the unweighted network scores the same. But the network misses 1,282 of the
-#   1,284 positive tests.
+# * **Accuracy hides the misses.** Always saying "negative" scores 97.3% accuracy on the
+#   validation weeks, and the unweighted network scores 97.3% too. But the network
+#   misses 1,404 of the 1,414 positive tests.
 # * **Class weights swap one error for the other.** With weights of 0.54 (negative) and
-#   6.69 (positive), recall rises to 64.2% and missed positives fall from 1,282 to 460.
-#   The price is 6,141 false alarms, against 9 for the unweighted network. Precision is
-#   11.8%, so about 1 in 8 people flagged are infected.
+#   6.69 (positive), validation recall at threshold 0.5 rises from 0.71% to 70.1%.
+#   Missed positives fall from 1,404 to 423. The price is 7,505 false alarms, against
+#   29 for the unweighted network. Precision is 11.7%, so about 12 in 100 people
+#   flagged are infected.
+# * **Every choice rests on the validation weeks.** Validation figures use
+#   16 Apr to 21 Apr, where the positive share is 2.7%.
+#   The test weeks drift from them, so the validation ranking guides the choice and the
+#   test score confirms it or does not.
 # * **A threshold chosen from a cost beats the 0.5 default.** With a miss costing as
-#   much as 10 false alarms, total test cost is 9,940, against 10,741 for the weighted
-#   network at 0.5 and 12,840 for always saying "negative". The thresholds chosen on
-#   validation data (0.10 unweighted, 0.58 weighted) give the same test predictions:
-#   recall 56.3% (a little over half the positives) and precision 14.3%. Changing the
-#   threshold of the plain network does this without retraining.
+#   much as 10 false alarms, total validation cost is 10,640 for the weighted network
+#   at its chosen threshold, against 11,735 at 0.5 and 14,140 for always saying "negative".
+#   The thresholds chosen on validation data are 0.10 (unweighted) and 0.58 (weighted).
+#   Changing the threshold of the plain network does this without retraining.
 # * **The network ranks people no better than a lookup table.** The features allow only
-#   187 distinct inputs, and a table of positive rates per input has test ROC AUC
-#   0.7952, against 0.7953 for the weighted network and 0.5 for guessing. Their rankings
-#   have Spearman correlation 0.9998, so they put the test rows in almost the same
+#   187 distinct inputs, and a table of positive rates per input has validation ROC AUC
+#   0.809, against 0.810 for the weighted network and 0.5 for guessing. Their rankings
+#   have Spearman correlation 0.9998, so they put the validation rows in almost the same
 #   order.
-# * **The lookup table has the lowest cost of all.** At its own chosen threshold (0.14),
-#   its test cost is 9,635, against 9,940 for the networks at their chosen thresholds.
-# * **A plain rule catches the most positives, at a low precision.** The rule "any
-#   symptom or known exposure" catches 66.1% of positives with 10.7% precision. It also
-#   raises the most false alarms in the table (7,090), so it sends the most healthy
+# * **The unweighted network at threshold 0.10 has the lowest validation cost.** Its validation cost is 10,640.
+#   The weighted network at 0.58 ties it: both flag the same validation rows, with the same recall and precision.
+#   The next best screen, the lookup table, costs 10,681, so the margin is small.
+#   The tie is broken by table order, which lists the unweighted network first.
+#   On the test weeks the two networks may flag different rows, so treat them as equals.
+# * **Scored once on the test weeks, the chosen screen costs 9,940.** That is against 12,840 for
+#   always saying "negative", with recall 56.3% and precision 14.3%.
+#   Its validation recall is 61.1%, so it catches fewer positives on the later weeks, as the drift suggests.
+# * **A plain rule catches many positives, at a low precision.** On the validation weeks, the rule "any
+#   symptom or known exposure" catches 72.7% of positives with 10.8% precision. It also
+#   raises 8,525 false alarms, so it sends many healthy
 #   people for a second test.
-# * **The misses are people the features cannot describe.** Of the 460 positives the
-#   weighted network misses, 94.6% reported no symptom and 100.0% had no known exposure.
+# * **The misses are people the features cannot describe.** Of the 423 validation-week
+#   positives the weighted network misses at 0.5, 91.3% reported no symptom and 100.0%
+#   had no known exposure.
 #   To catch them you need more information, not a different network.
 #
 # ## Reuse

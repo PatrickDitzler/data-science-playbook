@@ -12,14 +12,19 @@ It trains on earlier weeks and tests on the last ones, as a real screen would be
 - How to compare a small neural network with plain baselines, such as a lookup table of positive rates.
 
 ## Result
-Class weights let the network catch 64.2% of positives in the test weeks, against 0.16% without them and none for always saying "negative".
-That recall (also called sensitivity) costs precision: only 11.8% of the people it flags are infected, about 1 in 8.
-A lookup table of positive rates ranks people equally well (ROC AUC 0.7952 against 0.7953, where 0.5 is guessing), so the network adds nothing.
-The data changed over the weeks, and a random split would have shown a far better recall (83.4%).
+The chosen screen, the unweighted network at threshold 0.10, is scored once on the test weeks.
+It catches 56.3% of positives, and 14.3% of the people it flags are infected.
+With a miss costing as much as 10 false alarms, it costs 9,940, against 12,840 for always saying "negative", which catches none.
+On the validation weeks it catches 61.1%, so recall (also called sensitivity) drops on the later weeks, where fewer positives report a symptom.
+The screen was chosen for the lowest validation cost (10,640), tied with the class-weighted network at threshold 0.58.
+On the validation weeks, class weights raise the network's recall at threshold 0.5 from 0.71% to 70.1%.
+That costs precision: only 11.7% of the people it flags are infected.
+On the validation weeks, a lookup table of positive rates ranks people as well as the network (ROC AUC 0.809 against 0.810, where 0.5 is guessing), so the network adds little.
+A random split would have shown a far better recall (83.4% on a random hold-out, against 70.1% on the validation weeks).
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Data: COVID-19 test results with symptoms, published by the Israeli Ministry of Health.
+- Data: COVID-19 test results with symptoms, published openly by the Israeli Ministry of Health (not shared here).
   It is local only and not shared here (see [`docs/data-sources.md`](../../../docs/data-sources.md)).
   Without a local copy, the notebook runs on stand-in data with the same columns.
 - Template: [`templates/04-classification/keras_tabular_classifier.py`](../../../templates/04-classification/keras_tabular_classifier.py)

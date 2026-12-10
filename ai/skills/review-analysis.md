@@ -45,5 +45,5 @@ Then misleading scores, then fit, then wording.
 
 ## 4. Next step
 Ask the user whether to fix the findings.
-To fix, change the notebook source, rebuild it (`uv run poe build --only <name>`, or `uv run dskit run <file>` for a project) and check the main numbers again.
+To fix, change the notebook source, rebuild it (`uv run poe build --only <name>`, or `uv run dskit run <file>` for a project), and check the main numbers again.
 Report any number that changed.

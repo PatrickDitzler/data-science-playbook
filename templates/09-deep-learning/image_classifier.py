@@ -245,5 +245,5 @@ plt.show()
 #   between repeat runs. Rerun with two or three seeds to see that gap.
 # * More training images usually help more than a bigger network.
 # * To go further, unfreeze the last few layers of the pretrained network and train
-#   them a little with a small learning rate (fine-tuning). Compare on the same test
-#   images.
+#   them a little with a small learning rate (fine-tuning). Compare the versions on the
+#   validation images, and score only the one you choose on the test images, once.

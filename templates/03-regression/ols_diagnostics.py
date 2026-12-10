@@ -176,7 +176,7 @@ vif_table(model)
 # `credit-balance-diagnostics` example shows how much this choice can matter.
 
 # %% [markdown]
-# ## Residuals, outliers and effect sizes
+# ## Residuals, outliers, and effect sizes
 #
 # The plots should show no pattern: a curve or a funnel means the straight line misses
 # something. For a funnel, refit with `.fit(cov_type="HC3")` to get standard errors

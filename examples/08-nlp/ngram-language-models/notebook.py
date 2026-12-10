@@ -140,6 +140,9 @@ for history in [["good"], ["noble"], ["sweet"], ["thou"]]:
 # The history is the run of words before the gap. The plain counting models answer
 # `<UNK>` (unknown) when the history never appeared in training. The backoff model
 # shortens the history until it finds one that did.
+#
+# Six restorers are compared on the test plays, with no validation step. So the best of
+# them is a little optimistic: its score looks a little better than it would on new text.
 
 # %%
 damaged = delete_tokens(test_words, rate=0.1, seed=42)
@@ -322,7 +325,8 @@ for prompt in ["To be, or not to b", "My lord, I will", "Wherefore art th"]:
 #   backoff puts back 167 (3.1%) and the plain bigram 162 (3.0%), against 51 (1.0%) for
 #   always guessing the most common word. So counting does about three times better than
 #   the guess, but still misses about 97 gaps in 100. With stop words removed, one
-#   meaningful word says little about the next.
+#   meaningful word says little about the next. The bigram with backoff is the best of
+#   six restorers compared on test, so its 3.1% is a little optimistic.
 # * **Backoff and plain counts tie on bigrams.** The bigram with backoff restores five
 #   more words than the plain bigram (167 against 162). That gap is a tie.
 # * **Longer histories without backoff fail on new text.** 400,848 of the 402,744

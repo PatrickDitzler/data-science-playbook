@@ -2,7 +2,7 @@
 
 Needs the optional ``finetune`` extra. Modules: ``device`` (pick hardware, estimate the
 run time), ``data`` (turn tables into model inputs), ``classifier`` (``train_classifier``),
-``lora`` (``train_lora``) and ``evaluate`` (score labels and generated text).
+``lora`` (``train_lora``), and ``evaluate`` (score labels and generated text).
 
 Importing the package only quiets Hugging Face output: no download progress bars, errors
 only. The heavy libraries load inside the functions, so the import stays fast.

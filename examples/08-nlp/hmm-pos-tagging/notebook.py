@@ -175,18 +175,49 @@ fit_trainer = HiddenMarkovModelTrainer(
 val_sentences = [[word for word, _ in sentence] for sentence in val_data]
 val_true = np.array(flatten_tags(val_data))
 
-val_scores = {}
+val_scores, val_tags_by_gamma = {}, {}
 for gamma in [1.0, 0.5, 0.1, 0.03, 0.01, 0.001]:
     decoder = LogSpaceHMM.from_nltk(
         fit_trainer.train_supervised(fit_data, estimator=make_estimator("lidstone", gamma))
     )
     val_tags = [tag for sentence in val_sentences for tag in decoder.best_path(sentence)]
-    val_scores[gamma] = float(np.mean(np.array(val_tags) == val_true))
+    val_tags_by_gamma[gamma] = np.array(val_tags)
+    val_scores[gamma] = float(np.mean(val_tags_by_gamma[gamma] == val_true))
 
 best_gamma = max(val_scores, key=val_scores.get)
 print(f"validation: {len(fit_data):,} sentences to fit, {len(val_data):,} to score")
 print(f"chosen gamma: {best_gamma}")
 pd.Series(val_scores, name="validation accuracy").rename_axis("gamma").to_frame()
+
+# %% [markdown]
+# ### Compare the lookup, the HMM, and the NOUN rule on validation
+#
+# Two more taggers come up later: a lookup of each word's most frequent tag, and the
+# chosen HMM with every unseen word set to NOUN (the NOUN rule).
+# Comparing them is a choice too, so you rank them here, on the validation split.
+# Each is built from the fit part only, and "unseen" means not in the fit part.
+# The test set then checks this ordering once.
+
+# %%
+fit_counts = defaultdict(Counter)
+for sentence in fit_data:
+    for word, tag in sentence:
+        fit_counts[word][tag] += 1
+fit_lookup = {word: counts.most_common(1)[0][0] for word, counts in fit_counts.items()}
+val_words = [word for sentence in val_sentences for word in sentence]
+val_unseen = np.array([word not in fit_counts for word in val_words])
+val_lookup_tags = np.array([fit_lookup.get(word, "NOUN") for word in val_words])
+val_noun_rule_tags = np.where(val_unseen, "NOUN", val_tags_by_gamma[best_gamma])
+val_ordering = pd.Series(
+    {
+        "baseline: most frequent tag": np.mean(val_lookup_tags == val_true),
+        f"Lidstone {best_gamma:g}": val_scores[best_gamma],
+        f"NOUN rule on Lidstone {best_gamma:g}": np.mean(val_noun_rule_tags == val_true),
+    },
+    name="validation accuracy",
+).sort_values(ascending=False)
+print("validation ordering, best first:")
+print(val_ordering.map("{:.1%}".format).to_string())
 
 # %% [markdown]
 # ## Train four models
@@ -552,6 +583,10 @@ sentence_accuracy
 # test words tagged right. The ranges in brackets are 95% bootstrap intervals over test
 # blocks: the true score likely lies inside. "Points" means percentage points.
 #
+# * **On validation the order is NOUN rule, then lookup, then plain HMM.** On the
+#   validation split the NOUN rule scores 94.2%, the lookup 93.1%, and the plain HMM
+#   (Lidstone 0.1) 91.4%.
+#   The test scores below confirm this order.
 # * **A word lookup beats every plain HMM.** Tagging each word with its most frequent
 #   training tag, and unseen words NOUN, scores **92.5%** (91.96 to 93.08), against
 #   26.9% for tagging every word NOUN. The best HMM, Lidstone with gamma = 0.1, scores

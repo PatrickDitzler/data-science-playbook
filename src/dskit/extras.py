@@ -53,7 +53,7 @@ def no_build(extra: str, system: str | None = None, machine: str | None = None) 
     """Return one plain sentence if an extra has no build for this computer, else None.
 
     This is the one place that knows which systems a library does not support. TensorFlow
-    and PyTorch publish no builds for Intel Macs, so ``deep``, ``transformers`` and
+    and PyTorch publish no builds for Intel Macs, so ``deep``, ``transformers``, and
     ``finetune`` cannot be installed there. Every other extra works on all three systems.
     """
     system = system or platform.system()

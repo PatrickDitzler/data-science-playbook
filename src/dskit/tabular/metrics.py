@@ -51,7 +51,7 @@ def apply_threshold(scores, threshold):
 
 
 def confusion_counts(y_true, y_pred) -> dict:
-    """Count hits (tp), false alarms (fp), misses (fn) and correct rejections (tn)."""
+    """Count hits (tp), false alarms (fp), misses (fn), and correct rejections (tn)."""
     pairs = list(zip(_as_list(y_true), _as_list(y_pred), strict=True))
     return {
         "tp": sum(1 for truth, guess in pairs if truth == 1 and guess == 1),

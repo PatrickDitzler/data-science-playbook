@@ -248,6 +248,7 @@ weights
 # %% [markdown]
 # Test on 1,000 fresh points from the same range as training. Then test on points
 # spread twice as wide, which the network rarely saw.
+# The baseline column always predicts the mean of the training targets.
 
 # %%
 X_new = rng.standard_normal((1_000, 3))
@@ -258,6 +259,8 @@ for name, inputs in [("same range as training", X_new), ("twice as wide", X_wide
     test_rows[name] = {
         "mean squared error": errors.mean(),
         "share of errors above 0.1": (errors > 0.1).mean(),
+        # Baseline: always predict the mean of the training targets.
+        "baseline mean squared error": ((y_train.mean() - target(inputs)) ** 2).mean(),
     }
 pd.DataFrame(test_rows).T
 
@@ -299,7 +302,9 @@ plt.show()
 #   close to a straight line.
 # * **Fitting the training range is not the same as working everywhere.** On fresh
 #   points from the same range the mean squared error is 0.0016, and on points spread
-#   twice as wide it is 0.062, about 40 times higher. Along the `x3` axis the network's
+#   twice as wide it is 0.062, about 40 times higher. Always predicting the training
+#   mean scores 0.79 on the same
+#   fresh points, so the network wins by a wide margin. Along the `x3` axis the network's
 #   line bends flat beyond the training range, because tanh cannot grow past 1. Test on
 #   data that covers the cases you care about.
 #

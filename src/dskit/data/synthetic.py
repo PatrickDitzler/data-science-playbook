@@ -5,7 +5,7 @@ The values are random but hold a few planted patterns, so models have something
 to find. Never draw conclusions from them.
 
 Each factory takes ``n`` (rows, default 200) and ``seed`` (the random starting
-point). It returns an object shaped like the real data (``frame``, ``tables`` or ``arrays``).
+point). It returns an object shaped like the real data (``frame``, ``tables``, or ``arrays``).
 """
 
 from __future__ import annotations
