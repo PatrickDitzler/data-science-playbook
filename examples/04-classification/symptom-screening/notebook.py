@@ -613,7 +613,9 @@ test_comparison
 #   order.
 # * **The unweighted network at threshold 0.10 has the lowest validation cost.** Its validation cost is 10,640.
 #   The weighted network at 0.58 ties it: both flag the same validation rows, with the same recall and precision.
-#   The next best screen, the lookup table, costs 10,681. So the margin is small, and you keep the unweighted network.
+#   The next best screen, the lookup table, costs 10,681, so the margin is small.
+#   The tie is broken by table order, which lists the unweighted network first.
+#   On the test weeks the two networks may flag different rows, so treat them as equals.
 # * **Scored once on the test weeks, the chosen screen costs 9,940.** That is against 12,840 for
 #   always saying "negative", with recall 56.3% and precision 14.3%.
 #   Its validation recall is 61.1%, so it catches fewer positives on the later weeks, as the drift suggests.

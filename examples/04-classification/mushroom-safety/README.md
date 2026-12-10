@@ -12,7 +12,7 @@ The [notebook](notebook.ipynb) has the detail.
 - How a one-column rule and a small decision tree show where the answer comes from.
 
 ## Result
-Every choice (the threshold, one-hot or PCA, and the checks below) is made on a validation set carved from the training rows.
+The threshold of 0.1 is fixed in advance, and every other choice (one-hot or PCA, and the checks below) is made on a validation set carved from the training rows.
 The chosen PCA network, scored once on the test set, gets all 1,625 test mushrooms right and calls 0 poisonous ones edible, where calling every mushroom edible would let all 783 poisonous ones through.
 The reason is the data, not the network: odor alone is right on 98.5% of validation mushrooms.
 Zero misses in 783 poisonous mushrooms still allows a true miss rate up to about 0.4%.
