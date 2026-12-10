@@ -17,6 +17,7 @@ The gap is 22 points (95% interval 13 to 31 points), and 7 of the chat model's 1
 Most of its misses are clear opinions given the wrong label, or mixed reviews, and it leans toward "negative".
 So the next step is a larger model on the same 100 reviews, not a better prompt.
 If none beats TF-IDF by more than chance, use TF-IDF.
+Once you compare several models or prompts on these 100, they act as a [validation set](../../../docs/glossary.md#splitting-and-validation), so score the winner on a fresh set of reviews.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

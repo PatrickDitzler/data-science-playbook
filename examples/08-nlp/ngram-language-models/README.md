@@ -15,6 +15,7 @@ This is an optional deep dive: it shows how a method works inside, and you do no
 ## Result
 **Counting rarely restores a deleted word, but it predicts the next character about half the time.**
 Of 5,319 deleted words, the bigram model with backoff puts back 167 (3.1%), against 51 (1.0%) for always guessing the most common word.
+That bigram model is the best of six compared on the test plays, so its 3.1% is a little optimistic.
 Plain counts of five characters guess the next character right 51.4% of the time on the test plays, out of 98 distinct characters.
 Stronger smoothing methods, such as Kneser-Ney, are not tested here, so these scores are a floor for counting models.
 

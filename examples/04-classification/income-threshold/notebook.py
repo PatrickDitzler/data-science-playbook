@@ -378,7 +378,11 @@ precision_recall_plot(curves, y_true=y_oof, title="Precision-recall (out-of-fold
 plt.tight_layout()
 plt.show()
 
-pd.DataFrame({name: ranking_scores(y_oof, proba) for name, proba in curves.items()}).T
+oof_ranking = pd.DataFrame({name: ranking_scores(y_oof, proba) for name, proba in curves.items()}).T
+for name, row in oof_ranking.iterrows():
+    print(f"{name}, out-of-fold: ROC AUC {row['roc_auc']:.3f}, "
+          f"average precision {row['average_precision']:.3f}")  # fmt: skip
+oof_ranking
 
 # %% [markdown]
 # ## Choose the threshold
@@ -432,6 +436,9 @@ print("gradient boosting:", boosting_thresholds)
 # Both pipelines are refitted on the full training set. Each model keeps the thresholds it
 # got above from its own out-of-fold probabilities. They are applied unchanged to its test
 # probabilities.
+#
+# Every choice is already made: the models, their ranking, and the thresholds all come
+# from the training rows. The test set is a check of those choices, scored once.
 
 # %%
 logistic_pipeline.fit(X_train, y_train)
@@ -703,13 +710,15 @@ pd.DataFrame(summary).set_index("person").round(3)
 #   0.80" rule picks 0.25 for logistic regression and 0.30 for gradient boosting, and on
 #   the test set they deliver recall of 0.850 and 0.833. A campaign using them would
 #   reach more than 8 in 10 high earners, as planned.
-# * **Gradient boosting ranks people better on the test set.** Its test AUC is 0.931 and
-#   its average precision 0.832, against 0.904 and 0.755 for logistic regression, and
-#   0.5 and about 0.234 (the share of high earners) for random ranking. On average
-#   across recall levels it flags fewer people by mistake. The two precision-recall
-#   curves can still cross at some recall levels.
-# * **Gradient boosting also has the highest test F1.** At its own best-F1 threshold
-#   (0.35) it reaches 0.727, against 0.687 for logistic regression at its best-F1
+# * **Gradient boosting ranks people better out-of-fold.** Its out-of-fold AUC is 0.926
+#   and its average precision 0.824, against 0.898 and 0.742 for logistic
+#   regression, and 0.5 and about 0.24 (the share of high earners) for random ranking.
+#   On average across recall levels it flags fewer people by mistake. The two
+#   precision-recall curves can still cross at some recall levels.
+# * **The test set confirms that order.** Scored once, as a check of models already
+#   chosen, gradient boosting gets test AUC 0.931 and average precision 0.832, against
+#   0.904 and 0.755 for logistic regression. At its own best-F1 threshold (0.35) it
+#   reaches test F1 0.727, against 0.687 for logistic regression at its best-F1
 #   threshold.
 # * **Marital status clearly leads the logistic model's explanations.** Averaged over
 #   five SHAP seeds, it holds 0.3245 of all SHAP credit, and its lowest seed (0.1291)

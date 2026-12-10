@@ -17,7 +17,7 @@ The [notebook](notebook.ipynb) has every step and the full findings.
 Once age and sex are in the model, higher income goes with lower odds of a diagnosis.
 The odds ratio for the richest group ($200K+) against the poorest (under $10K) is 0.38, where 1 would mean the same odds.
 So the richest group has about 38% of the poorest group's odds, with a 95% confidence interval (range of believable values) of 0.36 to 0.40.
-Income adds little to prediction once age is known: the test ROC-AUC moves only from 0.763 to 0.769, where 0.5 is a coin flip.
+Income adds little to prediction once age is known: the cross-validated ROC-AUC on the training part moves only from 0.763 to 0.769, where 0.5 is a coin flip.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

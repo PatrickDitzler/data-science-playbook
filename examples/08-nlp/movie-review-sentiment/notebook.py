@@ -28,12 +28,18 @@
 #
 # **Data:** the Large Movie Review Dataset (Maas et al., 2011, released for research).
 # It has 50,000 IMDB reviews, half positive and half negative. They come already split
-# into 25,000 for training and 25,000 for testing. **Transformer:** DistilBERT,
-# already trained to judge the mood of single sentences (the SST-2 task, from the
-# Stanford Sentiment Treebank; Apache 2.0). Here it only makes predictions. It is not
-# trained further.
+# into 25,000 for training and 25,000 for testing.
+#
+# This notebook sets 5,000 of the training reviews aside as a validation set: rows kept
+# aside to compare models ([glossary](../../../docs/glossary.md#splitting-and-validation)).
+# The models are compared there. Only the chosen one meets the test set, once.
+#
+# **Transformer:** DistilBERT, already trained to judge the mood of single sentences
+# (the SST-2 task, from the Stanford Sentiment Treebank; Apache 2.0). Here it only makes
+# predictions. It is not trained further.
 
 # %%
+import functools
 import json
 import time
 from collections import Counter
@@ -54,6 +60,7 @@ from sklearn.pipeline import make_pipeline
 from dskit import explain, settings
 from dskit.data import load_dataset
 from dskit.eda.plots import confusion_heatmap
+from dskit.finetune.data import test_subset
 from dskit.nlp import classify
 from dskit.nlp.text import clean_texts, ensure_nltk, tokenizer_name
 
@@ -72,9 +79,20 @@ if reviews["split"].nunique() < 2:
     )
     reviews["split"] = np.where(reviews.index.isin(train_idx), "train", "test")
 
-train = reviews[reviews["split"] == "train"].reset_index(drop=True)
+train_all = reviews[reviews["split"] == "train"].reset_index(drop=True)
 test = reviews[reviews["split"] == "test"].reset_index(drop=True)
-print(f"train: {len(train):,} reviews, test: {len(test):,} reviews")
+
+# Set a validation set aside from the training reviews, with the same label mix.
+# The models train on the rest and are compared on it, never on the test set.
+n_valid = max(2, min(settings.pick(50, 5_000), len(train_all) // 5))
+both_labels = train_all["label"].value_counts().min() >= 2
+fit_rows, valid_rows = train_test_split(
+    np.arange(len(train_all)), test_size=n_valid, random_state=settings.SEED,
+    stratify=train_all["label"] if both_labels else None,
+)  # fmt: skip
+train = train_all.loc[fit_rows].reset_index(drop=True)
+valid = train_all.loc[valid_rows].reset_index(drop=True)
+print(f"train: {len(train):,}, validation: {len(valid):,}, test: {len(test):,} reviews")
 pd.crosstab(reviews["split"], reviews["label"].map({0: "negative", 1: "positive"}))
 
 # %% [markdown]
@@ -87,13 +105,13 @@ pd.crosstab(reviews["split"], reviews["label"].map({0: "negative", 1: "positive"
 # the first 512 word pieces of each review. A word piece is a whole word or part of one.
 
 # %%
-train["words"] = train["text"].str.split().str.len()
-print(train.groupby("label")["words"].describe()[["mean", "50%", "max"]])
+train_all["words"] = train_all["text"].str.split().str.len()
+print(train_all.groupby("label")["words"].describe()[["mean", "50%", "max"]])
 
 fig, ax = plt.subplots(figsize=(8, 4))
 for label, name in [(0, "negative"), (1, "positive")]:
-    ax.hist(train.loc[train["label"] == label, "words"], bins=60, range=(0, 1200), alpha=0.6,
-            label=name)  # fmt: skip
+    ax.hist(train_all.loc[train_all["label"] == label, "words"], bins=60, range=(0, 1200),
+            alpha=0.6, label=name)  # fmt: skip
 ax.set_xlabel("Words per review")
 ax.set_ylabel("Reviews")
 ax.set_title("Review length by sentiment", fontsize=14, fontweight="bold")
@@ -101,7 +119,7 @@ ax.legend()
 plt.show()
 
 # %%
-print(train.loc[1, "text"][:300], "...")
+print(train_all.loc[1, "text"][:300], "...")
 
 # %% [markdown]
 # ## Tokenize and clean
@@ -118,26 +136,44 @@ print(train.loc[1, "text"][:300], "...")
 ensure_nltk(download=not settings.FAST)  # never downloads in FAST mode
 print("tokenizer:", tokenizer_name())
 
-train_tokens = clean_texts(train["text"])
+train_all_tokens = clean_texts(train_all["text"])
 test_tokens = clean_texts(test["text"])
-print(f"cleaned {len(train_tokens) + len(test_tokens):,} reviews")
-print(train_tokens[0][:25])
+print(f"cleaned {len(train_all_tokens) + len(test_tokens):,} reviews")
+print(train_all_tokens[0][:25])
+train_tokens = [train_all_tokens[row] for row in fit_rows]
+valid_tokens = [train_all_tokens[row] for row in valid_rows]
 
-y_train = train["label"].to_numpy()
+y_train_all = train_all["label"].to_numpy()
+y_train = y_train_all[fit_rows]
+y_valid = y_train_all[valid_rows]
 y_test = test["label"].to_numpy()
-train_positive = [tokens for tokens, label in zip(train_tokens, y_train) if label == 1]
-train_negative = [tokens for tokens, label in zip(train_tokens, y_train) if label == 0]
-test_positive = [tokens for tokens, label in zip(test_tokens, y_test) if label == 1]
-test_negative = [tokens for tokens, label in zip(test_tokens, y_test) if label == 0]
+
+
+def by_class(token_lists, labels):
+    """Split tokenized reviews into the positive ones and the negative ones."""
+    positive = [tokens for tokens, label in zip(token_lists, labels) if label == 1]
+    negative = [tokens for tokens, label in zip(token_lists, labels) if label == 0]
+    return positive, negative
+
+
+train_positive, train_negative = by_class(train_tokens, y_train)
+# All 25,000 training reviews, validation included: the chosen model is refit on them
+all_positive, all_negative = by_class(train_all_tokens, y_train_all)
 
 results = {}
 predictions = {}
+# For each model, a function that refits it on all training reviews and predicts the test
+# set. Only the model chosen on validation ever calls its function.
+refit_and_test = {}
 
 
 def record(name, y_pred, seconds):
-    """Store a model's test predictions, accuracy, and training time."""
+    """Store a model's validation predictions, accuracy, and training time."""
     predictions[name] = np.asarray(y_pred)
-    results[name] = {"test accuracy": accuracy_score(y_test, y_pred), "train seconds": seconds}
+    results[name] = {
+        "validation accuracy": accuracy_score(y_valid, y_pred),
+        "train seconds": seconds,
+    }
 
 
 # %% [markdown]
@@ -146,38 +182,60 @@ def record(name, y_pred, seconds):
 # NLTK's Naive Bayes takes, for each review, a dictionary of which words it contains.
 # scikit-learn's perceptron gets the same dictionaries, turned into a table of numbers.
 
+
 # %%
-negative_word_sets = classify.presence_features(train_negative, "neg")
-positive_word_sets = classify.presence_features(train_positive, "pos")
-labeled_word_sets = negative_word_sets + positive_word_sets
+def labeled_word_sets(positive, negative):
+    """NLTK's training input: one (word dictionary, sentiment) pair per review."""
+    return classify.presence_features(negative, "neg") + classify.presence_features(positive, "pos")
+
+
+def nltk_labels(model, word_sets):
+    """NLTK's "pos" and "neg" guesses as 1 and 0."""
+    return [1 if guess == "pos" else 0 for guess in model.classify_many(word_sets)]
+
+
+valid_word_sets = classify.presence_features(valid_tokens)
 test_word_sets = classify.presence_features(test_tokens)
 
 start = time.perf_counter()
-nltk_bayes = NaiveBayesClassifier.train(labeled_word_sets)
+nltk_bayes = NaiveBayesClassifier.train(labeled_word_sets(train_positive, train_negative))
 seconds = time.perf_counter() - start
-nltk_bayes_guesses = nltk_bayes.classify_many(test_word_sets)
-record("NLTK Naive Bayes", [1 if guess == "pos" else 0 for guess in nltk_bayes_guesses], seconds)
+record("NLTK Naive Bayes", nltk_labels(nltk_bayes, valid_word_sets), seconds)
+refit_and_test["NLTK Naive Bayes"] = lambda: nltk_labels(
+    NaiveBayesClassifier.train(labeled_word_sets(all_positive, all_negative)), test_word_sets
+)
 nltk_bayes.show_most_informative_features(10)
 
+
 # %%
-train_word_sets = [features for features, _ in labeled_word_sets]
-train_targets = [0 if sentiment == "neg" else 1 for _, sentiment in labeled_word_sets]
-
-
 def int32_indices(X):
     """Convert DictVectorizer's 64-bit indices to the 32-bit ones the perceptron needs."""
     return csr_matrix((X.data, X.indices.astype(np.int32), X.indptr.astype(np.int32)), X.shape)
 
 
-vectorizer = DictVectorizer(sparse=True)
-train_matrix = int32_indices(vectorizer.fit_transform(train_word_sets))
-test_matrix = int32_indices(vectorizer.transform(test_word_sets))
+def fit_sk_perceptron(positive, negative):
+    """Turn the word dictionaries into a table and fit scikit-learn's perceptron on it."""
+    pairs = labeled_word_sets(positive, negative)
+    vectorizer = DictVectorizer(sparse=True)
+    matrix = int32_indices(vectorizer.fit_transform([features for features, _ in pairs]))
+    targets = [0 if sentiment == "neg" else 1 for _, sentiment in pairs]
+    model = Perceptron(max_iter=1000, random_state=42).fit(matrix, targets)
+    return vectorizer, model
+
+
+def sk_perceptron_labels(vectorizer, model, word_sets):
+    return model.predict(int32_indices(vectorizer.transform(word_sets)))
+
 
 start = time.perf_counter()
-sk_perceptron = Perceptron(max_iter=1000, random_state=42)
-sk_perceptron.fit(train_matrix, train_targets)
-record("scikit-learn perceptron", sk_perceptron.predict(test_matrix), time.perf_counter() - start)
-print(f"{train_matrix.shape[1]:,} distinct words")
+vectorizer, sk_perceptron = fit_sk_perceptron(train_positive, train_negative)
+seconds = time.perf_counter() - start
+record("scikit-learn perceptron", sk_perceptron_labels(vectorizer, sk_perceptron, valid_word_sets),
+       seconds)  # fmt: skip
+refit_and_test["scikit-learn perceptron"] = lambda: sk_perceptron_labels(
+    *fit_sk_perceptron(all_positive, all_negative), test_word_sets
+)
+print(f"{len(vectorizer.feature_names_):,} distinct words")
 
 # %% [markdown]
 # ## The same models from scratch
@@ -194,11 +252,19 @@ print(f"{train_matrix.shape[1]:,} distinct words")
 # %%
 start = time.perf_counter()
 bayes_weights = classify.naive_bayes(train_positive, train_negative, alpha=1.0)
-record("Naive Bayes (scratch, Laplace)", classify.predict(test_tokens, bayes_weights),
+record("Naive Bayes (scratch, Laplace)", classify.predict(valid_tokens, bayes_weights),
        time.perf_counter() - start)  # fmt: skip
 
 bayes_unsmoothed = classify.naive_bayes(train_positive, train_negative, alpha=0)
-record("Naive Bayes (scratch, no smoothing)", classify.predict(test_tokens, bayes_unsmoothed), 0.0)
+record("Naive Bayes (scratch, no smoothing)", classify.predict(valid_tokens, bayes_unsmoothed), 0.0)
+for alpha, name in [(1.0, "Naive Bayes (scratch, Laplace)"),
+                    (0, "Naive Bayes (scratch, no smoothing)")]:  # fmt: skip
+    refit_and_test[name] = lambda alpha=alpha: classify.predict(
+        test_tokens, classify.naive_bayes(all_positive, all_negative, alpha=alpha)
+    )
+smoothed = results["Naive Bayes (scratch, Laplace)"]["validation accuracy"]
+unsmoothed = results["Naive Bayes (scratch, no smoothing)"]["validation accuracy"]
+print(f"validation accuracy with smoothing: {smoothed:.3f}, without: {unsmoothed:.3f}")
 
 # A word with weight minus infinity in one class was never seen in that class
 one_sided = sum(1 for class_weights in bayes_unsmoothed.values() if -np.inf in class_weights)
@@ -220,8 +286,14 @@ perceptron_weights, history = classify.perceptron(
 )  # fmt: skip
 record(
     "Perceptron (scratch)",
-    classify.predict(test_tokens, perceptron_weights),
+    classify.predict(valid_tokens, perceptron_weights),
     time.perf_counter() - start,
+)
+refit_and_test["Perceptron (scratch)"] = lambda: classify.predict(
+    test_tokens,
+    classify.perceptron(
+        all_positive, all_negative, target_accuracy=0.90, max_epochs=settings.pick(3, 10)
+    ),
 )
 print("training accuracy by epoch:", [round(accuracy, 3) for accuracy in history])
 
@@ -238,17 +310,32 @@ print("training accuracy by epoch:", [round(accuracy, 3) for accuracy in history
 # then does worse on new ones. This model splits the raw text itself and keeps the stop
 # words.
 
+
 # %%
-tfidf_model = make_pipeline(
-    TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True),
-    # C=4.0 is a weaker penalty than the default of 1.0. On your own data, choose C by
-    # cross-validation on the training reviews.
-    LogisticRegression(C=4.0, max_iter=1000),
-)
+def fit_tfidf(texts, labels):
+    """TF-IDF over single words and word pairs, then a logistic regression."""
+    model = make_pipeline(
+        TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True),
+        # C=4.0 is a weaker penalty than the default of 1.0. On your own data, choose C by
+        # cross-validation on the training reviews.
+        LogisticRegression(C=4.0, max_iter=1000),
+    )
+    return model.fit(texts, labels)
+
+
+@functools.cache
+def tfidf_on_all_training():
+    """The same model refit on all 25,000 training reviews (fit once, then reused)."""
+    return fit_tfidf(train_all["text"], y_train_all)
+
+
 start = time.perf_counter()
-tfidf_model.fit(train["text"], y_train)
+tfidf_model = fit_tfidf(train["text"], y_train)
 record(
-    "TF-IDF + logistic regression", tfidf_model.predict(test["text"]), time.perf_counter() - start
+    "TF-IDF + logistic regression", tfidf_model.predict(valid["text"]), time.perf_counter() - start
+)
+refit_and_test["TF-IDF + logistic regression"] = lambda: tfidf_on_all_training().predict(
+    test["text"]
 )
 
 # %% [markdown]
@@ -258,14 +345,15 @@ record(
 # first half drags, but..."), and phrasing that a bag of words misses.
 #
 # It was trained on single sentences from movie reviews, not on this dataset. So this
-# is a zero-shot test: the model never saw an example from this data. To save time,
-# it runs on 1,000 test reviews, half positive and half negative. Long reviews are cut
-# at the model's limit of 512 word pieces. FAST mode skips this step because it needs
-# the model download.
+# is a zero-shot test: the model never saw an example from this data. So the
+# training reviews are as new to it as the test reviews, and it joins the comparison on
+# validation. To save time, it runs on 1,000 validation reviews, half positive and half
+# negative. Long reviews are cut at the model's limit of 512 word pieces. FAST mode skips
+# this step because it needs the model download.
 
 # %%
-per_class = min(500, int(test["label"].value_counts().min()))
-subset = test.groupby("label").sample(n=per_class, random_state=42).index
+per_class = min(500, int(valid["label"].value_counts().min()))
+subset = valid.groupby("label").sample(n=per_class, random_state=settings.SEED).index
 transformer_pred = None
 if settings.FAST:
     print("FAST mode: skipping the transformer (needs a ~270 MB model download).")
@@ -277,52 +365,85 @@ else:
         print("Transformer model unavailable: skipping this step.")
     else:
         scored = transformer.predict_sentiment(
-            test.loc[subset, "text"].tolist(), sentiment_pipeline, batch_size=16
+            valid.loc[subset, "text"].tolist(), sentiment_pipeline, batch_size=16
         )
         transformer_pred = scored["label"]
-        print(f"DistilBERT scored {len(subset):,} reviews")
+        print(f"DistilBERT scored {len(subset):,} validation reviews")
 
 # %% [markdown]
-# ## Results
+# ## Results on validation
 #
-# Every model is scored on the full test set. It is also scored on the 1,000 reviews
-# the transformer saw, so the last column compares like with like.
-#
-# The last row comes from the fine-tuning example
-# (`examples/10-model-finetuning/sentiment-finetune`). Fine-tuning means training a
-# pretrained model a little further on your own data. That example trains DistilBERT on
-# 4,000 IMDb training reviews. It scores it on these same 1,000 test reviews, picked by
-# the same rule (`dskit.finetune.data.test_subset`). Its accuracy is read from that
-# example's `metrics.json`, not retrained here.
+# Every classic model is scored on the full validation set. It is also scored on the
+# 1,000 validation reviews the transformer saw, so the last column compares like with
+# like. No model has been scored on the test set yet.
 
 # %%
 table = pd.DataFrame(results).T
-table["accuracy on subset"] = [
-    accuracy_score(y_test[subset], predictions[name][subset]) for name in table.index
+table["accuracy on validation subset"] = [
+    accuracy_score(y_valid[subset], predictions[name][subset]) for name in table.index
 ]
 if transformer_pred is not None:
-    table.loc["DistilBERT (SST-2), zero-shot", "accuracy on subset"] = accuracy_score(
-        y_test[subset], transformer_pred
+    table.loc["DistilBERT (SST-2), zero-shot", "accuracy on validation subset"] = accuracy_score(
+        y_valid[subset], transformer_pred
     )
-finetune_metrics = settings.ROOT / "examples/10-model-finetuning/sentiment-finetune/metrics.json"
-if not settings.FAST and finetune_metrics.exists():
-    finetuned = json.loads(finetune_metrics.read_text(encoding="utf-8"))
-    row = f"DistilBERT fine-tuned on {finetuned['train_rows']:,} IMDb reviews"
-    table.loc[row, "accuracy on subset"] = finetuned["test_metrics"][
-        "Fine-tuned DistilBERT (ours)"
-    ]["accuracy"]
-table.sort_values("accuracy on subset", ascending=False)
+table.sort_values("accuracy on validation subset", ascending=False)
+
+# %% [markdown]
+# ## Choose on validation, then score the test set once
+#
+# The classic model with the best validation accuracy is the one you would ship. Only
+# classic models are candidates: they train in seconds and run without a GPU, while the
+# transformer is the comparison. The chosen model is refit on all 25,000 training
+# reviews, validation included, and then scored on the test set. Only this one model
+# is scored on test, so its score is not inflated by picking the best of several. A
+# later cell also scores it on the 1,000 test reviews the fine-tuning example uses.
 
 # %%
 transformer_rows = [name for name in table.index if "DistilBERT" in name]
-best_classical = table.drop(index=transformer_rows)["test accuracy"].idxmax()
+best_classical = table.drop(index=transformer_rows)["validation accuracy"].idxmax()
+print(f"chosen on validation: {best_classical} "
+      f"(validation accuracy {table.loc[best_classical, 'validation accuracy']:.3f})")  # fmt: skip
+final_test_pred = np.asarray(refit_and_test[best_classical]())
+final_test_accuracy = accuracy_score(y_test, final_test_pred)
+print(f"test accuracy of {best_classical}, refit on all {len(train_all):,} training reviews: "
+      f"{final_test_accuracy:.3f} on {len(test):,} test reviews")  # fmt: skip
+
+# %% [markdown]
+# **An outside reference: fine-tuning.** Fine-tuning means training a pretrained model a
+# little further on your own data. The fine-tuning example
+# (`examples/10-model-finetuning/sentiment-finetune`) fine-tunes DistilBERT on 4,000 IMDb
+# training reviews. It scores it on 1,000 test reviews picked by
+# `dskit.finetune.data.test_subset`. Its accuracy is read from that example's
+# `metrics.json`, not retrained here.
+#
+# That number is a test score, so it does not belong in the validation table above. To
+# set it beside something like for like, the cell below scores the chosen model on the
+# same 1,000 test reviews. These are a subset of the test set already scored above, so no
+# new model is being picked on test.
+
+# %%
+finetune_metrics = settings.ROOT / "examples/10-model-finetuning/sentiment-finetune/metrics.json"
+if not settings.FAST and finetune_metrics.exists():
+    finetuned = json.loads(finetune_metrics.read_text(encoding="utf-8"))
+    finetuned_accuracy = finetuned["test_metrics"]["Fine-tuned DistilBERT (ours)"]["accuracy"]
+    shared_test = test_subset(test).index
+    print(f"on the fine-tuning example's {len(shared_test):,} test reviews:")
+    print(f"  DistilBERT fine-tuned on {finetuned['train_rows']:,} IMDb reviews "
+          f"(from its metrics.json): {finetuned_accuracy:.3f}")  # fmt: skip
+    print(f"  {best_classical} (chosen here): "
+          f"{accuracy_score(y_test[shared_test], final_test_pred[shared_test]):.3f}")  # fmt: skip
+else:
+    print("Fine-tuning reference skipped (FAST mode, or no metrics.json from that example).")
+
+# %%
+# Both panels use the same validation reviews, so they compare like with like
 panels = [(best_classical, predictions[best_classical][subset])]
 if transformer_pred is not None:
     panels.append(("DistilBERT (SST-2)", transformer_pred))
 fig, axes = plt.subplots(1, len(panels), figsize=(4.8 * len(panels), 4), squeeze=False)
 for ax, (name, predicted) in zip(axes[0], panels):
-    confusion_heatmap(confusion_matrix(y_test[subset], predicted), labels=["neg", "pos"],
-                      title=f"{name}\n(1,000-review subset)", ax=ax)  # fmt: skip
+    confusion_heatmap(confusion_matrix(y_valid[subset], predicted), labels=["neg", "pos"],
+                      title=f"{name}\n({len(subset):,} validation reviews)", ax=ax)  # fmt: skip
 plt.tight_layout()
 plt.show()
 
@@ -343,16 +464,16 @@ classify.top_words(bayes_weights, n=12, counts=word_counts, min_count=settings.p
 # %% [markdown]
 # ## Error analysis
 #
-# This section shows where the models disagree. Below are reviews from the 1,000 test
-# reviews, in three groups:
+# This section shows where the models disagree. Below are reviews from the 1,000
+# validation reviews the transformer saw, in three groups:
 #
-# * the bag-of-words model is wrong and the transformer right;
+# * the chosen bag-of-words model is wrong and the transformer right;
 # * the reverse;
 # * both are wrong.
 #
 # Each review lists the words that pushed the Naive Bayes score hardest. Positive values
-# pull toward "positive". Naive Bayes is not the TF-IDF model, so these words show why
-# a review is hard to read, not exactly why TF-IDF got it wrong.
+# pull toward "positive". The chosen model may not be Naive Bayes, so these words show
+# why a review is hard to read, not exactly why the chosen model got it wrong.
 
 # %%
 LABEL = {0: "negative", 1: "positive"}
@@ -362,24 +483,24 @@ def show_examples(mask, title, n=2):
     """Print the first n subset reviews where mask is True, with their top Naive Bayes words."""
     print(f"=== {title}: {mask.sum()} reviews")
     for row in subset[mask][:n]:
-        top = classify.contributions(test_tokens[row], bayes_weights).head(6)
+        top = classify.contributions(valid_tokens[row], bayes_weights).head(6)
         drivers = ", ".join(
             f"{word} ({contribution:+.1f})"
             for word, contribution in zip(top["word"], top["contribution"])
         )
-        print(f"\n[true: {LABEL[y_test[row]]}] {test.loc[row, 'text'][:400]}...")
+        print(f"\n[true: {LABEL[y_valid[row]]}] {valid.loc[row, 'text'][:400]}...")
         print(f"  Naive Bayes drivers: {drivers}")
     print()
 
 
-baseline_wrong = predictions["TF-IDF + logistic regression"][subset] != y_test[subset]
+chosen_wrong = predictions[best_classical][subset] != y_valid[subset]
 if transformer_pred is not None:
-    transformer_wrong = transformer_pred != y_test[subset]
-    show_examples(baseline_wrong & ~transformer_wrong, "TF-IDF wrong, transformer right")
-    show_examples(~baseline_wrong & transformer_wrong, "TF-IDF right, transformer wrong")
-    show_examples(baseline_wrong & transformer_wrong, "both wrong")
+    transformer_wrong = transformer_pred != y_valid[subset]
+    show_examples(chosen_wrong & ~transformer_wrong, f"{best_classical} wrong, transformer right")
+    show_examples(~chosen_wrong & transformer_wrong, f"{best_classical} right, transformer wrong")
+    show_examples(chosen_wrong & transformer_wrong, "both wrong")
 else:
-    show_examples(baseline_wrong, "TF-IDF wrong")
+    show_examples(chosen_wrong, f"{best_classical} wrong")
 
 # %% [markdown]
 # ## Explain single predictions with LIME
@@ -388,6 +509,10 @@ else:
 # random from one review and watches the TF-IDF model's probability of "positive" move.
 # A straight line fitted to those made-up reviews gives each word a weight. A positive
 # weight pushes toward "positive".
+#
+# The model explained is TF-IDF refit on all 25,000 training reviews. When TF-IDF is the
+# chosen model, it is the same model the test set scored. LIME picks no model, so using
+# test reviews here does not bias the test score.
 #
 # Four held-out test reviews under 120 words are explained. Three are the most confident
 # right call each way and the most confident wrong call. The fourth is the review
@@ -405,6 +530,7 @@ else:
 # its line fits loosely. The R2 shows how loose.
 
 # %%
+tfidf_model = tfidf_on_all_training()  # reused, not refit, if TF-IDF was chosen above
 test_proba = tfidf_model.predict_proba(test["text"])[:, 1]
 test_pred = (test_proba >= 0.5).astype(int)
 is_short = (test["text"].str.split().str.len() <= 120).to_numpy()
@@ -537,34 +663,49 @@ plt.show()
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
-# * **A bag of words gets most of the way.** TF-IDF with word pairs and logistic
-#   regression gets **90.4%** of the 25,000 test reviews right, against 50% for a coin
-#   flip. So it sorts about 9 reviews in 10 correctly, and it is cheap and hard to beat.
-# * **The simpler bag-of-words models do a little worse.** They land between 82.8% and
-#   85.7%: scikit-learn's perceptron 85.7%, NLTK's Naive Bayes 84.1%, the hand-written
-#   perceptron 83.4%, and the hand-written Naive Bayes 82.8%. For a review sorter, start
-#   with TF-IDF.
-# * **The zero-shot transformer does not beat the best classic model here.** On the same
-#   1,000 reviews, DistilBERT scores **89.1%** against 90.8% for TF-IDF. It is also far
-#   slower per review, and its speed depends a lot on the computer. It never saw IMDB,
-#   reads only the start of a long review, and learned from single sentences.
-# * **Fine-tuning ties with TF-IDF on all the data.** The fine-tuning example trains
-#   DistilBERT on 4,000 IMDb reviews and scores **91.2%** on the same 1,000 reviews.
-#   That example tests the gaps: it beats TF-IDF trained on the same 4,000 reviews and
-#   ties TF-IDF trained on all 25,000. It removes the `<br />` tags first, so its TF-IDF
-#   and zero-shot scores are slightly higher than the ones here.
-# * **The two make different mistakes.** On the 1,000 reviews, TF-IDF is wrong and the
-#   transformer right on 59. The reverse happens on 76, and both are wrong on only 33.
-#   So combining them might help, but that is not tested here.
-# * **The transformer handles contrast better, but ironic praise fools it.** It gets
-#   "the packaging is excellent, but the screenplay..." right where TF-IDF fails. It
-#   gets "I love these awful 80's summer camp movies" wrong where TF-IDF is right.
-# * **Smoothing matters for Naive Bayes.** 62,816 of the 100,392 training words occur in
-#   only one class. Without Laplace smoothing each of them rules out the other class,
-#   and accuracy falls from 82.8% to 64.5%.
-# * **The learned word polarities make sense.** "wonderfully", "superb", and "touching"
-#   sit on one side. "waste", "pointless", and "redeeming" (as in "no redeeming
-#   qualities") sit on the other. Explicit ratings such as "2/10" and "7/10" are among
+# * **A bag of words gets most of the way.** On the 5,000 validation reviews, TF-IDF
+#   with word pairs and logistic regression scores
+#   **90.6%**, the best of the classic models, so it is
+#   the one chosen. Refit on all 25,000 training reviews and scored once on the 25,000
+#   test reviews, it gets **90.4%** right, against 50% for a coin flip. So it sorts about
+#   9 reviews in 10 correctly, and it is cheap and hard to beat.
+# * **The simpler bag-of-words models do a little worse on validation.** The scores are
+#   87.6% for scikit-learn's perceptron,
+#   86.5% for NLTK's Naive Bayes,
+#   84.8% for the hand-written perceptron, and
+#   85.7% for the
+#   hand-written Naive Bayes. For a review sorter, start with TF-IDF.
+# * **The zero-shot transformer only ties the best classic model here.** On the same
+#   1,000 validation reviews, DistilBERT scores
+#   **89.3%** against
+#   89.1% for TF-IDF. That gap is too small to matter on 1,000 reviews. It is also far slower
+#   per review, and its speed depends a lot on the computer. It never saw IMDB, reads only
+#   the start of a long review, and learned from single sentences.
+# * **Fine-tuning reaches about the same level as TF-IDF.** This is an outside reference,
+#   not part of the validation comparison. The fine-tuning example trains DistilBERT on
+#   4,000 IMDb reviews and scores **91.2%** on its own 1,000 test reviews. On those same
+#   test reviews the chosen TF-IDF model scores 90.8%. That example tests the gaps: it
+#   beats TF-IDF trained on the same 4,000 reviews and ties TF-IDF trained on all
+#   25,000. It removes the `<br />` tags first, so its TF-IDF and zero-shot scores are
+#   slightly higher than the ones here.
+# * **The two make different mistakes.** On the 1,000 validation reviews, TF-IDF is
+#   wrong and the transformer right on
+#   58. The reverse happens on
+#   56, and both are wrong on only
+#   51. So combining them might help, but that is not tested here.
+# * **In these examples the transformer reads a hedge, but ironic praise fools it.** It gets
+#   the negative review that calls a Western "essentially routine (though featuring a nice enough score)"
+#   right where TF-IDF fails. It gets
+#   the negative review that calls "Deathstalker" "so bad that you are going to have the time of your life"
+#   wrong where TF-IDF is right.
+# * **Smoothing matters for Naive Bayes.**
+#   55,765 of the
+#   89,639 training words occur in only one class.
+#   Without Laplace smoothing each of them rules out the other class, and validation
+#   accuracy falls from 85.7% to
+#   68.3%.
+# * **The learned word polarities make sense.** "beautifully", "superb", and "touching"
+#   sit on one side. "waste", "pointless", and "laughable" sit on the other. Explicit ratings such as "2/10" and "7/10" are among
 #   NLTK's most telling features.
 # * **LIME mostly agrees with the TF-IDF model's own coefficients.** On four short
 #   held-out reviews, LIME's top 5 words (ranked by mean weight over five seeds) share 3

@@ -249,7 +249,9 @@ examples.assign(review=short_reviews)[["category", "label", "review"]]
 # * `DSKIT_LLM_API_KEY`: the key, if it needs one. Keep keys out of files and notebooks.
 #
 # Keep the eval set, the metric, and the bar as they are. Then read the new misses and
-# add them to `miss_notes.csv`. The committed results come from the local model, and
+# add them to `miss_notes.csv`. If you compare several models this way, score the one
+# you pick on a fresh set of reviews too, because the best of several scores on the
+# same 100 looks better than it is. The committed results come from the local model, and
 # the metrics file is only written for it.
 
 # %% [markdown]
@@ -311,6 +313,10 @@ print(json.dumps(metrics["chat_model"], indent=2))
 # toward one label. A better prompt is unlikely to fix those. Score a larger model on
 # the same 100 reviews, through `DSKIT_LLM_BASE_URL` or locally. If none beats TF-IDF by
 # more than chance, use TF-IDF: it is faster, cheaper, and easier to check.
+# Once you compare several models or prompts on these 100, they act as a
+# [validation set](../../../docs/glossary.md#splitting-and-validation): the best score
+# among them looks better than it is. So score the winner once on a fresh set of
+# reviews before you trust its number.
 #
 # **Limits:** the set is 100 short reviews, so it is easier than IMDb as a whole. The
 # prompt was written once and never tuned. One person sorted the misses into groups,

@@ -37,8 +37,9 @@ import pandas as pd
 import seaborn as sns
 import statsmodels.formula.api as smf
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
+from dskit import settings
 from dskit.data import load_dataset
 from dskit.eda.plots import box_by_group
 from dskit.eda.summaries import describe_numeric
@@ -498,15 +499,21 @@ print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * wei
 # %% [markdown]
 # ## How well do the models discriminate?
 #
-# A model always fits its own data better than new data. A test set (people the model
-# never saw) shows how well each model separates people with and without a diagnosis.
-# You refit each model on 80% of the people and score it on the other 20%.
+# A model always fits its own data better than new data. So you score each model on
+# people it never saw.
+# You set 20% of the people aside as a test set and compare the four models by
+# [cross-validation](../../../docs/glossary.md#splitting-and-validation) on the other
+# 80%.
+# Each model is fit on four fifths of that 80% and scored on the last fifth, five times
+# over, and you average the five scores.
+# Comparing on the test set would make the best of four scores look better than it is.
+# The test set then scores the full model once, as a check.
 #
 # The score is ROC AUC (area under the receiver operating characteristic curve). It is
 # the chance the model ranks a random person with a diagnosis above one without. 0.5
 # is a coin flip and 1.0 is perfect.
 #
-# The split is stratified: both parts keep the same share of people with a diagnosis.
+# The splits are stratified: every part keeps the same share of people with a diagnosis.
 
 # %%
 train, test = train_test_split(survey_age, test_size=0.2, stratify=survey_age["BPHIGH6"],
@@ -517,12 +524,30 @@ formulas = {
     "age + sex + weight + fried potatoes (no income)": "BPHIGH6 ~ WEIGHT2 + FRENCHF1 + C(_AGEG5YR) + SEXVAR",
     "Model 1 + age + sex": f"BPHIGH6 ~ WEIGHT2 + FRENCHF1 + {income_term} + C(_AGEG5YR) + SEXVAR",
 }
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=settings.SEED)
+
+
+def cv_auc(formula):
+    """Mean ROC AUC over five folds of the training part."""
+    scores = []
+    for fit_idx, val_idx in folds.split(train, train["BPHIGH6"]):
+        fit_part, val_part = train.iloc[fit_idx], train.iloc[val_idx]
+        model = smf.logit(formula, data=fit_part).fit(disp=0)
+        scores.append(roc_auc_score(val_part["BPHIGH6"], model.predict(val_part)))
+    return float(np.mean(scores))
+
+
 auc_table = pd.Series(
-    {name: roc_auc_score(test["BPHIGH6"], smf.logit(formula, data=train).fit(disp=0).predict(test))
-     for name, formula in formulas.items()},
-    name="test ROC AUC",
-)  # fmt: skip
-auc_table.to_frame()
+    {name: cv_auc(formula) for name, formula in formulas.items()},
+    name="cross-validated ROC AUC (training part)",
+)
+print(auc_table.round(3).to_string())
+
+full_formula = formulas["Model 1 + age + sex"]
+full_test_auc = roc_auc_score(
+    test["BPHIGH6"], smf.logit(full_formula, data=train).fit(disp=0).predict(test)
+)
+print(f"test ROC AUC, Model 1 + age + sex (scored once): {full_test_auc:.3f}")
 
 # %% [markdown]
 # ## Does the weight fence change the answer?
@@ -614,10 +639,12 @@ pd.DataFrame(
 # * **Once age is in the model, richer people have lower odds of a diagnosis.** Against
 #   the lowest bracket (< $10K), the odds ratio is 0.57 at $50-75K and 0.38 at $200K+
 #   (95% CI 0.36-0.40). So the richest group has about 38% of the poorest group's odds.
-# * **Income adds little to prediction once age is known.** Test ROC AUC rises only from
-#   0.763 to 0.769, where 0.5 is a coin flip. The model ranks a diagnosed person above an
-#   undiagnosed one about 76% of the time without income, and about 77% with it. So age
-#   is the better guide to whom a health campaign should reach.
+# * **Income adds little to prediction once age is known.** Cross-validated ROC AUC on
+#   the training part rises only from 0.763 to 0.769 when income joins age, sex, weight,
+#   and fried potatoes, where 0.5 is a coin flip. The model ranks a diagnosed person
+#   above an undiagnosed one 76.3% of the time without income, and 76.9% with it. The
+#   test set, scored once, gives the full model 0.769. So age is the better guide to
+#   whom a health campaign should reach.
 # * **The $10-15K bracket looks riskier only when age is left out.** Without age, its odds
 #   ratio is 1.32, but with age in the model it is 0.95 (95% CI 0.89-1.01). That bracket
 #   is older: 42% are 65 or over, against 24% of the lowest bracket. The interval

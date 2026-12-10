@@ -17,6 +17,8 @@ This is an optional deep dive: it shows how a method works inside, and you do no
 **A plain word lookup beats every HMM until the HMM tags unseen words NOUN.**
 The lookup (each word's most frequent training tag, unseen words NOUN) tags 92.5% of test words right, against 91.1% for the best HMM and 26.9% for tagging every word NOUN.
 With unseen words set to NOUN, the HMM scores 93.6%, about 1 more word right in 100 than the lookup.
+The same order holds on the validation set, where the ranking is made: 94.2% for the NOUN rule, 93.1% for the lookup, and 91.4% for the best HMM.
+The test scores confirm it.
 The test text is news, editorials, and reviews from the Brown corpus, so other kinds of text may give other scores.
 
 ## Files and data
