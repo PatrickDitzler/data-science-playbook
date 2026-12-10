@@ -123,10 +123,14 @@ plt.show()
 # Split the data so both sets keep the same edible/poisonous mix. This is called a
 # stratified split.
 #
+# Then carve a [validation set](../../../docs/glossary.md#splitting-and-validation) out of the training rows.
+# You make every choice on it: the threshold, one-hot or PCA, and the checks on why the score is so high.
+# The test set is scored once, at the end, for the one network you pick.
+#
 # [One-hot encoding](../../../docs/glossary.md#fitting) turns each category into its own 0/1 column. Fit the
 # encoder on
-# the training rows only, then apply it to the test rows. That way nothing about the
-# test set leaks into the features. `handle_unknown="ignore"` turns a level never seen
+# the training rows only, then apply it to the validation and test rows. That way nothing about
+# them leaks into the features. `handle_unknown="ignore"` turns a level never seen
 # in training into all zeros, instead of an error.
 #
 # Keep every category (no `drop="first"`). In a linear model, one attribute's 0/1
@@ -140,24 +144,30 @@ X = mushrooms_data.drop("class", axis=1)
 y = mushrooms_data["class"]
 
 # 80% train, 20% test. stratify keeps the class mix the same in both sets.
-X_train, X_test, y_train, y_test = train_test_split(
+X_train_full, X_test, y_train_full, y_test = train_test_split(
     X, y, test_size=0.2, random_state=42, stratify=y
+)
+# Then 20% of the training rows become the validation set, for every choice below.
+X_train, X_val, y_train, y_val = train_test_split(
+    X_train_full, y_train_full, test_size=0.2, random_state=settings.SEED, stratify=y_train_full
 )
 
 X_train_feature_count_before_encoding = X_train.shape[1]
-print(f"train: {len(X_train):,} mushrooms, test: {len(X_test):,}")
+print(f"train: {len(X_train):,} mushrooms, validation: {len(X_val):,}, test: {len(X_test):,}")
 print(f"Features before encoding: {X_train_feature_count_before_encoding}")
 
 # %%
 one_hot_encoder = OneHotEncoder(sparse_output=False, handle_unknown="ignore")
 
-# Fit on training data only, so the test set stays unseen.
+# Fit on training data only, so the validation and test sets stay unseen.
 X_train_encoded = one_hot_encoder.fit_transform(X_train).astype("float32")
+X_val_encoded = one_hot_encoder.transform(X_val).astype("float32")
 X_test_encoded = one_hot_encoder.transform(X_test).astype("float32")
 
 # The network needs numbers: edible = 0, poisonous = 1
 label_encoder = LabelEncoder()
 y_train_encoded = label_encoder.fit_transform(y_train)
+y_val_encoded = label_encoder.transform(y_val)
 y_test_encoded = label_encoder.transform(y_test)
 print("label order:", dict(enumerate(label_encoder.classes_)))
 
@@ -184,8 +194,8 @@ print(f"Features after encoding: {X_train_feature_count_after_encoding}")
 #
 # The [loss](../../../docs/glossary.md#fitting) is the error score the network tries to push down while it learns.
 #
-# Training holds back 10% of the training rows for validation, a check set the model
-# does not learn from. It stops when the validation loss has not improved for five
+# Training watches the validation set, which the model does not learn from.
+# It stops when the validation loss has not improved for five
 # epochs (full passes over the data). It then keeps the weights from the best epoch.
 # This is [early stopping](../../../docs/glossary.md#fitting). It guards against [overfitting](../../../docs/glossary.md#fitting): the
 # network memorizing the
@@ -206,7 +216,7 @@ summary_frame(model)
 # %%
 history, encoded_seconds = timed_fit(
     model, X_train_encoded, y_train_encoded, epochs=MAX_EPOCHS, batch_size=BATCH_SIZE,
-    validation_split=0.1, callbacks=[early_stopping(patience=5, min_delta=1e-4)], verbose=0,
+    validation_data=(X_val_encoded, y_val_encoded), callbacks=[early_stopping(patience=5, min_delta=1e-4)], verbose=0,
 )  # fmt: skip
 print(f"trained {epochs_run(history)} epochs in {encoded_seconds:.1f} s")
 plot_history(history, "loss", title="One-hot network: loss")
@@ -238,12 +248,13 @@ plt.show()
 # %%
 poison_threshold = 0.1
 
-poison_scores = predict_proba(model, X_test_encoded)
+# Compare thresholds on the validation set. The test set stays out of every choice.
+poison_scores = predict_proba(model, X_val_encoded)
 y_predicted = (poison_scores >= poison_threshold).astype(int)
 
 borderline = ((poison_scores > poison_threshold) & (poison_scores < 0.9)).sum()
-print(f"test mushrooms with a poison score between 0.1 and 0.9: {borderline}")
-errors = threshold_table(y_test_encoded, poison_scores, [0.9, 0.5, poison_threshold])
+print(f"validation mushrooms with a poison score between 0.1 and 0.9: {borderline}")
+errors = threshold_table(y_val_encoded, poison_scores, [0.9, 0.5, poison_threshold])
 errors[["threshold", "fn", "fp"]].rename(
     columns={"threshold": "flag poisonous if score >=", "fn": "poisonous called edible",
              "fp": "edible called poisonous"}
@@ -252,17 +263,22 @@ errors[["threshold", "fn", "fp"]].rename(
 # %%
 labels = ["Edible", "Poisonous"]
 confusion_heatmap(
-    confusion_matrix(y_test_encoded, y_predicted), labels, title="One-hot network (test set)"
-)
+    confusion_matrix(y_val_encoded, y_predicted, labels=[0, 1]), labels,
+    title="One-hot network (validation set)",
+)  # fmt: skip
 plt.show()
-print(classification_report(y_test_encoded, y_predicted, target_names=labels, digits=4))
+print(
+    classification_report(
+        y_val_encoded, y_predicted, labels=[0, 1], target_names=labels, digits=4, zero_division=0
+    )
+)
 
 # %% [markdown]
 # ## Compress with PCA
 #
 # Fit PCA on the encoded training rows. It keeps as many components (new combined
-# columns) as it needs to explain 95% of their variance. Then project the test rows
-# with the same fitted PCA.
+# columns) as it needs to explain 95% of their variance. Then project the validation and
+# test rows with the same fitted PCA.
 #
 # The new network's input layer must shrink to match. A dense layer has one row of
 # weights per input column, so fewer inputs means fewer weights.
@@ -270,9 +286,9 @@ print(classification_report(y_test_encoded, y_predicted, target_names=labels, di
 # %%
 pca = PCA(n_components=0.95, random_state=42)
 
-# Fit on training data only, then apply the same projection to the test data.
+# Fit on training data only, then apply the same projection to the other rows.
 X_train_pca = pca.fit_transform(X_train_encoded)
-
+X_val_pca = pca.transform(X_val_encoded)
 X_test_pca = pca.transform(X_test_encoded)
 
 X_train_feature_count_pca = X_train_pca.shape[1]
@@ -285,21 +301,27 @@ pca_model = build_dense_classifier(pca_input_dim, hidden=HIDDEN, name="pca_model
 
 history_pca, pca_seconds = timed_fit(
     pca_model, X_train_pca, y_train_encoded, epochs=MAX_EPOCHS, batch_size=BATCH_SIZE,
-    validation_split=0.1, callbacks=[early_stopping(patience=5, min_delta=1e-4)], verbose=0,
+    validation_data=(X_val_pca, y_val_encoded), callbacks=[early_stopping(patience=5, min_delta=1e-4)], verbose=0,
 )  # fmt: skip
 print(f"trained {epochs_run(history_pca)} epochs in {pca_seconds:.1f} s")
 plot_history(history_pca, "loss", title="PCA network: loss")
 plt.show()
 
 # %%
-poison_scores_pca = predict_proba(pca_model, X_test_pca)
+poison_scores_pca = predict_proba(pca_model, X_val_pca)
 y_predicted_pca = (poison_scores_pca >= poison_threshold).astype(int)
 
 confusion_heatmap(
-    confusion_matrix(y_test_encoded, y_predicted_pca), labels, title="PCA network (test set)"
-)
+    confusion_matrix(y_val_encoded, y_predicted_pca, labels=[0, 1]), labels,
+    title="PCA network (validation set)",
+)  # fmt: skip
 plt.show()
-print(classification_report(y_test_encoded, y_predicted_pca, target_names=labels, digits=4))
+print(
+    classification_report(
+        y_val_encoded, y_predicted_pca, labels=[0, 1], target_names=labels, digits=4,
+        zero_division=0,
+    )
+)  # fmt: skip
 
 # %% [markdown]
 # ## Compare the two networks
@@ -311,6 +333,9 @@ print(classification_report(y_test_encoded, y_predicted_pca, target_names=labels
 # Times come from this run (wall clock, on a CPU), so they vary between machines.
 # Compare the time per epoch. Early stopping may end the two runs at different epochs,
 # so total time is less fair.
+#
+# The scores come from the validation set.
+# The rule for the choice is set before you look: keep the smaller PCA network unless it calls more poisonous mushrooms edible, or scores lower, than the one-hot network.
 
 # %%
 comparison = pd.DataFrame(
@@ -321,8 +346,8 @@ comparison = pd.DataFrame(
             "epochs trained": epochs_run(history),
             "training seconds": encoded_seconds,
             "seconds per epoch": encoded_seconds / epochs_run(history),
-            "test accuracy": accuracy_score(y_test_encoded, y_predicted),
-            "poisonous called edible": int(((y_test_encoded == 1) & (y_predicted == 0)).sum()),
+            "validation accuracy": accuracy_score(y_val_encoded, y_predicted),
+            "poisonous called edible": int(((y_val_encoded == 1) & (y_predicted == 0)).sum()),
         },
         "PCA (95% variance)": {
             "input features": X_train_feature_count_pca,
@@ -330,14 +355,28 @@ comparison = pd.DataFrame(
             "epochs trained": epochs_run(history_pca),
             "training seconds": pca_seconds,
             "seconds per epoch": pca_seconds / epochs_run(history_pca),
-            "test accuracy": accuracy_score(y_test_encoded, y_predicted_pca),
-            "poisonous called edible": int(((y_test_encoded == 1) & (y_predicted_pca == 0)).sum()),
+            "validation accuracy": accuracy_score(y_val_encoded, y_predicted_pca),
+            "poisonous called edible": int(((y_val_encoded == 1) & (y_predicted_pca == 0)).sum()),
         },
     }
 )
 print("original attributes:", X_train_feature_count_before_encoding)
 print("parameters by layer, one-hot:", count_parameters(input_dim, HIDDEN))
 print("parameters by layer, PCA:    ", count_parameters(pca_input_dim, HIDDEN))
+
+# The rule fixed above: PCA unless it is less safe or less accurate on validation.
+pca_is_as_good = (
+    comparison.loc["poisonous called edible", "PCA (95% variance)"]
+    <= comparison.loc["poisonous called edible", "one-hot"]
+) and (
+    comparison.loc["validation accuracy", "PCA (95% variance)"]
+    >= comparison.loc["validation accuracy", "one-hot"]
+)
+if pca_is_as_good:
+    chosen_name, chosen_model, X_test_chosen = "PCA (95% variance)", pca_model, X_test_pca
+else:
+    chosen_name, chosen_model, X_test_chosen = "one-hot", model, X_test_encoded
+print("chosen network:", chosen_name)
 comparison
 
 # %% [markdown]
@@ -347,35 +386,36 @@ comparison
 # signal lives.
 #
 # 1. A one-attribute rule. For each attribute, learn the most common class for each of
-#    its levels on the training set. Then score that rule on the test set.
+#    its levels on the training set. Then score that rule on the validation set.
 # 2. A decision tree limited to depth 3. A decision tree is a flowchart of yes/no
 #    questions learned from the data. At depth 3, it can ask at most three of them.
 #
+# Both checks use the validation set, because picking the best of 22 rules is itself a choice.
 # The tree also reports feature importance: how much each column helps its questions
 # separate the classes.
 
 
 # %%
-def one_attribute_accuracy(X_train, y_train, X_test, y_test):
-    """Test accuracy of 'predict the most common class for this level', one attribute at a time."""
+def one_attribute_accuracy(X_train, y_train, X_val, y_val):
+    """Validation accuracy of 'predict the most common class for this level', one attribute at a time."""
     fallback = y_train.mode()[0]
     scores = {}
     for column in X_train.columns:
         rule = y_train.groupby(X_train[column]).agg(lambda labels: labels.mode()[0])
-        predicted = X_test[column].map(rule).fillna(fallback)
-        scores[column] = (predicted == y_test).mean()
-    return pd.Series(scores, name="test accuracy").sort_values(ascending=False)
+        predicted = X_val[column].map(rule).fillna(fallback)
+        scores[column] = (predicted == y_val).mean()
+    return pd.Series(scores, name="validation accuracy").sort_values(ascending=False)
 
 
-one_attribute_accuracy(X_train, y_train, X_test, y_test).head(6).to_frame()
+one_attribute_accuracy(X_train, y_train, X_val, y_val).head(6).to_frame()
 
 # %%
 tree = DecisionTreeClassifier(max_depth=3, random_state=42)
 tree.fit(X_train_encoded, y_train_encoded)
-tree_pred = tree.predict(X_test_encoded)
+tree_pred = tree.predict(X_val_encoded)
 feature_names = one_hot_encoder.get_feature_names_out()
-print(f"depth-3 tree test accuracy: {accuracy_score(y_test_encoded, tree_pred):.4f}")
-print("poisonous called edible:", int(((y_test_encoded == 1) & (tree_pred == 0)).sum()))
+print(f"depth-3 tree validation accuracy: {accuracy_score(y_val_encoded, tree_pred):.4f}")
+print("poisonous called edible:", int(((y_val_encoded == 1) & (tree_pred == 0)).sum()))
 print(export_text(tree, feature_names=list(feature_names)))
 
 # %%
@@ -385,55 +425,92 @@ attribute = importance.index.str.rsplit("_", n=1).str[0]
 importance.groupby(attribute).sum().sort_values(ascending=False).head(5).to_frame("importance")
 
 # %% [markdown]
-# ## Save and reload
+# ## Score the chosen network on the test set, once
 #
-# Save the PCA network in Keras's `.keras` format, load it back, and check it. The
-# reloaded model must give the same predictions. For real use you would also save the
-# encoder and the PCA. The network expects PCA components, not raw attributes.
+# Every choice is made.
+# Now score the one network you picked, with the cautious 0.1 threshold, on the test rows.
+# Calling every mushroom edible is the baseline: it lets every poisonous one through.
 
 # %%
-loaded_model, max_difference = save_and_reload(pca_model, X_test_pca)
+poison_scores_test = predict_proba(chosen_model, X_test_chosen)
+y_predicted_test = (poison_scores_test >= poison_threshold).astype(int)
+
+print(f"chosen network: {chosen_name}")
+print(f"test mushrooms: {len(y_test_encoded):,}, poisonous: {int((y_test_encoded == 1).sum()):,}")
+print(f"test accuracy: {accuracy_score(y_test_encoded, y_predicted_test):.4f}")
+print(
+    "test poisonous called edible:",
+    int(((y_test_encoded == 1) & (y_predicted_test == 0)).sum()),
+)
+print(
+    "test edible called poisonous:",
+    int(((y_test_encoded == 0) & (y_predicted_test == 1)).sum()),
+)
+confusion_heatmap(
+    confusion_matrix(y_test_encoded, y_predicted_test, labels=[0, 1]), labels,
+    title=f"{chosen_name} network (test set)",
+)  # fmt: skip
+plt.show()
+print(
+    classification_report(
+        y_test_encoded, y_predicted_test, labels=[0, 1], target_names=labels, digits=4,
+        zero_division=0,
+    )
+)  # fmt: skip
+
+# %% [markdown]
+# ## Save and reload
+#
+# Save the chosen network in Keras's `.keras` format, load it back, and check it. The
+# reloaded model must give the same predictions. For real use you would also save the
+# encoder, and the PCA if you chose it. The PCA network expects PCA components, not raw attributes.
+
+# %%
+loaded_model, max_difference = save_and_reload(chosen_model, X_test_chosen)
 print(f"largest prediction difference after reload: {max_difference:.2e}")
-loss, accuracy = loaded_model.evaluate(X_test_pca, y_test_encoded, verbose=0)
-print(f"reloaded model: test loss {loss:.4f}, accuracy {accuracy:.4f}")
 
 # %% [markdown]
 # ## Findings
 #
 # These numbers come from the full-data run (the executed notebook in this folder).
 #
-# * **Both networks make no mistakes on the test set.**
-#   With the cautious rule (edible only below a poison score of 0.1), each network gets
-#   all 1,625 test mushrooms right, where calling every mushroom edible would let all 783
+# * **Both networks make no mistakes on the validation set.**
+#   With the cautious rule (edible only below a poison score of 0.1), the one-hot network is
+#   right on 100% and the PCA network on 100% of the
+#   1,300 validation mushrooms.
+#   Every choice below rests on these validation scores, not on the test set.
+# * **The chosen PCA network makes no mistakes on the test set.**
+#   Scored once, it gets all 1,625 test mushrooms right, where calling every mushroom edible would let all 783
 #   poisonous ones through.
-#   No poisonous mushroom is called edible, and no edible one is thrown away.
+#   It calls 0 poisonous mushrooms edible and throws away 0 edible ones.
 #   Zero misses in 783 poisonous mushrooms still allows a true miss rate up to about
 #   0.4% (3 in 783).
-# * **The test set may flatter the networks.**
+# * **The test set may flatter the network.**
 #   The split is random, so one species can sit in both the training and the test rows.
 #   So the test score says little about species the model never saw.
 # * **The threshold did not have to do any work.**
-#   No test mushroom got a poison score between 0.1 and 0.9, so thresholds of 0.1, 0.5,
+#   No validation mushroom got a poison score between 0.1 and 0.9, so thresholds of 0.1, 0.5,
 #   and 0.9 give the same results.
 #   Keep the cautious rule as your default anyway: it costs nothing here and protects
 #   you on harder data.
 # * **PCA compresses the inputs with no loss of accuracy.**
 #   95% of the variance fits in 40 components instead of 117 one-hot columns.
-#   That cuts the network from 15,233 to 5,377 parameters, and both networks still get
-#   every test mushroom right.
-# * **PCA saves little training time at this size.**
+#   That cuts the network from 15,233 to 5,377 parameters, and on validation the PCA network is as safe and as accurate as the one-hot one.
+#   So the rule fixed in advance picks the smaller PCA network.
+# * **PCA saves no training time at this size.**
 #   Both networks train in well under a second per epoch.
 #   With networks this small, much of the time goes on fixed overhead per batch, and the
-#   PCA network needs more epochs before early stopping (27 against 19).
-#   Timings from a single run vary, so its total training time is not clearly lower.
+#   PCA network needs more epochs before early stopping (26 against 19).
+#   In this run its total training time is longer (3.9 s against 3.1 s), though timings from a single run vary.
 # * **Odor carries the answer.**
-#   A rule using odor alone is right on 98.6% of test mushrooms, and a depth-3 decision
-#   tree reaches 98.2%.
+#   A rule using odor alone is right on 98.5% of validation mushrooms, and a depth-3 decision
+#   tree reaches 98.7%.
 #   The network's perfect score shows how clean this dataset is, not a deep pattern.
 #   Do not expect the same from mushrooms picked in the field.
-# * **The small tree makes the dangerous mistake.**
+# * **The small tree errs on the safe side here.**
 #   Its first question is "odorless or not".
-#   At its default cut-off of 0.5, it lets 3 poisonous mushrooms through.
+#   At its default cut-off of 0.5, it lets 0 poisonous mushrooms through on the validation set.
+#   So all its validation mistakes throw away edible mushrooms, but on other data a tree this simple has no such guarantee.
 #
 # ## Reuse
 #

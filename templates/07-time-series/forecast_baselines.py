@@ -23,17 +23,22 @@
 # The steps:
 # 1. Plot the series.
 # 2. Hold out the last periods (the
-#    [holdout](../../docs/glossary.md#splitting-and-validation)). Forecast them with
-#    each method: naive (repeat the last value), seasonal naive (repeat the last
+#    [holdout](../../docs/glossary.md#splitting-and-validation)) as the test. Leave
+#    them alone until the end.
+# 3. Pick a method by a
+#    [rolling origin](../../docs/glossary.md#splitting-and-validation) on the periods
+#    before the test: forecast from several earlier start points with each method.
+#    The methods are naive (repeat the last value), seasonal naive (repeat the last
 #    season), a [moving average](../../docs/glossary.md#patterns-time-and-text),
 #    exponential smoothing, and trend lines.
-# 3. Score each forecast against what really happened.
+#    Score each forecast against what really happened.
 #    [MAE](../../docs/glossary.md#scores-for-predicting-numbers) (mean absolute error)
 #    is the typical size of a miss, in the series' own units. RMSE (root mean squared
 #    error) is similar but punishes big misses more. MSE is RMSE squared.
 #    [MAPE](../../docs/glossary.md#scores-for-predicting-numbers) (mean absolute
 #    percentage error) is the typical miss as a percentage.
-# 4. Refit the best method on the whole series and forecast ahead.
+# 4. Score the chosen method on the test once.
+# 5. Refit it on the whole series and forecast ahead.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/07-time-series/forecasting-baselines/`.
@@ -50,10 +55,14 @@ CONFIG = {
     # How many periods make one repeating cycle (season): 4 for quarters, 12 for months.
     # Set to None if the series has no repeating pattern. This skips the seasonal model.
     "PERIOD": 12,
-    # How many of the latest periods to keep aside for scoring. Match it to HORIZON, so
-    # the test asks how well each method forecasts as far ahead as you need. Use fewer
-    # on a short series, so enough is left to learn from.
+    # How many of the latest periods to keep aside as the test. Match it to HORIZON, so
+    # the test asks how well the chosen method forecasts as far ahead as you need. Use
+    # fewer on a short series, so enough is left to learn from.
     "HOLDOUT": 12,
+    # How many earlier start points (origins) to forecast from when you pick a method.
+    # Each one forecasts HOLDOUT periods, from before the test. Use fewer on a short
+    # series; origins with too little history before them are skipped.
+    "ORIGINS": 3,
     # How many recent periods the moving average averages over. More periods give a
     # smoother forecast that reacts more slowly.
     "MA_N": 3,
@@ -117,32 +126,64 @@ def forecasts_for(history, index):
 
 
 # %% [markdown]
-# ## Score on the holdout
+# ## Pick a method by a rolling origin
+#
+# The test (the last `HOLDOUT` periods) stays unused here. Each origin trains on the
+# periods before it and forecasts the next `HOLDOUT` periods, all before the test.
+# You pick the method with the lowest mean RMSE over the origins.
 
 # %%
 train_part = series.iloc[: -CONFIG["HOLDOUT"]]
 test_part = series.iloc[-CONFIG["HOLDOUT"] :]
-holdout = forecasts_for(train_part, test_part.index)
-scores = accuracy_table(test_part, holdout).sort_values("RMSE")
+min_history = max(CONFIG["PERIOD"] or 0, CONFIG["MA_N"]) + 2
+rolling_rows = {}
+for i in range(CONFIG["ORIGINS"], 0, -1):
+    end = len(train_part) - i * CONFIG["HOLDOUT"]
+    if end < min_history:
+        continue  # too little history before this origin
+    history, ahead_part = train_part.iloc[:end], train_part.iloc[end : end + CONFIG["HOLDOUT"]]
+    origin_scores = accuracy_table(ahead_part, forecasts_for(history, ahead_part.index))
+    rolling_rows[str(ahead_part.index[0])] = origin_scores["RMSE"]
+if not rolling_rows:
+    raise ValueError("No origin has enough history. Lower HOLDOUT or ORIGINS, or use more data.")
+rolling_rmse = pd.DataFrame(rolling_rows)  # one row per method, one column per origin
+rolling_rmse["mean"] = rolling_rmse.mean(axis=1)
+rolling_rmse = rolling_rmse.sort_values("mean")
+rolling_rmse
+
+# %% [markdown]
+# ## Score the chosen method on the test once
+#
+# Keep a method only if it beats both naive rows on the rolling origin. Treat methods within
+# a few percent of each other as a tie. The test score of the chosen method is fair because
+# the test played no part in the choice. The naive rows are fixed baselines, so you score
+# them on the test too, for comparison.
+
+# %%
+best_method = rolling_rmse.index[0]
+naive_rows = [name for name in rolling_rmse.index if "naive" in name.lower()]
+holdout = {
+    name: forecast
+    for name, forecast in forecasts_for(train_part, test_part.index).items()
+    if name == best_method or name in naive_rows
+}
+scores = accuracy_table(test_part, holdout)
+print(
+    f"chosen by the rolling origin: {best_method} (mean RMSE {rolling_rmse.loc[best_method, 'mean']:.1f})"
+)
+print(f"test RMSE of {best_method}: {scores.loc[best_method, 'RMSE']:.1f}")
+print(f"best naive row on the test: RMSE {scores.loc[naive_rows, 'RMSE'].min():.1f}")
 scores
 
 # %%
 forecast_comparison_plot(
-    series, holdout, split_at=test_part.index[0], title="Holdout forecasts", ylabel=CONFIG["VALUE"]
+    series, holdout, split_at=test_part.index[0], title="Test forecasts", ylabel=CONFIG["VALUE"]
 )
 plt.show()
 
 # %% [markdown]
-# ## Forecast ahead with the best method
-#
-# Keep a method only if it beats both naive rows above. One holdout is one test: treat
-# methods within a few percent of each other as a tie. For a firmer choice, repeat the
-# holdout at several end points, as the worked example does.
+# ## Forecast ahead with the chosen method
 
 # %%
-best_method = scores.index[0]
-naive_rows = [name for name in scores.index if "naive" in name.lower()]
 ahead = forecasts_for(series, future_index(series.index, CONFIG["HORIZON"]))[best_method]
-print(f"best on the holdout: {best_method} (RMSE {scores.loc[best_method, 'RMSE']:.1f})")
-print(f"best naive row: RMSE {scores.loc[naive_rows, 'RMSE'].min():.1f}")
 ahead.to_frame(f"forecast ({best_method})")

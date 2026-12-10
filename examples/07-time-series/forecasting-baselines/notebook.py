@@ -344,6 +344,7 @@ print(recent.round(1).head(3).to_string())
 #
 # You take the method with the lowest mean rolling-origin RMSE. Then you refit it on
 # all 144 months.
+# Its mean is the best of nine, so it looks a little better than the method really is.
 
 # %%
 best_passengers = rolling_rmse.index[0]
@@ -374,8 +375,10 @@ passengers_next.round(0).to_frame("forecast (thousands)").T
 #   line (270.17). They repeat an old level, so they miss all of the growth.
 # * **Month by month, the log trend plus monthly dummies is best on average.** Over six
 #   one-year-ahead tests (1955-1960), its mean RMSE is 26.7 thousand passengers a
-#   month, against 41.6 for the seasonal naive. It beats the additive trend plus
-#   dummies (37.3) in 5 of 6 years, but not in 1958 (46.3 against 33.4). Its std of
+#   month, against 41.6 for the seasonal naive. It is the best of nine methods' mean
+#   scores, so 26.7 looks a little better than the method really is. It beats the
+#   additive trend plus dummies (37.3) in 5 of 6 years, but not in 1958 (46.3 against
+#   33.4). Its std of
 #   16.4, against 7.8 for the additive model, shows its score swings a lot from year to
 #   year.
 # * **That average lead comes from the three oldest test years.** In 1955-1957 the log

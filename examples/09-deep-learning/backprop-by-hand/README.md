@@ -16,6 +16,7 @@ This is an optional deep dive: it shows how a method works inside, and you do no
 **The hand-written gradients are right, and the trained network fits its training range but not wider inputs.**
 All 11 chain-rule gradients agree with finite differences to within 3e-10, and training for 100 epochs lowers the mean squared error from 0.110 in the first epoch to 0.00059.
 On fresh points from the training range the mean squared error is 0.0016, against 0.062 on points spread twice as wide, about 40 times higher.
+On the same fresh points, always predicting the mean of the training targets scores 0.79, so the network beats that baseline by a wide margin.
 The network was trained once, from one set of starting weights, on data generated from a known formula.
 
 ## Files and data

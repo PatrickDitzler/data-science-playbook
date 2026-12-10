@@ -105,6 +105,8 @@ plt.show()
 # $$
 #
 # `np.linalg.solve` solves that pair directly.
+# The cell also compares the line with a baseline that predicts the mean mass for every penguin.
+# The score is RMSE (root mean squared error), the typical miss in grams.
 
 # %%
 lhs = np.array([[np.sum(flipper**2), np.sum(flipper)],
@@ -116,6 +118,10 @@ sse_ratio = ols.sse(flipper, mass, grid_slope, grid_intercept) / ols.sse(
     flipper, mass, solved_slope, solved_intercept
 )
 print(f"the grid line's SSE is {sse_ratio - 1:.1%} above the exact minimum")
+# Baseline: predict the mean mass for every penguin. Both are scored on the fitted data.
+line_rmse = np.sqrt(ols.sse(flipper, mass, solved_slope, solved_intercept) / len(mass))
+mean_rmse = np.sqrt(np.mean((mass - mass.mean()) ** 2))
+print(f"in-sample RMSE: line {line_rmse:,.0f} g, predicting the mean {mean_rmse:,.0f} g")
 
 # %% [markdown]
 # Solving the two equations by hand gives a shortcut. The slope is the covariance of
@@ -200,6 +206,10 @@ pd.DataFrame(
 #   scikit-learn all give slope 50.15 g per mm and intercept -5,872 g. So each extra
 #   millimeter of flipper goes with about 50 g more body mass. The intercept is the line
 #   carried down to a zero flipper, so it is not a real mass.
+# * **The line beats predicting the mean.** Its RMSE is 392 g, against 804 g for always
+#   predicting the mean mass.
+#   Both are scored on the same penguins the line was fit to, so the gap is a little
+#   optimistic.
 # * **Slope and intercept are tied together.** The SSE forms a long diagonal valley, not
 #   a round bowl. Changing one shifts the best value of the other, so you solve for both
 #   at once.

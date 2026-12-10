@@ -16,6 +16,7 @@ This is an optional deep dive: it shows how a method works inside, and you do no
 The two equations, the covariance shortcut, and scikit-learn all find the same line, and the grid search gets close.
 The exact line has slope 50.15 g per mm and intercept -5,872 g, and the best of 40,401 grid lines has an SSE 1.1% above that minimum.
 So each extra millimeter of flipper goes with about 50 g more body mass.
+The line's RMSE is 392 g, against 804 g for always predicting the mean mass, both on the fitted penguins, so the gap is a little optimistic.
 With bill size and sex in the model, the flipper slope drops to 38.8 g per mm, because the inputs move together and share the credit.
 
 ## Files and data

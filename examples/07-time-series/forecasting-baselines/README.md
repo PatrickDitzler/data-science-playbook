@@ -16,6 +16,7 @@ Each method is scored on recent periods it never saw, as the [notebook](notebook
 **Month by month, a trend plus monthly 0/1 columns on a log scale forecasts best on average, but its lead comes from the oldest test years.**
 Over six one-year-ahead tests, its mean RMSE is 26.7 thousand passengers a month, against 41.6 for the seasonal naive forecast, which repeats last year.
 RMSE is the typical size of a monthly miss, so the log model's typical miss is the smallest of the nine methods tested.
+Because 26.7 is the best of nine mean scores, it looks a little better than the method really is.
 Over 1958-1960 alone its mean RMSE is 41.4, against 39.0 for the seasonal naive, so in recent years it is a tie at best.
 
 ## Files and data
