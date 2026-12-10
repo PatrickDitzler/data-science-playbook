@@ -89,16 +89,22 @@ Last checked: December 2026.
   They are not shared here.
 * Why not the CFPB complaint database: its bulk file (`complaints.csv.zip`, checked December 2026) has no narrative column, and its field documentation says complaint narratives "have been removed from the database".
 * `student_performance`, `mushroom`, `adult_income`: licenses confirmed on the UCI Machine Learning Repository pages as CC BY 4.0.
-* Three committed samples have terms that are not clear-cut.
+* Four committed samples have terms that are not clear-cut.
   None of the pages forbids a small sample with credit, so the samples are included.
   * `imdb_reviews`: the Stanford page (ai.stanford.edu/~amaas/data/sentiment/) states no license.
     It only asks you to cite the ACL 2011 paper, and its README link was broken.
     The reviews themselves come from IMDB.
+  * `examples/08-nlp/llm-eval-first/eval_set.csv`: 100 reviews from `imdb_reviews`, 50 negative and 50 positive, committed with the example.
+    The same terms apply as for `imdb_reviews`.
   * `credit`: the ISLR and ISLR2 packages on CRAN are GPL-2.
     The book's site (statlearning.com) lists `Credit.csv` with no data terms, under a general "All Rights Reserved" footer.
     So this sample is GPL-2 data inside a repo whose code is MIT licensed.
   * `lego`: the Rebrickable downloads and terms pages could not be read: they block automated visits.
     The license entry above was not re-checked in December 2026.
+* NLTK data: `dskit.nlp.text` downloads two NLTK packages on first use, the `punkt_tab` sentence tokenizer models and the `stopwords` lists.
+  They come from the nltk_data repository on GitHub, which carries an Apache-2.0 license file.
+  The NLTK data index lists no license for either package (checked December 2026).
+  They are not shared here.
 
 ## Pretrained models
 
@@ -112,6 +118,7 @@ Each model card or download page was checked for its license and for any access 
 | [distilbert/distilbert-base-uncased](https://huggingface.co/distilbert/distilbert-base-uncased) | sentiment fine-tune (base model) | Apache-2.0 | 67M | no |
 | [distilbert/distilbert-base-uncased-finetuned-sst-2-english](https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english) | movie-review sentiment, sentiment fine-tune | Apache-2.0 | 67M | no |
 | [HuggingFaceTB/SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | LoRA instruction tuning | Apache-2.0 | 135M | no |
+| [HuggingFaceTB/SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) | LLM eval first (the local model in `dskit.llm`) | Apache-2.0 | 360M | no |
 | [MobileNetV2, ImageNet weights](https://keras.io/api/applications/mobilenet/) | `image_classifier` template (`weights="imagenet"`) | none stated (see below) | 2.3M without the top layer | no |
 
 The first model is also the base of the `finetune_text_classifier` template, and SmolLM2 of the `lora_finetune` template.

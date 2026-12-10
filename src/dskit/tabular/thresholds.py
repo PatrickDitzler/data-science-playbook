@@ -119,7 +119,7 @@ def roc_plot(curves: dict, *, y_true=None, pos_label=1, title: str = "ROC curve"
         else:
             fpr, tpr = roc_points(to_binary(y_true, pos_label), value, grid)
         ax.plot(fpr, tpr, label=label, linewidth=2)
-    ax.plot([0, 1], [0, 1], color="grey", linestyle="--", linewidth=1, label="chance")
+    ax.plot([0, 1], [0, 1], color="gray", linestyle="--", linewidth=1, label="chance")
     ax.set_xlabel("False-positive rate")
     ax.set_ylabel("True-positive rate (recall)")
     ax.set_title(title, fontsize=13, fontweight="bold")
@@ -139,7 +139,7 @@ def precision_recall_plot(curves: dict, *, y_true, pos_label=1, title="Precision
         points = precision_recall_points(y_true, proba, pos_label=pos_label)
         ax.plot(points["recall"], points["precision"], label=label, linewidth=2)
     base_rate = to_binary(y_true, pos_label).mean()
-    ax.axhline(base_rate, color="grey", linestyle="--", linewidth=1, label="base rate")
+    ax.axhline(base_rate, color="gray", linestyle="--", linewidth=1, label="base rate")
     ax.set_xlabel("Recall")
     ax.set_ylabel("Precision")
     ax.set_ylim(0, 1.02)

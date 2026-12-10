@@ -65,8 +65,9 @@ CONFIG = {
     # default strength (alpha), so tune it before you judge them.
     "MODELS": ["dummy", "linear", "random_forest", "hist_gb"],
     # The model to tune, and the settings to try. Each key is a setting name of that
-    # model, and each list holds the values to try. Pick the model that did best in
-    # the comparison.
+    # model, and each list holds the values to try. Pick the model with the best
+    # cross-validated score in the comparison, not the best test score. A test score
+    # you saw before changing this no longer counts as a clean test.
     "TUNE": ("hist_gb", {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31]}),
     # The share of rows kept aside for the final test (0.2 = 20%). Raise it to 0.3 if
     # you have only a few hundred rows, so the test score is steadier.

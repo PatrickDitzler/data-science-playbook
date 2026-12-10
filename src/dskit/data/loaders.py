@@ -502,5 +502,5 @@ def load_table(source, **kwargs):
         return pd.read_excel(path, **kwargs)
     raise ValueError(
         f"{source!r} is not a listed dataset or a CSV, Parquet, or Excel file, so it cannot "
-        "be loaded. Pass a name from datasets.toml or a .csv, .txt, .parquet, .xlsx or .xls path."
+        "be loaded. Pass a name from datasets.toml or a .csv, .txt, .parquet, .xlsx, or .xls path."
     )

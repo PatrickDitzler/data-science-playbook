@@ -163,7 +163,7 @@ def forecast_comparison_plot(
     for color, (name, series) in zip(colors, forecasts.items(), strict=False):
         ax.plot(series.index, series.to_numpy(), color=color, linewidth=2, label=name)
     if split_at is not None:
-        ax.axvline(split_at, color="grey", linestyle=":", linewidth=1.5)
+        ax.axvline(split_at, color="gray", linestyle=":", linewidth=1.5)
     ax.set_title(title, fontsize=14, fontweight="bold")
     ax.set_ylabel(ylabel or (actual.name or ""))
     ax.legend(frameon=False)

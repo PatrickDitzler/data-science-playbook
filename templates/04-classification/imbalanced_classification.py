@@ -79,6 +79,8 @@ CONFIG = {
     "MODELS": ["logistic", "hist_gb"],
     # The (model, fix) pair to check on the test set at the end. Run once, read the
     # validation table, then set this to the row that suits your costs and run again.
+    # Choose from the validation table only. A test score you saw before changing this
+    # no longer counts as a clean test.
     # The fix is one of: "none", "lower threshold", "oversample", or "class weights".
     "FINAL": ("logistic", "lower threshold"),
     # Big tables are cut to a random sample of this many rows, so the run stays short.

@@ -145,7 +145,7 @@ def cumulative_variance_plot(
     positions = np.arange(1, len(cumulative) + 1)
     ax.plot(positions, cumulative, marker="o")
     if threshold is not None:
-        ax.axhline(threshold, color="grey", linestyle="--", linewidth=1)
+        ax.axhline(threshold, color="gray", linestyle="--", linewidth=1)
     ax.set_ylim(0, 1.05)
     ax.set_xticks(positions)
     ax.set_xlabel("Number of components")

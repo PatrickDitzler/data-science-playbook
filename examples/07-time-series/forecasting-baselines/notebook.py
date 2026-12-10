@@ -369,7 +369,8 @@ passengers_next.round(0).to_frame("forecast (thousands)").T
 #   does not mean a good forecast.
 # * **The straight line misses the yearly holdout by under 4% on average.** Its MAPE is
 #   3.80%, against 13.31% for the naive forecast. Three test years is very few, so
-#   treat small gaps in the ranking as ties.
+#   treat small gaps in the ranking as ties. The line is also the best of six methods
+#   scored on the same three years, so its score looks a little better than it is.
 # * **On a growing series, flat forecasts fall behind.** The naive forecast (RMSE
 #   858.61) and the smoothers (1040.76 to 1741.31) score far worse than the straight
 #   line (270.17). They repeat an old level, so they miss all of the growth.

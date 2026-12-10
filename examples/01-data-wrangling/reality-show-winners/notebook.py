@@ -191,7 +191,7 @@ ax.bar(
     color="tab:blue",
 )
 ax.bar(positions + 0.2, letter_share["winners"], width=0.4, label="winners", color="tab:orange")
-ax.axhline(50, color="grey", linewidth=0.8, linestyle="--")
+ax.axhline(50, color="gray", linewidth=0.8, linestyle="--")
 ax.set_xticks(positions, letter_share.index)
 ax.set_ylabel("% of people with the letter")
 ax.set_title("Personality components: winners vs everyone")

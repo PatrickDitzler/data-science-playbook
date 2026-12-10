@@ -53,6 +53,8 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.neural_network import MLPClassifier
 
 from dskit import settings
@@ -274,6 +276,10 @@ plt.show()
 #
 # The loop chose every change on the validation rows. The test rows played no part, so
 # they show how much of the gain is real.
+#
+# Two simple baselines are scored the same way. The majority class always predicts the
+# most common answer in the training rows. Logistic regression is a plain linear model,
+# fit on the same training rows without the budget, so it trains to the end.
 
 # %%
 # The start settings first, then each proposer's final settings
@@ -282,10 +288,23 @@ report = []
 for name, (config, model, _) in candidates.items():
     report.append({"settings": name, "validation accuracy": accuracy(model, X_val, y_val),
                    "test accuracy": accuracy(model, X_test, y_test)})  # fmt: skip
+baselines = {
+    "majority class": DummyClassifier(strategy="most_frequent"),
+    "logistic regression": LogisticRegression(max_iter=2_000),
+}
+for name, model in baselines.items():
+    model.fit(X_train, y_train)
+    report.append({"settings": name, "validation accuracy": accuracy(model, X_val, y_val),
+                   "test accuracy": accuracy(model, X_test, y_test)})  # fmt: skip
 report = pd.DataFrame(report).set_index("settings")
-gains = report.drop(index="start") - report.loc["start"]
+gains = report.loc[list(runs)] - report.loc["start"]
 gains.columns = ["gain on validation", "gain on test"]
 print(report.to_string())
+lead = (
+    report.loc[list(runs), "test accuracy"].max()
+    - report.loc["logistic regression", "test accuracy"]
+)
+print(f"best tuned network's lead over logistic regression on test: {lead:.4f}")
 gains
 
 # %% [markdown]
@@ -322,6 +341,13 @@ seeds.groupby("settings")["test accuracy"].agg(["mean", "min", "max"])
 #   average 0.8488 on test (0.8479 to 0.8494) and the random proposer's settings 0.8538
 #   (0.8515 to 0.8555). The ranges do not overlap, so the gain is not the luck of one
 #   training run.
+# * **The tuned network beats both baselines, but only just beats the plain one.** On
+#   test, always predicting the majority class scores 0.7617 and logistic regression
+#   0.8488, against 0.8539 for the random proposer's settings. In this run the start
+#   network (0.8460) scores below logistic regression, and across three new seeds the
+#   start settings average 0.8488, the same. So the first part of the loop's gain only
+#   reaches a plain linear model. The lead that remains is 0.0051, and all three new
+#   seeds of the tuned settings (0.8515 to 0.8555) stay above 0.8488.
 # * **Some kept changes are noise.** Step 28 was kept for a validation score of 0.8610
 #   against 0.8605, a difference of one row in 2,000. The loop keeps any rise, however
 #   small, so its log needs a person's reading.
