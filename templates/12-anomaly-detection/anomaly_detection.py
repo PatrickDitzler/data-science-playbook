@@ -28,7 +28,8 @@
 # many rare plots the flags caught.
 #
 # The steps:
-# 1. Put every number column on one scale.
+# 1. Put every number column on one scale. The forest does not need it, but the same
+#    table then also suits methods that do.
 # 2. Score each row with the isolation forest.
 # 3. Choose how many rows to flag. Base it on how many you can check by hand.
 # 4. Check the flags by hand: for each flagged row, the columns that make it unusual.
@@ -82,7 +83,17 @@ if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.reset_index(drop=True)
 
-features = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number").dropna(axis=1)
+numbers = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number")
+# A column with a missing value cannot be scored, so it is left out. Check the names.
+features = numbers.dropna(axis=1)
+left_out = [column for column in numbers.columns if column not in features.columns]
+if left_out:
+    print(f"columns left out because they have missing values: {left_out}")
+if features.shape[1] == 0:
+    raise ValueError(
+        "Every number column has a missing value, so no column is left to score. Fill "
+        "the gaps in your data, or remove the rows that have them, then run this again."
+    )
 labels = None
 if CONFIG["CHECK_COLUMN"]:
     labels = (df[CONFIG["CHECK_COLUMN"]] == CONFIG["CHECK_VALUE"]).astype(int).to_numpy()
@@ -93,10 +104,11 @@ if labels is not None:
 # %% [markdown]
 # ## Score every row
 #
-# Each column is put on one scale (a
-# [z-score](../../docs/glossary.md#data-and-set-up)), so no column counts more just
-# because of its units. Then the forest scores every row. A higher score means more
-# unusual.
+# The forest scores every row. A higher score means more unusual. Each column is first
+# put on one scale (a [z-score](../../docs/glossary.md#data-and-set-up)). That changes
+# nothing for the forest: it splits one column at a time, so a column's units do not
+# matter. The scaled table is kept so you can try a method that measures distance, such
+# as PCA, on the same numbers.
 
 # %%
 X = StandardScaler().fit_transform(features)
@@ -119,14 +131,12 @@ print(f"{flags.sum():,} rows flagged at a score of {cutoff:.3f} or more")
 # ## Choose how many rows to flag
 #
 # No score says where "unusual" starts. So choose the share from how many rows someone
-# can check. The table shows how many rows each share flags. With labels, it also shows
-# [precision](../../docs/glossary.md#scores-for-predicting-categories) (the share of flags
-# that are real) and [recall](../../docs/glossary.md#scores-for-predicting-categories)
-# (the share of real anomalies flagged). Flag more and you find more, with more false
-# alarms.
+# can check. The table shows how many rows each share flags. Flag more and you find
+# more, with more false alarms. The labels stay out of this choice. A share picked
+# because it scores well on the labels would make the check at the end look too good.
 
 # %%
-flag_table(scores, [0.005, 0.01, 0.02, 0.05], labels)
+flag_table(scores, [0.005, 0.01, 0.02, 0.05])
 
 # %% [markdown]
 # ## Check the flags by hand
@@ -146,17 +156,30 @@ hand_check
 # %% [markdown]
 # ## How good are the flags?
 #
-# Compare the flags with random picking. Picking rows at random finds anomalies at their
-# overall rate, so precision well above that rate means the scores carry real signal.
-# Without labels, skip this cell and rely on the hand checks above.
+# Compare the flags with random picking.
+# [Precision](../../docs/glossary.md#scores-for-predicting-categories) is the share of
+# flags that are real, and
+# [recall](../../docs/glossary.md#scores-for-predicting-categories) is the share of real
+# anomalies flagged. Picking rows at random finds anomalies at their overall rate, so
+# precision well above that rate means the scores carry real signal. Without labels,
+# skip this cell and rely on the hand checks above.
 
 # %%
 if labels is None:
     print("no labels: check the flagged rows by hand instead")
+elif labels.sum() == 0:
+    print(
+        "No known anomaly is in these rows, so there is nothing to count. Raise MAX_ROWS, "
+        "or check CHECK_COLUMN and CHECK_VALUE."
+    )
 else:
     n_found = labels[flags].sum()
     print(
-        f"flags that are known anomalies: {n_found} of {flags.sum()} ({n_found / flags.sum():.1%})"
+        f"precision, flags that are known anomalies: {n_found} of {flags.sum()} "
+        f"({n_found / flags.sum():.1%})"
     )
     print(f"random picking would expect: {labels.mean():.1%}")
-    print(f"known anomalies flagged: {n_found} of {labels.sum()} ({n_found / labels.sum():.1%})")
+    print(
+        f"recall, known anomalies flagged: {n_found} of {labels.sum()} "
+        f"({n_found / labels.sum():.1%})"
+    )
