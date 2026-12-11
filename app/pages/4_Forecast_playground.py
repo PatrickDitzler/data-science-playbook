@@ -36,18 +36,28 @@ with controls():
         value=3,
         help="How many of the latest values the moving average uses.",
     )
+
+    passengers = dataset("air_passengers")
+    series = pd.Series(
+        passengers["passengers"].to_numpy(), index=pd.DatetimeIndex(passengers["month"])
+    )
+    if series_choice.endswith("(monthly)"):
+        period, holdout, trend_kind = 12, 24, "seasonal"
+    else:
+        series = series.groupby(series.index.year).sum()
+        period, holdout, trend_kind = None, 3, "linear"
+
+    # Hold back the end of the series. The methods never see it, so the test is fair.
+    train, test = series.iloc[:-holdout], series.iloc[-holdout:]
+
+    # A window longer than the training values has nothing to average, so it is cut.
+    if window > len(train):
+        window_column.caption(
+            f"This series has only {len(train)} values to learn from, so the window is "
+            f"{len(train)}, not {window}."
+        )
+        window = len(train)
     data_note(data_source("air_passengers"))
-
-passengers = dataset("air_passengers")
-series = pd.Series(passengers["passengers"].to_numpy(), index=pd.DatetimeIndex(passengers["month"]))
-if series_choice.endswith("(monthly)"):
-    period, holdout, trend_kind = 12, 24, "seasonal"
-else:
-    series = series.groupby(series.index.year).sum()
-    period, holdout, trend_kind = None, 3, "linear"
-
-# Hold back the end of the series. The methods never see it, so the test is fair.
-train, test = series.iloc[:-holdout], series.iloc[-holdout:]
 
 # The last smoothed value is the forecast for every later period.
 last_average = moving_average(train, window).iloc[-1]
