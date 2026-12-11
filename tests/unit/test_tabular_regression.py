@@ -129,3 +129,44 @@ def test_load_table_paths(tmp_path, students):
     assert load_table(students) is students
     with pytest.raises(ValueError):
         load_table(tmp_path / "x.json")
+
+
+@pytest.mark.parametrize("dtype", ["string", object])
+def test_text_columns_with_pd_na_gaps_are_filled(dtype):
+    import pickle
+
+    X = pd.DataFrame(
+        {
+            "n": [1.0, 2.0, 3.0, 4.0],
+            "c": pd.Series(["a", pd.NA, "b", "a"], dtype=dtype),
+            "o": pd.Series(["low", "high", pd.NA, "low"], dtype=dtype),
+        }
+    )
+    preprocessor = pipelines.build_preprocessor(["n"], ["c"], ["o"])
+    encoded = preprocessor.fit_transform(X)
+    # the gap in "c" becomes the most common value "a": one-hot columns a and b
+    assert encoded[:, 1:3].tolist() == [[1, 0], [1, 0], [0, 1], [1, 0]]
+    assert list(preprocessor.get_feature_names_out()) == [
+        "num__n",
+        "cat__c_a",
+        "cat__c_b",
+        "ord__o",
+    ]
+    restored = pickle.loads(pickle.dumps(preprocessor))
+    assert np.array_equal(restored.transform(X), encoded)
+    assert X["c"].isna().sum() == 1  # the caller's table is not changed
+
+
+def test_a_column_in_two_groups_is_rejected():
+    with pytest.raises(ValueError, match="one group only"):
+        pipelines.build_preprocessor(["age", "G1"], ["school", "age"])
+    with pytest.raises(ValueError, match="categorical and ordinal"):
+        pipelines.build_preprocessor(["age"], ["school"], ["school"])
+
+
+def test_confusion_heatmap_shows_shares():
+    ax = plots.confusion_heatmap([[0.75, 0.25], [0.1, 0.9]], labels=["a", "b"])
+    assert [text.get_text() for text in ax.texts] == ["0.75", "0.25", "0.10", "0.90"]
+    ax = plots.confusion_heatmap([[3, 1], [0, 4]])
+    assert [text.get_text() for text in ax.texts] == ["3", "1", "0", "4"]
+    plt.close("all")

@@ -33,6 +33,7 @@ def vif_table(results) -> pd.DataFrame:
 
     VIF shows how well the other predictors can predict this one: 1 / (1 - R2).
     Look at anything above 5. Above 10 usually means two predictors measure the same thing.
+    A model with no predictors, only an intercept, gives an empty table.
     """
     design = _design(results)
     rows = [
@@ -40,7 +41,8 @@ def vif_table(results) -> pd.DataFrame:
         for i, column in enumerate(design.columns)
         if column in _predictors(design)
     ]
-    return pd.DataFrame(rows).set_index("predictor").sort_values("VIF", ascending=False)
+    table = pd.DataFrame(rows, columns=["predictor", "VIF"]).astype({"VIF": float})
+    return table.set_index("predictor").sort_values("VIF", ascending=False)
 
 
 def standardized_coefficients(results) -> pd.Series:
@@ -53,13 +55,17 @@ def standardized_coefficients(results) -> pd.Series:
     y_sd = np.std(results.model.endog, ddof=1)
     predictors = _predictors(design)
     x_sd = design[predictors].std(ddof=1)
-    return (results.params[predictors] * x_sd / y_sd).rename("standardized")
+    # A model fitted on NumPy arrays keeps its slopes in a plain array, with no names
+    params = pd.Series(np.asarray(results.params), index=results.model.exog_names)
+    return (params[predictors] * x_sd / y_sd).rename("standardized")
 
 
 def standardized_residuals(results) -> pd.Series:
     """Return each residual divided by its own standard error, so all are on one scale."""
     values = results.get_influence().resid_studentized_internal
-    return pd.Series(values, index=results.fittedvalues.index, name="standardized residual")
+    # A model fitted on NumPy arrays has no row labels, so the rows are numbered from 0
+    index = getattr(results.fittedvalues, "index", None)
+    return pd.Series(values, index=index, name="standardized residual")
 
 
 def residual_diagnostic_plots(results, title: str = "", axes=None):

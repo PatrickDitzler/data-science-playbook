@@ -125,12 +125,16 @@ def residual_plot(y_true, y_pred, title: str = "Residuals", ax=None):
 
 
 def confusion_heatmap(matrix, labels=None, title: str = "Confusion matrix", ax=None):
-    """Draw a color grid of right and wrong predictions (a confusion matrix), with counts."""
+    """Draw a color grid of right and wrong predictions (a confusion matrix), with counts.
+
+    A grid of shares, not whole-number counts, shows two decimals.
+    """
     matrix = np.asarray(matrix)
     if ax is None:
         _, ax = plt.subplots(figsize=(4.5, 4))
+    fmt = "d" if np.issubdtype(matrix.dtype, np.integer) else ".2f"
     sns.heatmap(
-        matrix, annot=True, fmt="d", cmap="Blues", cbar=False, ax=ax,
+        matrix, annot=True, fmt=fmt, cmap="Blues", cbar=False, ax=ax,
         xticklabels=labels if labels is not None else "auto",
         yticklabels=labels if labels is not None else "auto",
     )  # fmt: skip

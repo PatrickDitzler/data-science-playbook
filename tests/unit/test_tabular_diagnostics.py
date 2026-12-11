@@ -78,3 +78,26 @@ def test_iqr_outliers():
     mask = diagnostics.iqr_outliers(values)
     assert mask.tolist() == [False] * 8 + [True]
     assert diagnostics.iqr_outliers([1.0, 2.0, 3.0]).sum() == 0
+
+
+def test_checks_work_on_a_model_fitted_on_numpy_arrays(credit):
+    import statsmodels.api as sm
+
+    columns = ["Income", "Limit", "Age"]
+    design = sm.add_constant(credit[columns].to_numpy(float))
+    array_model = sm.OLS(credit["Balance"].to_numpy(float), design).fit()
+    frame_model = smf.ols("Balance ~ Income + Limit + Age", data=credit).fit()
+    assert np.allclose(
+        diagnostics.standardized_coefficients(array_model),
+        diagnostics.standardized_coefficients(frame_model),
+    )
+    residuals = diagnostics.standardized_residuals(array_model)
+    assert np.allclose(residuals, diagnostics.standardized_residuals(frame_model))
+    assert list(residuals.index) == list(range(len(credit)))
+    diagnostics.residual_diagnostic_plots(array_model)
+    plt.close("all")
+
+
+def test_vif_table_is_empty_with_no_predictors(credit):
+    table = diagnostics.vif_table(smf.ols("Balance ~ 1", data=credit).fit())
+    assert table.empty and list(table.columns) == ["VIF"]
