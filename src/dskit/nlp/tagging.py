@@ -29,7 +29,7 @@ from dskit.nlp.themes import mask_contact_details
 
 OTHER = "other"
 COLUMNS = ("theme", "subcategory", "definition")
-PROMPT = """Sort this feedback about a code editor into one theme and one subcategory.
+PROMPT = """Sort this feedback about {about} into one theme and one subcategory.
 
 Choose from this list. Each line is: theme | subcategory: what it covers.
 {options}
@@ -72,12 +72,19 @@ def excerpt(text: str, max_chars: int = 250) -> str:
     return text[: max_chars - 3].rsplit(" ", 1)[0] + "..."
 
 
-def build_prompt(text: str, taxonomy: pd.DataFrame, max_chars: int = 250) -> str:
-    """Return the prompt for one item: the list, the masked excerpt, and the answer format."""
+def build_prompt(
+    text: str, taxonomy: pd.DataFrame, max_chars: int = 250, about: str = "a code editor"
+) -> str:
+    """Return the prompt for one item: the list, the masked excerpt, and the answer format.
+
+    ``about`` names what the feedback is about, as in "Sort this feedback about ...".
+    """
     options = "\n".join(
         f"{row.theme} | {row.subcategory}: {row.definition}" for row in taxonomy.itertuples()
     )
-    return PROMPT.format(options=options, text=excerpt(mask_contact_details(text), max_chars))
+    return PROMPT.format(
+        about=about, options=options, text=excerpt(mask_contact_details(text), max_chars)
+    )
 
 
 def parse_answer(answer: str, taxonomy: pd.DataFrame) -> dict | None:
