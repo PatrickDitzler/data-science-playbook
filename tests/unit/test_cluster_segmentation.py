@@ -168,15 +168,17 @@ def test_scale_frame_names_a_column_that_never_changes(employees):
         segmentation.scale_frame(flat, [*VARS, "Flat"])
 
 
-def test_profile_vs_overall_refuses_averages_that_are_not_positive(scaled):
+def test_profile_vs_overall_leaves_out_averages_that_are_not_positive(employees, scaled, capsys):
     labels = segmentation.kmeans_clusters(scaled, 3, n_init=3)
-    # Scaled columns average 0, so a ratio to that average means nothing.
-    profile = segmentation.cluster_profile(scaled, labels)
-    with pytest.raises(ValueError, match="0 or below"):
-        segmentation.profile_vs_overall(profile)
-    profile = segmentation.cluster_profile(-(scaled + 10), labels)
-    with pytest.raises(ValueError, match="Age"):
-        segmentation.profile_vs_overall(profile)
+    # A profit can average below 0. Its ratio would flip, so it is left missing.
+    mixed = employees[VARS].assign(Profit=-employees["MonthlyIncome"])
+    relative = segmentation.profile_vs_overall(segmentation.cluster_profile(mixed, labels))
+    assert relative["Profit"].isna().all()
+    assert relative[VARS].notna().all().all()
+    assert "['Profit']" in capsys.readouterr().out
+    # Scaled columns all average 0, so nothing at all can be worked out.
+    with pytest.raises(ValueError, match="No column has an overall average above 0"):
+        segmentation.profile_vs_overall(segmentation.cluster_profile(scaled, labels))
 
 
 def test_n_init_reaches_kmeans_through_stability(monkeypatch):

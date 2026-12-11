@@ -104,20 +104,27 @@ def cluster_profile(df: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
 def profile_vs_overall(profile: pd.DataFrame) -> pd.DataFrame:
     """Return each cluster average over the overall average: 1.0 is typical, 2.0 double.
 
-    A ratio only reads this way when the overall average is above 0, so any other
-    column raises a ``ValueError``.
+    A ratio only reads this way when the overall average is above 0. Any other column,
+    such as a temperature or a profit that averages 0 or less, gets a missing ratio, and
+    a printed note names it. If no column has an average above 0, it raises a
+    ``ValueError``.
     """
     values = profile.drop(columns="size")
-    not_positive = [
-        str(column) for column in values.columns if not values.loc["overall", column] > 0
-    ]
-    if not_positive:
+    overall = values.loc["overall"]
+    # Scaled columns average 0 up to rounding, so count a hair above 0 as 0 too.
+    positive = overall > 1e-9 * values.abs().max()
+    not_positive = [str(column) for column in values.columns if not positive[column]]
+    if len(not_positive) == values.shape[1]:
         raise ValueError(
-            f"The overall average of these columns is 0 or below: {not_positive}. A ratio "
-            "to such an average misleads. Pass the raw columns, not scaled ones, and leave "
-            "out columns that can be negative."
+            "No column has an overall average above 0, so no ratio can be worked out. "
+            "Pass the raw columns, not scaled ones."
         )
-    return values.drop(index="overall") / values.loc["overall"]
+    if not_positive:
+        print(
+            f"No ratio for these columns, because their overall average is 0 or below: "
+            f"{not_positive}. Read their averages in the profile table."
+        )
+    return values.drop(index="overall") / overall.where(positive)
 
 
 def hierarchical_linkage(scaled: pd.DataFrame, method: str = "ward") -> np.ndarray:

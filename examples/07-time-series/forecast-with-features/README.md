@@ -2,6 +2,7 @@
 
 This example asks whether a model that reads past values and the calendar forecasts better than "same as one season ago".
 It runs the same gradient boosting model on two series: monthly airline passengers a year ahead, and daily New York City departures a week ahead.
+The model beats the seasonal naive forecast on one series of two, and on neither does it beat the best simple forecast.
 Each forecast is scored by a rolling backtest, as the [notebook](notebook.ipynb) shows in detail.
 
 ## What you'll learn

@@ -12,7 +12,8 @@
 # **Does a machine learning model that reads past values and the calendar forecast
 # better than "same as one season ago"?** The seasonal naive forecast repeats the value
 # from one season back: last year's month, or last week's day. It is hard to beat, and
-# it costs nothing.
+# it costs nothing. Here the model beats it on one series of two. On neither series does
+# the model beat the best simple forecast.
 #
 # This notebook turns each series into a table that a
 # [gradient boosting](../../../docs/glossary.md#fitting) model can learn from:
