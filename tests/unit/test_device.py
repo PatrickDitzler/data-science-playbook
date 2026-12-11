@@ -80,10 +80,21 @@ def test_unknown_setting_is_one_clear_error(monkeypatch, bad):
 def test_keras_on_cpu_hides_the_gpu_before_tensorflow_loads(monkeypatch):
     # monkeypatch puts sys.modules and the variable back after the test
     fake_checks(monkeypatch)
+    monkeypatch.setattr(device.platform, "system", lambda: "Linux")
     monkeypatch.delitem(sys.modules, "tensorflow", raising=False)
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     assert device.pick("cpu", "keras") == "cpu"
     assert os.environ["CUDA_VISIBLE_DEVICES"] == "-1"
+
+
+def test_keras_on_cpu_leaves_the_gpu_visible_on_windows(monkeypatch):
+    # Hiding it would also hide it from PyTorch and XGBoost in the same process.
+    fake_checks(monkeypatch)
+    monkeypatch.setattr(device.platform, "system", lambda: "Windows")
+    monkeypatch.delitem(sys.modules, "tensorflow", raising=False)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    assert device.pick("cpu", "keras") == "cpu"
+    assert "CUDA_VISIBLE_DEVICES" not in os.environ
 
 
 def test_tensorflow_has_no_gpu_on_native_windows(monkeypatch):
