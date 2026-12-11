@@ -5,7 +5,7 @@ You need to turn messy data into one tidy table before any analysis.
 Example: "My survey export has typos in the country column, duplicate replies, and ages like 999."
 
 ## Your data needs
-- One or more CSV or Excel files you can load with `dskit.data.load_table`.
+- One or more CSV, Parquet, or Excel files you can load with `dskit.data.load_table`.
 - Any size: the recipes are tested on a few thousand rows.
 - No [target](../../docs/glossary.md#data-and-set-up) (the column you will later predict) is needed. Know which columns identify a row: these are the keys.
 

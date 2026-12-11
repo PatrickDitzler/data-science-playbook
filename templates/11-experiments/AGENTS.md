@@ -14,7 +14,7 @@ Example: "Which of these ten versions of the model should we ship, and how good 
    | Your situation | Template |
    |---|---|
    | Several tries of different kinds | `11-experiments/experiment_log` |
-   | Tune one model's settings | `11-experiments/tune_a_model` |
+   | Tune one classifier's settings | `11-experiments/tune_a_model` |
 2. Run `uv run dskit new 11-experiments/<template> projects/<name>` and fill in `CONFIG`.
 3. Run the simplest baseline first, then change one thing per try and say what changed.
 4. Log every try, its validation score, and its training score with `dskit.experiments.ExperimentLog`, including the tries that did worse.

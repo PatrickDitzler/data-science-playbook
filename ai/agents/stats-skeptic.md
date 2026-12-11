@@ -32,7 +32,7 @@ From `docs/pitfalls.md`, sections Statistics and Clustering and themes:
 ## Report
 Return exactly this format: "No findings" is a fine result, and made-up concerns are not.
 ```
-Verdict: PASS | CONCERNS | FAIL  (FAIL if any reported headline number is wrong or contaminated, even if the conclusion survives; CONCERNS if the numbers hold but a check or caveat is missing; PASS if there are no findings.)
+Verdict: PASS | CONCERNS | FAIL  (FAIL if any reported headline number is wrong or contaminated, even if the conclusion survives, or if the main conclusion does not follow from the evidence; CONCERNS if the numbers hold but a check or caveat is missing; PASS if there are no findings.)
 Findings (most serious first):
 - [FAIL|CONCERN] What: <one sentence>
   Evidence: <file, cell, and the number or code that shows it>

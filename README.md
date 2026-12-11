@@ -6,7 +6,8 @@ This playbook shows how to get an answer and how to tell whether to trust it.
 It has four parts:
 
 - 36 worked examples.
-  Each one starts with a real question, uses real data, and ends by saying what the result means.
+  Most use real data, and a few teaching examples use simulated data and say so.
+  Each one starts with a real question and ends by saying what the result means.
   One exception: the [feedback context pipeline](examples/13-experimental/feedback-context-pipeline/) is an experiment and a work in progress, built on invented data, and it may change without notice.
 - 34 templates.
   Copy one, point it at your own data, and change one settings cell.
@@ -52,7 +53,7 @@ The [glossary](docs/glossary.md) explains each one in plain words.
    ```
 
 The script asks before it installs [uv](docs/glossary.md#tools-and-set-up), a tool that installs Python and libraries.
-Then it puts Python and every library in a folder inside the project, checks the result, and prints the next steps.
+Then it sets up Python, installs every library into a folder inside the project, checks the result, and prints the next steps.
 The first run takes 5 to 10 minutes and needs under 1 GB.
 If the script installed uv, open a new terminal in the folder before the next steps.
 
@@ -60,7 +61,7 @@ If the script installed uv, open a new terminal in the folder before the next st
 
 1. Read a worked example.
    Open a `notebook.ipynb` in `examples/` on GitHub, or in VS Code with the Jupyter extension.
-   Try [income threshold](examples/04-classification/income-threshold/notebook.ipynb) first.
+   After the blood pressure survey, try [income threshold](examples/04-classification/income-threshold/notebook.ipynb).
 2. Open the app in your browser with `uv run poe app`.
    [`poe`](docs/glossary.md#tools-and-set-up) runs the project's saved commands, and `uv run` runs them with the project's Python.
    Stop it with Ctrl+C.

@@ -6,7 +6,7 @@ This page has the details behind them.
 ## What the setup script does
 
 It checks for [uv](glossary.md#tools-and-set-up), the tool that installs Python and the project's libraries, and offers to install it if it is missing.
-The script then installs Python and every library into a folder inside the project, and runs `uv run poe doctor` to check that everything works.
+The script then sets up Python, installs every library into a folder inside the project, and runs `uv run poe doctor` to check that everything works.
 If the script installed uv, open a new terminal before you type the next steps, so the terminal finds uv.
 
 You never need to create or switch on a Python environment yourself.

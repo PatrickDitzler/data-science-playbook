@@ -23,7 +23,7 @@ Your organization's privacy and legal teams have the final word.
 A model that scores well overall can still do badly for one group.
 
 - Score the model for each group that matters, such as age band, region, or sex, and compare the scores.
-  Fairlearn's `MetricFrame` does this in a few lines.
+  Fairlearn's `MetricFrame` does this in a few lines (a separate install, which this playbook does not include).
 - Check who is missing from the data.
   A group that is rare in training tends to get worse predictions.
 - Watch for proxies: inputs that stand in for a protected trait, one the law shields from unfair treatment, such as race.

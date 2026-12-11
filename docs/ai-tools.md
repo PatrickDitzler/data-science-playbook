@@ -50,10 +50,10 @@ Connect it to one of the tools above, or to any chat app that can read files.
 * Every file in `ai/` is under 60 lines for this reason.
 * If the tool cannot open files, paste the file's text into the chat.
 * Check the numbers a small model reports against the notebook.
-  They make more mistakes.
+  Small models make more mistakes.
 
-The tool you connect (Ollama, LM Studio, and others) decides what is read.
-The model server itself reads no files.
+Ollama, LM Studio, and other model servers read no files.
+The coding tool or chat app you connect to them decides what is read.
 
 ## Where this page comes from
 
