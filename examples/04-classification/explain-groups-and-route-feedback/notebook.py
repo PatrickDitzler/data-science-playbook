@@ -601,6 +601,8 @@ chosen_recall = pd.Series(
 )
 print(f"Recall on the newer months at cut-off {cut_off:.2f}:")
 print(chosen_recall.round(2).to_string())
+wrongly_sent = (routed["chosen cut-off"][y_newer != rare_code] == rare_code).mean()
+print(f"other messages sent to {rare} by mistake: {wrongly_sent:.1%}")
 
 # %% [markdown]
 # Where do the mistakes go? This [confusion matrix](../../../docs/glossary.md#scores-for-predicting-categories) is a table of right and wrong

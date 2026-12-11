@@ -195,6 +195,7 @@ x_train, y_train = parts["train"][features], parts["train"]["Corona"]
 x_val, y_val = parts["validation"][features], parts["validation"]["Corona"]
 x_test, y_test = parts["test"][features], parts["test"]["Corona"]
 
+print(f"positive share, all tests: {covid['Corona'].mean():.1%}")
 positives = covid[covid["Corona"] == 1]
 pd.DataFrame(
     {
@@ -252,8 +253,8 @@ n_distinct = len(x_train.drop_duplicates())
 print(f"distinct combinations of the {len(features)} features: {n_distinct}")
 
 # %% [markdown]
-# Sore throat, shortness of breath, and headache are rare (under 1% of training tests). But when
-# they appear, the result is almost always positive. Be careful with that. Symptoms may
+# Sore throat, shortness of breath, and headache are rare (under 2% of training tests). But when
+# they appear, the result is positive for 76% to 94% of tests. Be careful with that. Symptoms may
 # have been recorded more fully for confirmed cases, which would produce the same
 # pattern. Fever and a known exposure are far more common. They go with a positive rate
 # several times higher. The strongest signals are rare, so no single feature works as a
