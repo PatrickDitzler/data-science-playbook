@@ -87,7 +87,7 @@ def to_arrays(params: dict) -> dict:
         [params["v31"], params["v32"]],
     ]
     return {
-        "V": np.array(weights),
+        "V": np.array(weights, dtype=float),
         "c": np.array([params["c1"], params["c2"]], dtype=float),
         "u": np.array([params["u1"], params["u2"]], dtype=float),
         "c0": float(params["c0"]),

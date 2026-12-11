@@ -18,7 +18,7 @@ import pandas as pd
 
 from dskit import settings
 from dskit.finetune.data import chat_dataset, chat_prompt, clip_prompt, prompt_token_budget
-from dskit.finetune.device import resolve_output_dir, show_path
+from dskit.finetune.device import detect_device, resolve_output_dir, show_path
 
 #: Attention layer names in Llama-style models (SmolLM2, Llama, Mistral, Qwen)
 LLAMA_ATTENTION = ["q_proj", "k_proj", "v_proj", "o_proj"]
@@ -35,6 +35,7 @@ DEFAULTS = {
     "BATCH_SIZE": 8,
     "LEARNING_RATE": 2e-4,
     "MAX_STEPS": None,
+    "DEVICE": "auto",
     "OUTPUT_DIR": "lora-adapter",
     "SAVE": True,
 }
@@ -81,15 +82,22 @@ def attach_lora(
     dropout: float = DEFAULTS["LORA_DROPOUT"],
     target_modules=None,
 ):
-    """Return ``model`` with LoRA adapters added. The original weights stay fixed."""
+    """Return ``model`` with LoRA adapters added. The original weights stay fixed.
+
+    ``target_modules`` is a list of layer names, or one string that ``peft`` reads itself,
+    such as ``"all-linear"``.
+    """
     from peft import LoraConfig, TaskType, get_peft_model
 
+    target_modules = target_modules or LLAMA_ATTENTION
+    if not isinstance(target_modules, str):  # list("all-linear") would split it into letters
+        target_modules = list(target_modules)
     lora_config = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
         r=rank,
         lora_alpha=alpha or 2 * rank,
         lora_dropout=dropout,
-        target_modules=list(target_modules or LLAMA_ATTENTION),
+        target_modules=target_modules,
         bias="none",
     )
     return get_peft_model(model, lora_config)
@@ -117,8 +125,9 @@ def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=No
     Config keys (defaults in :data:`DEFAULTS`): ``BASE_MODEL``, ``PROMPT_COLUMN``,
     ``RESPONSE_COLUMN``, ``LORA_RANK``, ``LORA_ALPHA``, ``LORA_DROPOUT``,
     ``TARGET_MODULES``, ``MAX_LENGTH``, ``EPOCHS``, ``BATCH_SIZE``, ``LEARNING_RATE``,
-    ``MAX_STEPS``, ``OUTPUT_DIR``, and ``SAVE``. Pass ``model`` and ``tokenizer`` to skip
-    loading ``BASE_MODEL``. A model that already has adapters is used as is.
+    ``MAX_STEPS``, ``DEVICE`` (auto, cpu, or gpu; ``DSKIT_DEVICE`` overrides it),
+    ``OUTPUT_DIR``, and ``SAVE``. Pass ``model`` and ``tokenizer`` to skip loading
+    ``BASE_MODEL``. A model that already has adapters is used as is.
     """
     from transformers import (
         DataCollatorForSeq2Seq,
@@ -139,51 +148,60 @@ def train_lora(config: dict, train_df: pd.DataFrame, *, model=None, tokenizer=No
             dropout=config["LORA_DROPOUT"],
             target_modules=config["TARGET_MODULES"],
         )
-    model.config.use_cache = False
-    tokenizer.padding_side = "right"
-    train_data = chat_dataset(
-        train_df, tokenizer, config["PROMPT_COLUMN"], config["RESPONSE_COLUMN"],
-        max_length=config["MAX_LENGTH"],
-    )  # fmt: skip
-
     output_dir = resolve_output_dir(config["OUTPUT_DIR"])
     steps = ceil(len(train_df) / config["BATCH_SIZE"]) * config["EPOCHS"]
     max_steps = config["MAX_STEPS"] if config["MAX_STEPS"] and config["MAX_STEPS"] < steps else -1
-    on_cpu = next(model.parameters()).device.type == "cpu"
+    # Warmup and logging follow the steps that really run, so a short run still logs its loss.
+    run_steps = max_steps if max_steps > 0 else steps
+    # The trainer moves the model to a GPU when it finds one, unless it is told not to.
+    use_cpu = detect_device(config["DEVICE"]) == "cpu"
     args = TrainingArguments(
         output_dir=str(output_dir / "checkpoints"),
         num_train_epochs=config["EPOCHS"],
         max_steps=max_steps,
         per_device_train_batch_size=config["BATCH_SIZE"],
         learning_rate=config["LEARNING_RATE"],
-        warmup_steps=steps // 20,
+        warmup_steps=run_steps // 20,
         lr_scheduler_type="linear",
         logging_strategy="steps",
-        logging_steps=max(1, steps // 10),
+        logging_steps=max(1, run_steps // 10),
         save_strategy="no",
         report_to="none",
         disable_tqdm=True,
         label_names=["labels"],
-        dataloader_pin_memory=not on_cpu,
+        use_cpu=use_cpu,
+        dataloader_pin_memory=not use_cpu,
         seed=settings.SEED,
     )
-    trainer = Trainer(
-        model=model,
-        args=args,
-        train_dataset=train_data,
-        processing_class=tokenizer,
-        data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
-    )
-    trainer.remove_callback(PrinterCallback)
-    start = time.perf_counter()
-    trainer.train()
-    seconds = time.perf_counter() - start
-    model.config.use_cache = True
-    if config["SAVE"]:
-        # Save the adapter only.
-        # Skipping embedding layers avoids a Hugging Face Hub lookup.
-        model.save_pretrained(str(output_dir), save_embedding_layers=False)
-        tokenizer.save_pretrained(str(output_dir))
+    # Training changes two settings. Both go back afterward, even if training fails.
+    previous_cache = getattr(model.config, "use_cache", None)
+    previous_side = tokenizer.padding_side
+    model.config.use_cache = False
+    tokenizer.padding_side = "right"
+    try:
+        train_data = chat_dataset(
+            train_df, tokenizer, config["PROMPT_COLUMN"], config["RESPONSE_COLUMN"],
+            max_length=config["MAX_LENGTH"],
+        )  # fmt: skip
+        trainer = Trainer(
+            model=model,
+            args=args,
+            train_dataset=train_data,
+            processing_class=tokenizer,
+            data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
+        )
+        trainer.remove_callback(PrinterCallback)
+        start = time.perf_counter()
+        trainer.train()
+        seconds = time.perf_counter() - start
+        if config["SAVE"]:
+            # Save the adapter only.
+            # Skipping embedding layers avoids a Hugging Face Hub lookup.
+            model.save_pretrained(str(output_dir), save_embedding_layers=False)
+            tokenizer.save_pretrained(str(output_dir))
+    finally:
+        model.config.use_cache = previous_cache
+        tokenizer.padding_side = previous_side
     return LoraRun(model, tokenizer, trainer, _history(trainer.state.log_history), seconds,
                    show_path(output_dir))  # fmt: skip
 

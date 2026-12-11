@@ -117,6 +117,13 @@ def score_generations(outputs: Sequence[str], expected: Sequence[str]) -> dict:
         ) | {"n": 0}
     parsed = [parse_sentiment(output) for output in outputs]
     truth = [parse_sentiment(answer) for answer in expected]
+    unreadable = [str(answer) for answer, label in zip(expected, truth) if label is None]
+    if unreadable:
+        raise ValueError(
+            f"{len(unreadable)} expected answers are not a line such as 'sentiment: positive', "
+            f"so no output can be scored against them. The first is {unreadable[0]!r}. "
+            "Pass each expected answer as the full answer line."
+        )
     strict = np.array([parse_sentiment(output, strict=True) is not None for output in outputs])
     readable = np.array([label is not None for label in parsed])
     correct = np.array(
@@ -182,12 +189,24 @@ def paired_difference(y_true, pred_a, pred_b, level: float = 0.95) -> dict:
 
     Only rows where exactly one model is right carry information. ``a_only`` counts rows
     only A gets right, ``b_only`` the reverse. The interval is the usual normal one for
-    paired proportions. The p-value is the exact McNemar test (two-sided): how likely a
+    paired proportions. It is too narrow when the models disagree on only a few rows, and
+    it has no width at all when every one of those rows goes the same way, so read the
+    p-value beside it. The p-value is the exact McNemar test (two-sided): how likely a
     split this uneven would be if the two models were equally good.
     """
     y_true, pred_a, pred_b = map(np.asarray, (y_true, pred_a, pred_b))
-    right_a, right_b = pred_a == y_true, pred_b == y_true
     n = len(y_true)
+    if not len(pred_a) == len(pred_b) == n:
+        raise ValueError(
+            f"y_true, pred_a, and pred_b have {n}, {len(pred_a)}, and {len(pred_b)} items, "
+            "so they cannot be paired. Pass one prediction from each model for every row."
+        )
+    if n == 0:
+        raise ValueError(
+            "y_true is empty, so there is no row to compare the two models on. "
+            "Pass at least one row."
+        )
+    right_a, right_b = pred_a == y_true, pred_b == y_true
     a_only, b_only = int((right_a & ~right_b).sum()), int((~right_a & right_b).sum())
     difference = (a_only - b_only) / n
     std_error = np.sqrt((a_only + b_only) / n - difference**2) / np.sqrt(n)

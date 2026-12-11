@@ -136,6 +136,12 @@ def test_gradients_match_finite_differences():
         assert np.allclose(analytic_list, numeric_list, atol=1e-5)
 
 
+def test_whole_number_start_values_become_decimal_arrays():
+    whole = dict.fromkeys(backprop.PARAM_NAMES, 1)
+    arrays = backprop.to_arrays(whole)
+    assert {arrays[name].dtype for name in ("V", "c", "u")} == {np.dtype(float)}
+
+
 def test_array_version_matches_named_version():
     rng = np.random.default_rng(1)
     X = rng.normal(size=(20, 3))

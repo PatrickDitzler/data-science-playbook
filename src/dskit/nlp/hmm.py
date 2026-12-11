@@ -102,7 +102,12 @@ class LogSpaceHMM:
 
     @classmethod
     def from_nltk(cls, tagger) -> LogSpaceHMM:
-        """Copy the probabilities out of a trained ``nltk.tag.HiddenMarkovModelTagger``."""
+        """Copy the probabilities out of a trained ``nltk.tag.HiddenMarkovModelTagger``.
+
+        NLTK gives an event with probability zero a very large finite penalty, not
+        ``-inf``, and that is kept on purpose. The best path is then the one with the
+        fewest impossible events, so one unseen word does not wipe out the whole sentence.
+        """
         states = list(tagger._states)
         symbols = list(tagger._symbols)
 
@@ -153,13 +158,23 @@ def flatten_tags(tagged_sents: Sequence[Sequence[tuple]]) -> list:
 def tag_confusion(
     gold: Sequence, predicted: Sequence, labels: Sequence | None = None
 ) -> pd.DataFrame:
-    """Return counts of true tags (rows) against predicted tags (columns)."""
+    """Return counts of true tags (rows) against predicted tags (columns).
+
+    ``labels`` sets the order of the rows and columns. It must hold every tag that appears.
+    """
     if len(gold) != len(predicted):
         raise ValueError(
             f"gold has {len(gold)} tags and predicted has {len(predicted)}, so they cannot "
             "be paired. Pass one predicted tag for each true tag."
         )
-    labels = sorted(set(gold) | set(predicted)) if labels is None else list(labels)
+    seen = set(gold) | set(predicted)
+    labels = sorted(seen) if labels is None else list(labels)
+    missing = sorted(seen - set(labels), key=str)
+    if missing:
+        raise ValueError(
+            f"labels leaves out {missing}, but those tags appear in gold or predicted, so "
+            "they have no row or column. Add them to labels, or pass labels=None."
+        )
     index = {tag: i for i, tag in enumerate(labels)}
     matrix = np.zeros((len(labels), len(labels)), dtype=int)
     for true_tag, predicted_tag in zip(gold, predicted):
@@ -175,7 +190,9 @@ def tag_report(gold: Sequence, predicted: Sequence, labels: Sequence | None = No
     """Return a score table for each tag, plus overall averages.
 
     Precision: share of predicted tags that are right. Recall: share of true tags found.
-    F1 balances the two. Support: how often the tag truly appears.
+    F1 balances the two. Support: how often the tag truly appears. The macro average
+    covers only the tags that truly appear, so a tag that is predicted but never true is
+    left out of it (scikit-learn's default would count it as a zero).
     """
     confusion = tag_confusion(gold, predicted, labels).to_numpy()
     true_positives = np.diag(confusion).astype(float)

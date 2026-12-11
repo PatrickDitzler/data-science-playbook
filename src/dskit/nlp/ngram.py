@@ -48,7 +48,10 @@ def fill_gaps(tokens: Sequence, model) -> list:
 
 
 def restoration_accuracy(corrupted: Sequence, restored: Sequence, original: Sequence) -> float:
-    """Return the share of ``<DELETED>`` gaps where the restored token matches the original."""
+    """Return the share of ``<DELETED>`` gaps where the restored token matches the original.
+
+    With no gap to score it returns NaN, as ``next_token_accuracy`` does with no tokens.
+    """
     if not len(corrupted) == len(restored) == len(original):
         raise ValueError(
             f"corrupted, restored, and original have {len(corrupted)}, {len(restored)}, and "
@@ -56,7 +59,7 @@ def restoration_accuracy(corrupted: Sequence, restored: Sequence, original: Sequ
         )
     gaps = [i for i, token in enumerate(corrupted) if token == DELETED]
     if not gaps:
-        return 0.0
+        return math.nan
     return sum(restored[i] == original[i] for i in gaps) / len(gaps)
 
 
@@ -203,13 +206,19 @@ class AddKBackoffLM:
         return total, len(padded) - (self.n - 1)
 
     def next_token_accuracy(self, sequences: Iterable[Sequence]) -> float:
-        """Return the share of tokens (not counting ``</s>``) that ``predict_next`` gets right."""
+        """Return the share of tokens (not counting ``</s>``) that ``predict_next`` gets right.
+
+        A guess of ``<UNK>`` is never right, even when the true token is unknown to the model.
+        """
         correct = total = 0
         for sequence in sequences:
-            padded = self._pad(sequence)[:-1]
+            raw = list(sequence)
+            padded = self._pad(raw)[:-1]
             for i in range(self.n - 1, len(padded)):
                 history = padded[i - self.n + 1 : i] if self.n > 1 else ()
-                correct += self.predict_next(history)[0] == padded[i]
+                guess = self.predict_next(history)[0]
+                # Compare with the raw token: two unknowns are not a match.
+                correct += guess != UNK and guess == raw[i - (self.n - 1)]
                 total += 1
         return correct / total if total else math.nan
 

@@ -89,6 +89,35 @@ def test_a_reply_in_another_shape_stops_instead_of_being_saved():
         run(odd)
 
 
+@pytest.mark.parametrize("body", ['["a", "list"]', "<html>Bad gateway</html>", '"text"', ""])
+def test_a_reply_that_is_not_a_json_object_stops_and_is_quoted(body):
+    with pytest.raises(RuntimeError, match="shape") as stopped:
+        run(FakeService(io.BytesIO(body.encode())))
+    assert body[:20] in str(stopped.value)
+
+
+@pytest.mark.parametrize(
+    ("probabilities", "cost"),
+    [
+        ({"bug": 1.7, "idea": 0.1}, 0.00002),
+        ({"bug": "x", "idea": 0.1}, 0.00002),
+        ({"bug": True, "idea": 0.1}, 0.00002),
+        ({"bug": 0.9, "idea": 0.1}, "free"),
+        ({"bug": 0.9, "idea": 0.1}, -1),
+    ],
+)
+def test_a_probability_or_a_cost_that_is_not_a_sound_number_stops(probabilities, cost):
+    answer = {"type": "choice", "choice": "bug", "probabilities": probabilities}
+    with pytest.raises(RuntimeError, match="shape"):
+        run(FakeService(reply(answer, cost=cost)))
+
+
+def test_a_reply_with_no_cost_and_no_probabilities_is_still_an_answer():
+    result, _ = run(FakeService(reply({"type": "choice", "choice": "bug"}, cost=None)))
+    assert result["choice"] == "bug"
+    assert result["probabilities"] is None and result["cost"] is None
+
+
 def test_a_dropped_connection_is_tried_again():
     answer = {"type": "choice", "choice": "bug"}
     service = FakeService(urllib.error.URLError("reset"), TimeoutError(), reply(answer))

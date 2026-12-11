@@ -18,7 +18,7 @@ import pandas as pd
 
 from dskit import settings
 from dskit.finetune.data import tokenize_frame
-from dskit.finetune.device import resolve_output_dir, show_path
+from dskit.finetune.device import detect_device, resolve_output_dir, show_path
 from dskit.finetune.evaluate import classification_metrics
 
 #: Settings used when the config leaves them out
@@ -32,6 +32,7 @@ DEFAULTS = {
     "LEARNING_RATE": 5e-5,
     "WEIGHT_DECAY": 0.01,
     "MAX_STEPS": None,
+    "DEVICE": "auto",
     "OUTPUT_DIR": "text-classifier",
     "SAVE": True,
 }
@@ -99,8 +100,8 @@ def train_classifier(
     Config keys (defaults in :data:`DEFAULTS`): ``BASE_MODEL``, ``TEXT_COLUMN``,
     ``LABEL_COLUMN``, ``LABEL_NAMES``, ``MAX_LENGTH``, ``EPOCHS``, ``BATCH_SIZE``,
     ``LEARNING_RATE``, ``WEIGHT_DECAY``, ``MAX_STEPS`` (most training steps to run),
-    ``OUTPUT_DIR`` (relative paths go under the output folder, ``DSKIT_OUTPUT_DIR``), and
-    ``SAVE``.
+    ``DEVICE`` (auto, cpu, or gpu; ``DSKIT_DEVICE`` overrides it), ``OUTPUT_DIR`` (relative
+    paths go under the output folder, ``DSKIT_OUTPUT_DIR``), and ``SAVE``.
     """
     from transformers import (
         DataCollatorWithPadding,
@@ -120,7 +121,8 @@ def train_classifier(
     checkpoints = output_dir / "checkpoints"
     steps = ceil(len(train_df) / config["BATCH_SIZE"]) * config["EPOCHS"]
     max_steps = config["MAX_STEPS"] if config["MAX_STEPS"] and config["MAX_STEPS"] < steps else -1
-    on_cpu = next(model.parameters()).device.type == "cpu"
+    # The trainer moves the model to a GPU when it finds one, unless it is told not to.
+    use_cpu = detect_device(config["DEVICE"]) == "cpu"
     args = TrainingArguments(
         output_dir=str(checkpoints),
         num_train_epochs=config["EPOCHS"],
@@ -138,7 +140,8 @@ def train_classifier(
         save_only_model=True,
         report_to="none",
         disable_tqdm=True,
-        dataloader_pin_memory=not on_cpu,
+        use_cpu=use_cpu,
+        dataloader_pin_memory=not use_cpu,
         seed=settings.SEED,
     )
     trainer = Trainer(
@@ -152,11 +155,14 @@ def train_classifier(
     )
     trainer.remove_callback(PrinterCallback)
     start = time.perf_counter()
-    trainer.train()
-    seconds = time.perf_counter() - start
-    if config["SAVE"]:
-        trainer.save_model(str(output_dir))
-    shutil.rmtree(checkpoints, ignore_errors=True)
+    try:
+        trainer.train()
+        seconds = time.perf_counter() - start
+        if config["SAVE"]:
+            trainer.save_model(str(output_dir))
+    finally:
+        # A run that stops early must not leave its checkpoints on disk.
+        shutil.rmtree(checkpoints, ignore_errors=True)
     return ClassifierRun(
         trainer.model, tokenizer, trainer, history_frame(trainer.state.log_history), seconds,
         show_path(output_dir),

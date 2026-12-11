@@ -29,6 +29,16 @@ def test_parse_label(answer, expected):
     assert llm.parse_label(answer) == expected
 
 
+def test_parse_label_and_score_answers_take_labels_with_capitals():
+    labels = ("Spam", "Ham")
+    assert llm.parse_label("spam.", labels) == "Spam"
+    assert llm.parse_label("HAM", labels) == "Ham"
+    assert llm.parse_label("positive", labels) is None
+    score = llm.score_answers(["spam", "Ham", "eggs"], ["Spam", "Spam", "Ham"], labels)
+    assert score["format_failures"] == 1
+    assert score["accuracy"] == pytest.approx(1 / 3)
+
+
 def test_score_answers_counts_format_failures_as_wrong():
     answers = ["positive", "Negative", "The review is positive", "negative"]
     truth = ["positive", "positive", "positive", "negative"]

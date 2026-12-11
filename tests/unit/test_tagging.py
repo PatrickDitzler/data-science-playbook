@@ -48,6 +48,86 @@ def test_build_prompt_lists_every_option_and_masks_contacts(taxonomy_path):
     assert "[email]" in prompt
 
 
+def test_the_subject_of_the_feedback_can_be_set(taxonomy_path):
+    table = tagging.load_taxonomy(taxonomy_path)
+    # The default wording is unchanged, so answers saved before still match their keys.
+    assert tagging.build_prompt("slow", table).startswith(
+        "Sort this feedback about a code editor into one theme and one subcategory."
+    )
+    assert "about a bank's phone app into" in tagging.build_prompt(
+        "slow", table, subject="a bank's phone app"
+    )
+    asked = []
+
+    def spy(text, instructions, options, **found):
+        asked.append(instructions)
+        return {**fake_decide(text, instructions, options), "choice": "Editor"}
+
+    tagging.decide_pair("tabs close", table, spy)
+    assert asked == [
+        "Which theme best describes this feedback about a code editor?",
+        "Which subcategory of the theme 'Editor' best describes this feedback about a code editor?",
+    ]
+    asked.clear()
+    tagging.decide_pair("tabs close", table, spy, subject="a bank's phone app")
+    assert all(question.endswith("about a bank's phone app?") for question in asked)
+
+
+def test_the_default_subject_keeps_the_saved_decisions_keys(tmp_path, taxonomy_path, monkeypatch):
+    monkeypatch.setenv("DSKIT_DECISIONS_API_KEY", "secret-key")
+    monkeypatch.delenv("DSKIT_DECISIONS_BASE_URL", raising=False)
+    monkeypatch.delenv("DSKIT_DECISIONS_MODEL", raising=False)
+    answers = tmp_path / "answers.csv"
+    tagging.tag(
+        ["the shell hangs"], taxonomy_path, answers, backend="decisions", decide=fake_decide
+    )
+    # The key as it was built when the subject was fixed in the questions.
+    old_questions = [
+        "Which theme best describes this feedback about a code editor?",
+        "Which subcategory of the theme '{theme}' best describes this feedback about a code editor?",
+    ]
+    name = (
+        tagging.decisions.describe()
+        + " at "
+        + tagging._short_hash(tagging.decisions.endpoint()["base_url"])
+    )
+    old_key = tagging.answer_key(
+        json.dumps([*old_questions, "the shell hangs"]), taxonomy_path, name
+    )
+    assert pd.read_csv(answers)["key"].tolist() == [old_key]
+    tagging.tag(
+        ["the shell hangs"], taxonomy_path, answers, backend="decisions", decide=fake_decide,
+        subject="a bank's phone app",
+    )  # fmt: skip
+    assert len(pd.read_csv(answers)) == 2  # another subject is another question
+
+
+def test_the_local_chat_model_is_loaded_once_for_all_batches(tmp_path, taxonomy_path, monkeypatch):
+    monkeypatch.delenv("DSKIT_LLM_BASE_URL", raising=False)
+    loads, seen = [], []
+
+    def fake_load(model_id):
+        loads.append(model_id)
+        return "the model", "the tokenizer"
+
+    def fake_ask_local(prompts, model_id, **options):
+        seen.append(options)
+        return ["Theme: Terminal\nSubcategory: shell\nQuote: shell"] * len(prompts)
+
+    monkeypatch.setattr(tagging.llm, "load_local", fake_load)
+    monkeypatch.setattr(tagging.llm, "ask_local", fake_ask_local)
+    answers = tmp_path / "answers.csv"
+    texts = [f"the shell hangs {i}" for i in range(5)]
+    tagging.tag(texts, taxonomy_path, answers, "m", batch_size=2, max_new_tokens=40)
+    assert loads == ["m"]  # three batches, one load
+    assert len(seen) == 3
+    assert all(options["model"] == "the model" for options in seen)
+    assert all(options["tokenizer"] == "the tokenizer" for options in seen)
+    # The loaded model is not part of the key: a second run asks nothing and loads nothing.
+    tagging.tag(texts, taxonomy_path, answers, "m", batch_size=2, max_new_tokens=40)
+    assert loads == ["m"] and len(seen) == 3
+
+
 def test_parse_answer_accepts_only_pairs_from_the_list(taxonomy_path):
     table = tagging.load_taxonomy(taxonomy_path)
     good = tagging.parse_answer("**Theme:** editor\nSubcategory: Tabs.\nQuote: tab closes", table)
