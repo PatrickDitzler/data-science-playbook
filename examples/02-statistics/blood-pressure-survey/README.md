@@ -15,9 +15,8 @@ The [notebook](notebook.ipynb) has every step and the full findings.
 
 ## Result
 Once age and sex are in the model, higher income goes with lower odds of a diagnosis.
-The odds ratio for the richest group ($200K+) against the poorest (under $10K) is 0.38, where 1 would mean the same odds.
-So the richest group has about 38% of the poorest group's odds, with a 95% confidence interval (range of believable values) of 0.36 to 0.40.
-The odds ratio and its interval are unweighted and ignore how the survey picked people, so the real uncertainty is wider.
+The richest group ($200K+) has about 38% of the odds of the poorest (under $10K): an odds ratio of 0.38, with a 95% confidence interval (range of believable values) of 0.36 to 0.40.
+Both numbers are unweighted and ignore how the survey picked people, so the real uncertainty is wider.
 Income adds little to prediction once age is known: the cross-validated ROC-AUC on the training part moves only from 0.763 to 0.769, where 0.5 is a coin flip.
 
 ## Files and data
