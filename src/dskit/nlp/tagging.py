@@ -90,10 +90,13 @@ def parse_answer(answer: str, taxonomy: pd.DataFrame) -> dict | None:
     return {"theme": pair[0], "subcategory": pair[1], "quote": found.get("quote", "")}
 
 
-def answer_key(text: str, taxonomy_path: str | Path, model: str) -> str:
-    """Return a short hash of the text, the taxonomy file, and the model name."""
+def answer_key(prompt: str, taxonomy_path: str | Path, model: str) -> str:
+    """Return a short hash of the prompt (which holds the text), the taxonomy file, and the model.
+
+    A changed text, prompt, taxonomy, or model gives a new key, so old answers are not reused.
+    """
     digest = hashlib.sha256()
-    for part in (str(text).encode("utf-8"), Path(taxonomy_path).read_bytes(), model.encode()):
+    for part in (str(prompt).encode("utf-8"), Path(taxonomy_path).read_bytes(), model.encode()):
         digest.update(hashlib.sha256(part).digest())
     return digest.hexdigest()[:16]
 
@@ -118,15 +121,14 @@ def tag(
     taxonomy = load_taxonomy(taxonomy_path)
     answers_path = Path(answers_path)
     name = llm.describe(model)
-    keys = [answer_key(text, taxonomy_path, name) for text in texts]
+    prompts = [build_prompt(text, taxonomy, max_chars) for text in texts]
+    keys = [answer_key(prompt, taxonomy_path, name) for prompt in prompts]
     saved = {}
     if answers_path.exists():
         old = pd.read_csv(answers_path, dtype=str, keep_default_na=False)
         saved = dict(zip(old["key"], old["answer"], strict=True))
     todo = list(dict.fromkeys(key for key in keys if key not in saved))
-    prompt_for = {
-        key: build_prompt(text, taxonomy, max_chars) for key, text in zip(keys, texts, strict=True)
-    }
+    prompt_for = dict(zip(keys, prompts, strict=True))
     answers_path.parent.mkdir(parents=True, exist_ok=True)
     for start in range(0, len(todo), batch_size):
         batch = todo[start : start + batch_size]

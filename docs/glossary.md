@@ -163,6 +163,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Large language model (LLM) / prompt:** a language model trained on a huge amount of text that answers written instructions. The prompt is the text you send it, such as an instruction followed by one review.
 - **Evaluation set (eval set):** a fixed set of examples with known right answers, chosen before you try any prompt or model. Every version is scored on the same items, so scores can be compared.
 - **Error analysis:** reading every miss by hand and sorting the misses into a few plain groups. The biggest group tells you which fix to try first.
+- **Taxonomy:** a fixed list of themes and subcategories, each with a one-line definition, that every item is sorted into. An "other" row catches items that fit nowhere, and a growing "other" share means the list needs a new entry.
 - **Format failure:** an answer a program cannot read because it is not in the required shape, such as a sentence where one word was asked for. Count it apart from wrong answers.
 
 ## Tools and set-up
