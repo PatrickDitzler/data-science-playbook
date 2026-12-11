@@ -17,7 +17,9 @@ id across versions while its members mostly stay the same), ``node_lineage`` (ho
 node of one version came from the last: same, new, split, merged, or dropped),
 ``flags`` (a person says an item's tag is wrong, and may name the right node),
 ``retag_queue`` (items similar to a flagged one, to tag again), and ``proposals``
-(splits, merges, and new nodes, applied as a new version, never in place).
+(splits, merges, and new nodes, applied as a new version, never in place). Version 5
+adds ``releases``, the product's release dates, so a question can ask about the time
+since a release.
 ``fields``, ``rules``, and ``settings`` are JSON text.
 """
 
@@ -33,7 +35,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SCHEMA = """
 CREATE TABLE documents (
     id             TEXT PRIMARY KEY,
@@ -171,6 +173,13 @@ CREATE TABLE IF NOT EXISTS proposals (
 """
 _STAGE_4_TABLES = {"taxonomy_versions", "taxonomy_nodes", "node_lineage", "flags",
                    "retag_queue", "proposals"}  # fmt: skip
+#: what version 5 adds: the product's releases, for questions such as "since the last release"
+SCHEMA_5 = """
+CREATE TABLE IF NOT EXISTS releases (
+    version     TEXT PRIMARY KEY,
+    released_on TEXT NOT NULL
+);
+"""
 TAG_COLUMNS = ("target", "target_id", "rank", "theme", "category", "subcategory",
                "confidence_theme", "confidence_category", "confidence_subcategory", "cost",
                "seconds")  # fmt: skip
@@ -195,7 +204,7 @@ def load(path: str | Path, documents: Iterable[dict], segments: Iterable[dict]) 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     with closing(connect(path)) as connection, connection:
-        connection.executescript(SCHEMA + SCHEMA_2 + SCHEMA_3 + SCHEMA_4)
+        connection.executescript(SCHEMA + SCHEMA_2 + SCHEMA_3 + SCHEMA_4 + SCHEMA_5)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.executemany(
             f"INSERT INTO documents VALUES ({', '.join('?' * len(_DOCUMENT_COLUMNS))})",
@@ -226,6 +235,8 @@ def upgrade(path: str | Path) -> int:
             connection.executescript(SCHEMA_3)
         if found < 4:
             connection.executescript(SCHEMA_4)
+        if found < 5:
+            connection.executescript(SCHEMA_5)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return SCHEMA_VERSION
 
@@ -375,3 +386,13 @@ def execute(path: str | Path, sql: str, params: Iterable = ()) -> None:
     """Run one statement that changes the store, such as marking a proposal applied."""
     with closing(connect(path)) as connection, connection:
         connection.execute(sql, list(params))
+
+
+def add_releases(path: str | Path, releases: Iterable[dict]) -> int:
+    """Store the product's releases, replacing any stored before; return how many."""
+    upgrade(path)
+    rows = [(row["version"], row["released_on"]) for row in releases]
+    with closing(connect(path)) as connection, connection:
+        connection.execute("DELETE FROM releases")
+        connection.executemany("INSERT INTO releases VALUES (?, ?)", rows)
+    return len(rows)

@@ -545,3 +545,124 @@ def simulate_flags(
         flags.append({"item_id": item, "disputed": disputed if isinstance(disputed, str)
                       else None, "correct": correct, "new_name": new_name})  # fmt: skip
     return flags
+
+
+# ---- stage 5: questions with known answers, for context packs ---------------------------
+
+#: Each question comes with the scorer's own reading of it, in the truth's terms. The
+#: parser never sees these readings.
+QUESTIONS = [
+    (
+        "What are the current pain points since the last release?",
+        {"since_release": "last", "kind": "problem"},
+    ),
+    (
+        "What are the most frequent requests in sales demos?",
+        {"source_type": "sales call", "kind": "request"},
+    ),
+    ("Which support tickets are slow to resolve?", {"source_type": "support ticket", "slow": True}),
+    (
+        "Which issues does support handle repeatedly, where a feature could cut the volume?",
+        {"source_type": "support ticket"},
+    ),
+    ("What do enterprise customers complain about?", {"segment": "enterprise", "kind": "problem"}),
+    ("What do small business customers ask for?", {"segment": "small business", "kind": "request"}),
+    (
+        "What do people want on the feedback board?",
+        {"source_type": "feature request", "kind": "request"},
+    ),
+    ("What comes up in customer interviews?", {"source_type": "customer interview"}),
+    ("What do survey answers mention?", {"source_type": "survey answer"}),
+    ("What does the team say in internal chat?", {"source_type": "internal message"}),
+    ("What came up after release 4.3?", {"after_release": "4.3"}),
+    (
+        "What billing problems do customers on the free plan have?",
+        {"plan": "free", "theme": "Account and billing", "kind": "problem"},
+    ),
+    ("What do people say about exports?", {"category": "Exports"}),
+    (
+        "What do phone support tickets raise in the last three months?",
+        {"source_type": "support ticket", "origin_channel": "phone", "last_days": 90},
+    ),
+    ("What are the problems with dashboards?", {"category": "Dashboards", "kind": "problem"}),
+    ("What do customers think about the weather in Lisbon?", {"unreadable": True}),
+]
+
+
+def _kinds(label: dict, bank: dict, path) -> set[str]:
+    """Return "problem" and or "request" for one of an item's true paths, from the item's
+    true signal sentences that use that subcategory's phrases."""
+    found = set()
+    if path and len(path) == 3:
+        for sentence in label["signal"]:
+            said = set(re.findall(r"[a-z]+", sentence.lower()))
+            for kind in ("problems", "requests"):
+                for phrase in bank[path[2]][kind]:
+                    words = set(re.findall(r"[a-z]+", phrase.lower()))
+                    if len(words & said) >= 0.7 * len(words):
+                        found.add(kind[:-1])
+    return found
+
+
+def expected_nodes(reading: dict, truth: dict, documents: list[dict], releases: list[dict],
+                   n: int = 3) -> list[str]:  # fmt: skip
+    """Return the ``n`` true subcategories most often raised by the items a question is
+    about, in the scorer's own reading of the question."""
+    from dskit.feedback import synth
+
+    if reading.get("unreadable"):
+        return []
+    bank = {row["subcategory"]: row for row in synth.taxonomy()}
+    when = {d["id"]: pd.Timestamp(d["created_at"]).tz_convert(None) for d in documents}
+    end = max(when.values()).normalize() + pd.Timedelta(days=1)
+    dates = [pd.Timestamp(r["released_on"]) for r in releases]
+    start = stop = None
+    if reading.get("since_release") == "last":
+        start = max(d for d in dates if d < end)
+    if "after_release" in reading:
+        at = [r["version"] for r in releases].index(reading["after_release"])
+        start, stop = dates[at], dates[at + 1] if at + 1 < len(dates) else None
+    if "last_days" in reading:
+        start = end - pd.Timedelta(days=reading["last_days"])
+    hours = pd.Series({d["id"]: d["fields"].get("time_to_resolve_hours") for d in documents
+                       if d["source_type"] == "support ticket"}, dtype=float)  # fmt: skip
+    slow = set(hours[hours >= hours.quantile(0.75)].index)
+    counts: Counter = Counter()
+    for doc in documents:
+        label = truth.get(doc["id"])
+        fields = doc["fields"]
+        checks = [
+            label is not None,
+            start is None or when[doc["id"]] >= start,
+            stop is None or when[doc["id"]] < stop,
+            reading.get("source_type") in (None, doc["source_type"]),
+            reading.get("origin_channel") in (None, doc["origin_channel"]),
+            reading.get("segment") in (None, fields.get("customer_segment")),
+            reading.get("plan") in (None, fields.get("customer_plan")),
+            not reading.get("slow") or doc["id"] in slow,
+        ]  # fmt: skip
+        if not all(checks):
+            continue
+        for path in (label["path"], label["second_path"]):
+            if not path or len(path) < 3:
+                continue
+            if reading.get("theme") not in (None, path[0]):
+                continue
+            if reading.get("category") not in (None, path[1]):
+                continue
+            if "kind" in reading and reading["kind"] not in _kinds(label, bank, path):
+                continue
+            counts[path[2]] += 1
+    return [node for node, _ in counts.most_common(n)]
+
+
+def pack_scores(listed: list[str], expected: list[str], tokens: int, budget: int) -> dict:
+    """Return how many expected nodes a pack lists, whether it lists the first, and
+    whether it stayed within its budget."""
+    found = len(set(listed) & set(expected))
+    return {
+        "expected found": found,
+        "share found": found / len(expected) if expected else None,
+        "first found": bool(expected) and expected[0] in listed,
+        "within budget": tokens <= budget,
+    }

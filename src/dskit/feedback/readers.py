@@ -232,6 +232,17 @@ READERS: dict[str, Callable[[Path, _Accounts], tuple[list, list]]] = {
 }
 
 
+def read_releases(exports: str | Path) -> list[dict]:
+    """Return the product's releases, oldest first: ``{"version", "released_on"}``."""
+    path = Path(exports) / "releases.csv"
+    if not path.exists():
+        return []
+    with open(path, encoding="utf-8", newline="") as handle:
+        rows = [{"version": row["version"], "released_on": row["released_on"]}
+                for row in csv.DictReader(handle)]  # fmt: skip
+    return sorted(rows, key=lambda row: row["released_on"])
+
+
 def read_all(exports: str | Path) -> tuple[list[dict], list[dict]]:
     """Return every document and segment from the exports folder, tool by tool."""
     exports = Path(exports)

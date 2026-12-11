@@ -22,17 +22,23 @@ What works today:
 - Flags on wrong tags: the latest correction wins for its item and is mapped forward through merges and splits to later versions, corrections retrain the tagger, similar items are queued to be tagged again, and repeated flags propose a split, a merge, or a new node, applied as a new version.
 - A simulated person who flags wrong tags, to measure how much the flags correct.
 - A page in the app, Feedback flags, that browses a small invented world by source and node and lets you flag a tag.
+- Summary tables and context packs read from the store: counts by node with their change, counts by source and segment, help desk measures, and one text block within a token budget that says what was asked, how it was read, what matched, and what it leaves out.
+- A small phrase parser from a plain question to filters, with no chat model, that says which words it ignored.
+- 16 questions with known answers, one of them unreadable on purpose, scored against a pack of the most recent passages and against the nodes most common overall.
 
 What is not built yet:
 - Runs of the decisions model and a hosted chat model, which need keys.
-- Small context packs that give a language model what a product team needs without filling its context window.
 - A language model channel for marking passages, and a near-duplicate check that compares meaning rather than words.
+- A chat model that reads questions or names the found nodes; both have a place to plug in.
+- An app page for context packs.
 
 The aim is to take feedback from many tools, put it in one format, tag it, and serve a small, well-chosen pack of it to a language model.
 The [notebook](notebook.ipynb) makes the data and loads it (stage 1), then cleans it, splits it into passages, marks the passages worth tagging, and scores each step against the truth (stage 2).
 It then tags every passage, rolls the tags up to items, and compares the tagging channels (stage 3).
 The taxonomy the channels read in stage 3 is the invented world's own, written to a file with a definition per node as if a person had supplied it.
 Stage 4 finds a taxonomy from the text instead, tags against it with no true labels, and measures how much flags on wrong tags correct.
+Stage 5 answers questions with summary tables and context packs within a token budget.
+It reads the stage 3 tags, not the found taxonomy, which is too weak to answer questions with; the tagging run and its taxonomy are arguments, so a better taxonomy can be swapped in later.
 The cleaning rules were written by reading these invented exports, so they fit these invented formats only; real exports need their own rules.
 
 ## What you'll learn
@@ -44,6 +50,7 @@ The cleaning rules were written by reading these invented exports, so they fit t
 - How to put several tagging channels behind one interface, roll passage tags up to items, and keep every run so a stopped run resumes.
 - How accuracy grows with the number of labeled items, and how to set a cost next to it.
 - How to find a taxonomy by clustering, keep node ids stable across versions, and score a found tree against a true one with purity and the adjusted Rand index.
+- How to turn a question into filters with readable rules, keep a pack within a token budget, and check it against a baseline on questions with known answers.
 - How to let people's corrections win over a model, feed them back as weighted training examples, and change a taxonomy only by making a new version.
 - How a cue-rule [baseline](../../../docs/glossary.md#splitting-and-validation) compares with a [TF-IDF](../../../docs/glossary.md#patterns-time-and-text) classifier tuned by [cross-validation](../../../docs/glossary.md#splitting-and-validation) and scored once on a [holdout](../../../docs/glossary.md#splitting-and-validation).
 
@@ -108,11 +115,45 @@ Most true subcategories have no found node to point at, so 521 of the 1,600 flag
 Applying the new nodes they propose leaves accuracy at 0.281, and applying every split and merge as well goes with lower accuracy, 0.266.
 Every flag, version, and proposal is kept in the store, and no version is changed in place.
 
+### Stage 5: context packs
+**At a budget of 600 rough tokens, the packs list 44 of the 45 expected nodes for the 15 readable questions of 16, against 16 for a pack of the most recent passages and 38 for the nodes most common over all items, which ignore the question.**
+Charts, data loss, and invoice details, the most common issues in the invented world, are the answer to 10 of the 15 questions.
+The packs and the most common nodes differ most on the questions whose topic narrows the items: billing on the free plan, exports, and dashboards.
+
+| budget, rough tokens | expected | pack | most recent passages | most common overall | packs within budget |
+|---|---|---|---|---|---|
+| 300 | 45 | 26 | 16 | 21 | 16 of 16 |
+| 600 | 45 | 44 | 16 | 38 | 16 of 16 |
+| 1,200 | 45 | 44 | 26 | 39 | 16 of 16 |
+
+| question | items | raw documents | cleaned passages | pack, budget 600 |
+|---|---|---|---|---|
+| pain points since the last release | 343 | 48,380 | 22,689 | 453 |
+| requests in sales demos | 106 | 43,359 | 11,603 | 461 |
+| support tickets slow to resolve | 889 | 142,421 | 48,882 | 468 |
+| issues support handles repeatedly | 4,500 | 449,535 | 197,680 | 559 |
+
+The one miss: for requests in sales demos, the pack lists PDF export and rate limits but not data loss.
+The parser ignored "feature", "cut", and "volume" in the question about repeated support issues, "team" in the one about internal chat, and "raise" in the one about phone tickets, and the packs say so; a question about the weather in Lisbon cannot be read, and its pack says that too.
+The questions were written by the same hand as the parser's phrases, so it reads them better than it would read questions from other people.
+No embeddings, vector database, or knowledge graph are used.
+Embeddings would be worth adding when questions use words the feedback does not, a vector database only once the passages no longer fit in memory, and a knowledge graph if questions start to follow links between customers, tickets, and releases.
+
+### Where the whole experiment stands
+- **What works:** the invented world, the readers, the store, cleaning, and marking run end to end and are measured against a planted truth.
+  Word and character n-grams tag well when they have labels, at 0.913 path accuracy with 5,088 items drawn for labels.
+  Context packs built on those tags answer most questions within a small budget, and say what they leave out.
+- **What does not:** the taxonomy found without labels matches the true one poorly, worst at the top, and tagging against it reaches 0.372 path accuracy.
+  Flags on wrong tags lifted subcategory accuracy from 0.253 to 0.281, about as much as random correct labels.
+  The small local chat model answers outside the taxonomy or picks the first node in the list.
+- **What has never been run:** the decisions model and a hosted chat model, which need keys, and a rewrite of the invented text by a language model.
+- **What this cannot tell you:** every number comes from invented text built from templates, which is more regular than what people write, so real feedback would likely score lower at every stage.
+
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Code: `dskit.feedback`: `synth` makes the world, `readers` reads each tool, `store` keeps the records, `clean` cleans and splits, `signal` marks passages, `tag` tags them, `taxonomy` finds a taxonomy, `flags` handles flags and proposals, `browse` builds the app page's store, and `score`, the only module that reads the truth, measures them and simulates the flags.
-- App page: Feedback flags builds a world of 300 invented items once, then reads and writes only its store.
+- Code: `dskit.feedback`: `synth` makes the world, `readers` reads each tool, `store` keeps the records, `clean` cleans and splits, `signal` marks passages, `tag` tags them, `taxonomy` finds a taxonomy, `flags` handles flags and proposals, `browse` builds the app page's store, `context` answers questions with tables and packs, and `score`, the only module that reads the truth, measures them, simulates the flags, and holds the questions with known answers.
   The chat channels reuse `dskit.nlp.tagging`, `dskit.llm`, and `dskit.decisions`.
+- App page: Feedback flags builds a world of 300 invented items once, then reads and writes only its store.
 - Data: invented by `dskit.feedback.synth` with a fixed seed: Quillmere, a made-up company with a planning app, its customers, and its tools.
   No real company, product, tool, or person is named, and every address ends in `.example`.
   The exports, the truth file, and the store go to `data/outputs/feedback_context/`, which git ignores, so nothing generated is committed.
