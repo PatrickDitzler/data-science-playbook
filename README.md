@@ -5,8 +5,9 @@ This playbook shows how to get an answer and how to tell whether to trust it.
 
 It has four parts:
 
-- 35 worked examples.
+- 36 worked examples.
   Each one starts with a real question, uses real data, and ends by saying what the result means.
+  One exception: the [feedback context pipeline](examples/13-experimental/feedback-context-pipeline/) is an experiment and a work in progress, built on invented data, and it may change without notice.
 - 34 templates.
   Copy one, point it at your own data, and change one settings cell.
 - A small app with seven pages.
