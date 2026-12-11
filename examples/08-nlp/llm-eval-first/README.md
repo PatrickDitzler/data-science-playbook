@@ -33,7 +33,8 @@ Once you compare several models or prompts on these 100, they act as a [validati
 - Results: [`metrics.json`](metrics.json), written only by `poe build` with the local model.
 - Read more: Hamel Husain's [Your AI product needs evals](https://hamel.dev/blog/posts/evals/) and [field guide](https://hamel.dev/blog/posts/field-guide/), [applied-llms.org](https://applied-llms.org/), and Eugene Yan's [task-specific LLM evals](https://eugeneyan.com/writing/evals/).
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
-  You need the optional `finetune` dependency group (`uv sync --all-extras`), and both models must already be in the cache.
+  You need the optional `finetune` extra (`uv sync --inexact --extra finetune`).
+  A FAST-mode check skips this notebook until both models are in the cache.
 
 ## Terms
 [LLM and prompt](../../../docs/glossary.md#patterns-time-and-text), [eval set](../../../docs/glossary.md#patterns-time-and-text), [error analysis](../../../docs/glossary.md#patterns-time-and-text), [format failure](../../../docs/glossary.md#patterns-time-and-text), [baseline](../../../docs/glossary.md#splitting-and-validation), [TF-IDF](../../../docs/glossary.md#patterns-time-and-text), [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), [Wilson interval](../../../docs/glossary.md#statistics), [McNemar's test](../../../docs/glossary.md#statistics), [FAST mode](../../../docs/glossary.md#data-and-set-up)

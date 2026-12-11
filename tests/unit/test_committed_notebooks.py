@@ -14,13 +14,16 @@ import pytest
 
 from dskit import nbrun, settings
 
-BUILT = [path for path in nbrun.notebook_sources() if path.with_suffix(".ipynb").exists()]
+SOURCES = nbrun.notebook_sources()
+BUILT = [path for path in SOURCES if path.with_suffix(".ipynb").exists()]
 METRICS = sorted(settings.ROOT.glob("examples/*/*/metrics.json"))
 
 #: a number worth checking: has a decimal point, or has 3+ digits (commas allowed)
 QUOTED_RE = re.compile(r"(?<![\w.])(\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,})(?!\w)")
 NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?(?:e[-+]\d+)?")
 YEAR_RE = re.compile(r"(19|20)\d\d")
+#: HTML markup: style and script blocks with their content, then any other tag
+MARKUP_RE = re.compile(r"<(style|script)\b.*?</\1>|<[^>]+>", re.DOTALL | re.IGNORECASE)
 
 
 def _id(path):
@@ -32,15 +35,34 @@ def _load(source):
 
 
 def _output_numbers(notebook: dict) -> list[str]:
-    """Every number printed by the notebook: streams, plain text, and HTML tables."""
+    """Every number printed by the notebook: streams, plain text, and HTML tables.
+
+    HTML markup is dropped first, so a number inside a tag, such as a border width, does
+    not count as printed.
+    """
     chunks = []
     for cell in notebook["cells"]:
         for output in cell.get("outputs", []):
             chunks.append("".join(output.get("text", [])))
             for mime, value in output.get("data", {}).items():
                 if mime.startswith("text/"):
-                    chunks.append(value if isinstance(value, str) else "".join(value))
+                    text = value if isinstance(value, str) else "".join(value)
+                    chunks.append(MARKUP_RE.sub(" ", text) if mime == "text/html" else text)
     return NUMBER_RE.findall("\n".join(chunks))
+
+
+def test_numbers_inside_html_markup_do_not_count_as_printed():
+    html = (
+        "<style scoped>.dataframe td { padding: 7px; }</style>"
+        '<table border="3" class="dataframe"><tr><td colspan="2">0.25</td></tr></table>'
+    )
+    notebook = {"cells": [{"outputs": [{"data": {"text/html": [html], "text/plain": "x 12"}}]}]}
+    assert sorted(_output_numbers(notebook)) == ["0.25", "12"]
+
+
+def test_every_notebook_source_has_a_built_notebook():
+    missing = [_id(path) for path in SOURCES if not path.with_suffix(".ipynb").exists()]
+    assert not missing, f"sources with no .ipynb beside them: {missing}. Run uv run poe build"
 
 
 def _decimals(text: str) -> int:

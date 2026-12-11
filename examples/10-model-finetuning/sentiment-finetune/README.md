@@ -31,7 +31,8 @@ The model is trained once, with one seed, so the intervals do not show how much 
   Nothing is uploaded.
 - Results: [`metrics.json`](metrics.json), written only by `poe build` and read by other notebooks.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
-  You need the optional `finetune` dependency group (`uv sync --all-extras`), and the base model must already be in the cache.
+  You need the optional `finetune` extra (`uv sync --inexact --extra finetune`).
+  A FAST-mode check skips this notebook until the base model is in the cache.
 
 ## Terms
 [pretrained model and fine-tuning](../../../docs/glossary.md#patterns-time-and-text), [token](../../../docs/glossary.md#patterns-time-and-text), [validation set](../../../docs/glossary.md#splitting-and-validation), [baseline](../../../docs/glossary.md#splitting-and-validation), [TF-IDF](../../../docs/glossary.md#patterns-time-and-text), [logistic regression](../../../docs/glossary.md#fitting), [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), [confidence interval](../../../docs/glossary.md#statistics), [p-value](../../../docs/glossary.md#statistics), [LIME](../../../docs/glossary.md#fitting), [seed](../../../docs/glossary.md#data-and-set-up), [CPU / GPU](../../../docs/glossary.md#tools-and-set-up), [FAST mode](../../../docs/glossary.md#data-and-set-up)

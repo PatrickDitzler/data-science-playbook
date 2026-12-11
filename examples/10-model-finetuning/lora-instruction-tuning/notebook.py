@@ -396,8 +396,9 @@ print(json.dumps({"before": metrics["before"], "after": metrics["after"]}, inden
 #   76.4%) to **82.5%** (76.6% to 87.1%), against 50% for always guessing one label. On
 #   the same 200 reviews that is a gain of 12.0 percentage points (interval 5.4 to 18.6,
 #   McNemar p < 0.001), so it is very unlikely to be luck.
-# * **The base model leans positive.** It says positive in 128 of its 200 answers,
-#   while only half the reviews are positive.
+# * **The base model leans positive.** Of its 200 answers, 128 are a readable
+#   "positive", and a few of the unreadable ones say positive too, while only half the
+#   reviews are positive.
 # * **The adapter is balanced.** It gets 82 of 100 negative reviews and 83 of 100
 #   positive ones right. So training also removed the lean toward positive.
 # * **A bag of words trained on the same reviews ties with the adapter.** TF-IDF plus
