@@ -638,18 +638,19 @@ plt.show()
 #   whole year, so it would let the models see end-of-year information.
 # * **A tree model leans almost entirely on the first-term grade.** In gradient boosting
 #   after term 1 (test RMSE 2.70; cross-validation 2.75 against 2.77 for linear
-#   regression), SHAP gives `G1` 69% of all credit. On average `G1` moves a prediction
-#   by 3.27 grade points, and past failures come second (0.46). Permutation importance
-#   agrees on `G1`, the only input whose rise stands clear of the shuffle spread. The
-#   other inputs are too close to rank.
+#   regression), SHAP gives `G1` 68% of all credit. On average `G1` moves a prediction
+#   by 3.23 grade points, and past failures come second (0.45). Permutation importance
+#   agrees on `G1`: shuffling it raises test RMSE by 3.15 points, with a spread of 0.34
+#   from shuffle to shuffle. No other rise stands clear of its spread.
 # * **The other inputs barely matter to the tree model.** Shuffling any input other than
-#   `G1` raises test RMSE by under 0.08 points. Flipping `school` changes no
+#   `G1` raises test RMSE by at most 0.07 points, and each of those rises has a spread
+#   of 0.02 to 0.07. So they are too close to rank. Flipping `school` changes no
 #   prediction (0.00 points), so any `school` weight from LIME is sampling noise.
-# * **For one student, SHAP and LIME agree only on the two largest inputs.** The model
+# * **For one student, SHAP and LIME agree on the top three inputs, not on sizes.** The model
 #   predicts 9.82, slightly under the pass mark, and the final grade was 6. A `G1` of 8
-#   pulls the prediction down (SHAP -2.33, LIME -6.63), and school support pushes it up
-#   (1.32 and 0.92). Below that they differ: LIME gives age 0.82 (0.73 to 0.90 across
-#   seeds), SHAP only 0.27.
+#   pulls the prediction down (SHAP -1.95, LIME -6.63), and school support pushes it up
+#   (1.22 and 0.92). Age comes third in both, but LIME gives it 0.82 (0.73 to 0.90 across
+#   seeds) and SHAP only 0.28.
 # * **This explains the model, not the world.** A contribution is not a cause: the model
 #   adds points for school support, but that does not mean support raises grades. In the
 #   exploration plots, past class failures are the clearest signal outside grades. These

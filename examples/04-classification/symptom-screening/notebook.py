@@ -104,50 +104,38 @@ for column in covid.iloc[:, 2:].columns:
 
 # %% [markdown]
 # Drop the few tests whose result is `other` (neither positive nor negative). Then look
-# at how the tests change from week to week: how many there are, the positive share,
-# what is missing, and how often positives report any symptom. This table covers every
-# week, the last ones included, because it is the reason to split by date. No model
-# setting is chosen from it.
+# at how the tests change from week to week: how many there are and what is missing.
+# This table covers every week, the last ones included, so it leaves out the test
+# result. The result is first looked at after the split by date.
 
 # %%
 covid = covid[covid["Corona"] != "other"].copy()
 covid["Test_date"] = pd.to_datetime(covid["Test_date"], format="%d-%m-%Y")
 
 symptom_cols = ["Cough_symptoms", "Fever", "Sore_throat", "Shortness_of_breath", "Headache"]
-any_symptom = covid[symptom_cols].astype(str).eq("True").any(axis=1)
-is_positive = covid["Corona"] == "positive"
 week = covid["Test_date"].dt.to_period("W").rename("week")
 
 pd.DataFrame(
     {
         "tests": covid.groupby(week).size(),
-        "positive share": is_positive.groupby(week).mean(),
         "share missing age": covid["Age_60_above"].isna().groupby(week).mean(),
         "share missing sex": covid["Sex"].isna().groupby(week).mean(),
-        "positives with any symptom": any_symptom[is_positive].groupby(week[is_positive]).mean(),
     }
 )
 
 # %%
 complete = covid.dropna()
 dates_with_age = covid.loc[covid["Age_60_above"].notna(), "Test_date"]
-print(f"positive share, all tests:             {is_positive.mean():.1%}")
-print(f"positive share, tests with no gaps:    {(complete['Corona'] == 'positive').mean():.1%}")
 print(f"tests that dropping incomplete rows would remove: {1 - len(complete) / len(covid):.0%}")
 print(f"age recorded only from {dates_with_age.min():%d %b} to {dates_with_age.max():%d %b}")
 
 # %% [markdown]
-# Three things change over the weeks.
+# Age is missing for whole stretches of dates, not for particular people. So "age
+# unknown" mostly tells you the test date.
 #
-# * The positive share falls in the last weeks.
-# * Age is missing for whole stretches of dates, not for particular people. So "age
-#   unknown" mostly tells you the test date.
-# * The share of positives who report any symptom falls too. This suggests symptoms
-#   were recorded less fully for later tests.
-#
-# Dropping incomplete rows would remove half the tests and raise the positive share.
-# It would also remove whole weeks, including the most recent ones. Every precision
-# figure would then describe a filtered stretch of time, not the people who get tested.
+# Dropping incomplete rows would remove half the tests. It would also remove whole
+# weeks, including the most recent ones. Every precision figure would then describe a
+# filtered stretch of time, not the people who get tested.
 #
 # Keep the rows instead. Give sex an explicit "unknown" level: a 0/1 column that says
 # the answer is missing. Leave age out of the model. It is missing for every test in the
@@ -225,8 +213,9 @@ pd.DataFrame(
 
 # %% [markdown]
 # The validation and test weeks have a lower positive share than the training weeks.
-# Fewer of their positives report any symptom. A model learns from the training weeks,
-# so expect it to do worse on later weeks than a random split would suggest.
+# Fewer of their positives report any symptom, which suggests symptoms were recorded
+# less fully for later tests. A model learns from the training weeks, so expect it to
+# do worse on later weeks than a random split would suggest.
 
 # %% [markdown]
 # ## Explore the training weeks
@@ -596,8 +585,8 @@ test_comparison
 #   honest one. Precision falls partly because positives are rarer in later weeks, so
 #   compare recall.
 # * **Missing age marks dates, not people.** Age is recorded only from 17 March to 14
-#   April. Dropping incomplete rows would remove 50% of tests and raise the positive
-#   share from 5.4% to 7.8%. So the model leaves age out and keeps the rows.
+#   April. Dropping incomplete rows would remove 50% of tests, whole weeks among
+#   them. So the model leaves age out and keeps the rows.
 # * **Accuracy hides the misses.** Always saying "negative" scores 97.3% accuracy on the
 #   validation weeks, and the unweighted network scores 97.3% too. But the network
 #   misses 1,404 of the 1,414 positive tests.
