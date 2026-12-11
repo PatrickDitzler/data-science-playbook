@@ -115,6 +115,11 @@ with controls(), st.form("settings", border=False):
         "Simulated measurements of a swing slowed by friction, so the truth is known. "
         "Each setting trains in a few seconds and is remembered."
     )
+    if settings.FAST:
+        st.warning(
+            "FAST mode is on, so the networks train for only 200 steps. "
+            "The numbers on this page are not results."
+        )
 
 trained = train(n_measurements, noise, weight, t_end, settings.FAST)
 errors = trained["errors"]["error beyond the data"]
@@ -169,7 +174,8 @@ with results():
         )
     with friction_tab:
         st.markdown(
-            "Pretend you do not know the friction. The PINN learns it as one more number while "
+            "Pretend you do not know the friction, but still know how fast the swing goes back "
+            "and forth. The PINN learns it as one more number while "
             "it fits the measurements, starting from a guess of 1. It uses your settings above. "
             "With the physics weight at 0 the friction cannot be learned, so it uses 0.01 then."
         )
