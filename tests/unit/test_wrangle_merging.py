@@ -134,7 +134,7 @@ def test_lookups_on_synthetic_catalog():
 def test_key_coverage(small):
     coverage = merging.key_coverage(small["sets"], small["themes"], "theme_id", "id")
     assert coverage == {"left_rows": 4, "matched_share": 1.0, "unmatched_keys": 0,
-                        "right_key_unique": True}  # fmt: skip
+                        "left_missing_keys": 0, "right_key_unique": True}  # fmt: skip
     coverage = merging.key_coverage(
         small["inventory_minifigs"], small["inventories"], "inventory_id", "id"
     )
@@ -186,3 +186,24 @@ def test_split_and_encode_letters():
         assert np.allclose(out.iloc[:, i].dropna(), expected)
     with pytest.raises(ValueError):
         merging.split_and_encode_letters(codes, "EN", ["a"])
+
+
+def test_key_coverage_counts_left_rows_with_a_missing_key():
+    left = pd.DataFrame({"key": [1, np.nan, np.nan, 9]})
+    right = pd.DataFrame({"key": [1, np.nan], "name": ["one", "blank"]})
+    coverage = merging.key_coverage(left, right, "key")
+    assert coverage["left_missing_keys"] == 2
+    _, log = merging.chain_merge({"left": left, "right": right}, "left", [
+        {"table": "right", "left_on": "key"}])  # fmt: skip
+    assert log["left_missing_keys"].tolist() == [0, 2]
+
+
+def test_normalize_names_trims_and_accepts_number_columns():
+    tables = {" My Sheet ": pd.DataFrame(columns=[" Full Name ", 2020])}
+    out = merging.normalize_names(tables)
+    assert list(out["my_sheet"].columns) == ["full_name", "2020"]
+
+
+def test_split_and_encode_letters_rejects_a_code_of_the_wrong_length():
+    with pytest.raises(ValueError, match="'EN' has 2 letters"):
+        merging.split_and_encode_letters(pd.Series(["EN"]), "ENFP", list("abcd"))
