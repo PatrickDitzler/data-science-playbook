@@ -432,8 +432,8 @@ pd.DataFrame(density_rows)
 #   and correlated noise 0.95, so stable slices can come from column shapes alone.
 # * **Membership depends on scaling.** Logging income and years before z-scoring gives
 #   segments that agree with the plain run only at an adjusted Rand index of 0.462. That
-#   is about halfway between chance (0) and the same groups (1), and the silhouette is
-#   lower too (0.232 against 0.31). Pick the scaling before naming segments.
+#   is about halfway between chance (0) and the same groups (1). Pick the scaling before
+#   naming segments.
 # * **Ward clustering matches two segments well.** The standard-raise and high-raise
 #   groups match both ways: 80.1% and 98.4% one way, 95.5% and 83.9% back.
 # * **Ward matches the other two segments loosely.** 83.7% of long-tenure leaders land

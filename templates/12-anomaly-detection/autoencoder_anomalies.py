@@ -105,11 +105,22 @@ pd.set_option("display.precision", 3)
 df = load_table(CONFIG["DATA"])
 if CONFIG["ROWS"]:
     df = df.query(CONFIG["ROWS"])
-if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
-    df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
-df = df.reset_index(drop=True)
+# Put the rows in random order, cut to MAX_ROWS. The validation rows are the last 10%,
+# so in a table sorted by date or type they would otherwise be unlike the rest.
+n_rows = min(len(df), CONFIG["MAX_ROWS"] or len(df))
+df = df.sample(n=n_rows, random_state=settings.SEED).reset_index(drop=True)
 
-features = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number").dropna(axis=1)
+numbers = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number")
+# A column with a missing value cannot be scored, so it is left out. Check the names.
+features = numbers.dropna(axis=1)
+left_out = [column for column in numbers.columns if column not in features.columns]
+if left_out:
+    print(f"columns left out because they have missing values: {left_out}")
+if features.shape[1] == 0:
+    raise ValueError(
+        "Every number column has a missing value, so no column is left to score. Fill "
+        "the gaps in your data, or remove the rows that have them, then run this again."
+    )
 labels = None
 if CONFIG["CHECK_COLUMN"]:
     labels = (df[CONFIG["CHECK_COLUMN"]] == CONFIG["CHECK_VALUE"]).astype(int).to_numpy()
@@ -201,6 +212,12 @@ overlap
 # %%
 if labels is None:
     print("no labels: check the flagged rows by hand instead")
+    found = None
+elif labels.sum() == 0:
+    print(
+        "No known anomaly is in these rows, so there is nothing to count. Raise MAX_ROWS, "
+        "or check CHECK_COLUMN and CHECK_VALUE."
+    )
     found = None
 else:
     found = check_methods(labels, scores)

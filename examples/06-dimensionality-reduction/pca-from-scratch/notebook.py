@@ -38,6 +38,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.decomposition import PCA
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold, cross_val_score
@@ -230,7 +231,8 @@ plt.show()
 # ### Is the size score worth it?
 #
 # Compare three models. One uses the size score. One uses weight alone, the simplest
-# rival. One uses all four columns. Score each on the cars it was fitted on (in sample).
+# rival. One uses all four columns. The first row of the table is the baseline, which
+# always guesses the average mpg. Score each on the cars it was fitted on (in sample).
 # Then score each by [cross-validation](../../../docs/glossary.md#splitting-and-validation). It splits the cars into parts called folds. Each
 # fold takes a turn as unseen test cars while the model fits on the rest. Scaling and
 # PCA are refitted inside each fold, so the held-out cars never help build the score.
@@ -240,13 +242,15 @@ plt.show()
 #
 # [R-squared](../../../docs/glossary.md#scores-for-predicting-numbers) is the share of the spread in mpg the model explains.
 # [RMSE](../../../docs/glossary.md#scores-for-predicting-numbers) (root mean squared error) is the typical size of a prediction error, in
-# mpg.
+# mpg. The last column is the standard deviation (SD) of the RMSE across the folds: how
+# much the score moves from one fold to the next.
 
 # %%
 print("rows sorted by model year:", cars["model_year"].is_monotonic_increasing)
 folds = KFold(n_splits=settings.CV_FOLDS, shuffle=True, random_state=settings.SEED)
 size_score_model = make_pipeline(StandardScaler(), PCA(n_components=1), LinearRegression())
 models = {
+    "baseline (always the average)": (car_columns, DummyRegressor()),
     "size score (PC1 of four)": (car_columns, size_score_model),
     "weight alone": (["weight"], make_pipeline(StandardScaler(), LinearRegression())),
     "all four columns": (car_columns, make_pipeline(StandardScaler(), LinearRegression())),
@@ -259,8 +263,8 @@ for name, (columns, pipeline) in models.items():
     rows[name] = {
         "R-squared (in sample)": r2_score(mpg, fitted.predict(cars[columns])),
         f"RMSE ({settings.CV_FOLDS}-fold CV, shuffled)": cv_rmse.mean(),
+        "SD of RMSE across folds": cv_rmse.std(ddof=1),
     }
-print(f"standard deviation of mpg: {mpg.std(ddof=1):.3f}")
 pd.DataFrame(rows).T
 
 # %% [markdown]
@@ -286,11 +290,12 @@ pd.DataFrame(rows).T
 # * **The size score is not better than weight alone.** It explains 69.0% of the spread
 #   in mpg (R-squared), against 69.3% for weight alone and 70.8% for all four columns.
 #   With shuffled 5-fold cross-validation the RMSE is 4.36, 4.34, and 4.28 mpg, against
-#   7.81 (the standard deviation of mpg) for always guessing the average. So each model
-#   misses a new car's fuel economy by about 4 mpg, and weight alone is the simplest.
+#   7.80 for the baseline that always guesses the average. So each model misses a new
+#   car's fuel economy by about 4 mpg, and weight alone is the simplest.
 # * **A combined score earns its place only for another reason.** The gaps between the
-#   three models are small. Build a combined score only when you need one number for
-#   something else, such as a plot.
+#   three models are smaller than the spread of each RMSE across the folds (0.32 to
+#   0.37 mpg), so the three are a tie. Build a combined score only when you need one
+#   number for something else, such as a plot.
 # * **Two details matter when you write PCA by hand.** Use the same `ddof` for z-scores
 #   and `np.cov`, or every eigenvalue is off by the same small factor. Use
 #   `np.linalg.eigh` for a covariance matrix: it returns real numbers, but in ascending

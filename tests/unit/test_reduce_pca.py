@@ -90,3 +90,28 @@ def test_plots_return_axes(cars):
     assert ax.get_legend().get_title().get_text() == "origin"
     ax = pca.embedding_scatter(result.scores, axis_prefix="PC")
     assert ax.get_xlabel() == "PC 1"
+
+
+def test_standardize_names_columns_that_cannot_be_scaled(cars):
+    constant = cars[COLS].assign(flat=1.0)
+    with pytest.raises(ValueError, match=r"same value in every row: \['flat'\]"):
+        pca.standardize(constant)
+    with pytest.raises(ValueError, match=r"same value in every row: \['x4'\]"):
+        pca.pca_from_scratch(constant.to_numpy())
+    gaps = cars[COLS].copy()
+    gaps.iloc[0, 1] = np.nan
+    with pytest.raises(ValueError, match=r"missing values: \['horsepower'\]"):
+        pca.pca_from_scratch(gaps)
+    with pytest.raises(ValueError, match=r"missing values: \['x1'\]"):
+        pca.standardize(gaps.to_numpy())
+
+
+def test_eigenvalues_are_never_below_zero():
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        base = rng.normal(size=(50, 2))
+        # Two columns repeat the others, so two spreads are zero up to rounding.
+        redundant = np.column_stack([base, base[:, 0] * 2, base[:, 0] + base[:, 1]])
+        result = pca.pca_from_scratch(redundant)
+        assert (result.eigenvalues >= 0).all()
+        assert (result.explained_variance_ratio >= 0).all()

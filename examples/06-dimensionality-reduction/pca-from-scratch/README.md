@@ -15,7 +15,7 @@ This is an optional deep dive: it shows how a method works inside, and you do no
 ## Result
 The size score is not better than weight alone at predicting fuel economy.
 It explains 69.0% of the spread in mpg (R²), against 69.3% for weight alone and 70.8% for all four car columns.
-Each model misses a new car by about 4 mpg (RMSE 4.36, 4.34, and 4.28), against 7.81 for always guessing the average.
+Each model misses a new car by about 4 mpg (RMSE 4.36, 4.34, and 4.28), against 7.80 for a baseline that always guesses the average.
 The gaps are small, so build a combined score only when you need one number for another reason.
 
 ## Files and data

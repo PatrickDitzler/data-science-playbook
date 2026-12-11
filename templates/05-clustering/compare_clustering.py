@@ -60,14 +60,18 @@ CONFIG = {
 
 # %%
 import matplotlib.pyplot as plt
+import numpy as np
 
 from dskit import settings
 from dskit.cluster import segmentation
 from dskit.data import load_table
 
-df = load_table(CONFIG["DATA"]).dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
+table = load_table(CONFIG["DATA"])
+# A row with a gap in any feature cannot be placed, so it is left out. Check the count.
+df = table.dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
 scaled = segmentation.scale_frame(df, CONFIG["FEATURES"])
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} columns")
+print(f"rows dropped for gaps in FEATURES: {len(table) - len(df):,} of {len(table):,}")
 
 # %% [markdown]
 # ## Score each method
@@ -75,7 +79,10 @@ print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} columns")
 # Higher silhouette means tighter, better separated groups. Stability near 1 means the
 # same rows end up together when you rerun the method. Below about 0.8, do not act on
 # the groups. A high score is needed but not enough. Shuffled columns, which hold no
-# groups, reach 0.98 in `examples/05-clustering/workforce-segments/`.
+# groups, reach 0.98 in `examples/05-clustering/workforce-segments/`. So the second
+# table scores the same methods on your columns after shuffling each one on its own.
+# If a method scores about the same there, its groups may come from the shape of single
+# columns, not from real groups.
 
 # %%
 labels_by_method, scores = segmentation.compare_methods(
@@ -86,6 +93,19 @@ labels_by_method, scores = segmentation.compare_methods(
     seed=settings.SEED,
 )
 scores
+
+# %%
+# Shuffling keeps every column's values but breaks the links between columns.
+rng = np.random.default_rng(settings.SEED)
+shuffled = scaled.apply(lambda column: rng.permutation(column.to_numpy()))
+_, shuffled_scores = segmentation.compare_methods(
+    shuffled,
+    k=CONFIG["N_GROUPS"],
+    methods=CONFIG["METHODS"],
+    runs=settings.pick(3, 5),
+    seed=settings.SEED,
+)
+shuffled_scores.rename_axis("on shuffled columns")
 
 # %%
 fig, axes = plt.subplots(

@@ -51,7 +51,8 @@ CONFIG = {
     "NUMERIC": ["mpg", "displacement", "horsepower", "weight", "acceleration", "model_year"],
     # Text columns to map. Each becomes a set of 0/1 columns first. Use [] for none.
     "CATEGORICAL": [],
-    # A column used only to color the points. It is never an input.
+    # A column that names a few groups, used only to color the points and to score how
+    # well the groups separate. It is never an input.
     # Set to None for no color.
     "LABEL": "origin",
     # Roughly how many neighbors t-SNE looks at for each point (its perplexity). 5 to 50
@@ -131,8 +132,21 @@ plt.show()
 # %%
 # Silhouette of the label in the original scaled columns: the real separation.
 # The picture scores only say how separated each drawing looks.
-if labels is not None and labels.nunique() > 1:
-    scores = {"original columns (the one that counts)": silhouette_score(X, labels)}
-    for name, coords in embeddings.items():
-        scores[f"{name} picture"] = silhouette_score(coords, labels)
-    print(pd.Series(scores, name=f"silhouette of {CONFIG['LABEL']}").to_string())
+if labels is not None:
+    # A row with no label belongs to no group, so the scores leave it out.
+    known = labels.notna().to_numpy()
+    n_groups = labels[known].nunique()
+    print(f"rows with no {CONFIG['LABEL']}, left out of the scores: {(~known).sum():,}")
+    if 2 <= n_groups <= 20:
+        scores = {
+            "original columns (the one that counts)": silhouette_score(X[known], labels[known])
+        }
+        for name, coords in embeddings.items():
+            scores[f"{name} picture"] = silhouette_score(coords[known], labels[known])
+        print(pd.Series(scores, name=f"silhouette of {CONFIG['LABEL']}").to_string())
+    else:
+        # A measurement has almost as many values as rows, so it names no groups.
+        print(
+            f"{CONFIG['LABEL']} has {n_groups} different values. The score needs 2 to 20 "
+            "groups, so none is shown. Set LABEL to a column that names a few groups."
+        )

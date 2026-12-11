@@ -2,6 +2,7 @@
 
 This example asks whether a model that reads past values and the calendar forecasts better than "same as one season ago".
 It runs the same gradient boosting model on two series: monthly airline passengers a year ahead, and daily New York City departures a week ahead.
+The model beats the seasonal naive forecast on one series of two, and on neither does it beat the best simple forecast.
 Each forecast is scored by a rolling backtest, as the [notebook](notebook.ipynb) shows in detail.
 
 ## What you'll learn
@@ -10,12 +11,14 @@ Each forecast is scored by a rolling backtest, as the [notebook](notebook.ipynb)
 - How to score a forecast with a rolling backtest: forecast from several start points, each time training only on the periods before it.
 - How to fix the model settings before you see any score, so the comparison stays fair.
 - How to check whether there is anything for the model to learn before you trust it.
+- Why a model must also beat the seasonal naive forecast plus drift, the average change from one season to the next.
 
 ## Result
-**Lag features help on the airline series and hurt on the daily one.**
+**On neither series does the model beat the best simple forecast.**
 For airline passengers, the model beats the seasonal naive forecast at 7 of 8 origins, with an average MAE of 29.0 thousand passengers a month against 41.0.
-For daily departures, it wins at only 4 of 20 origins, with an average MAE of 38.3 flights a day against 30.0.
-Passenger numbers are above last year's in 96.2% of months, a steady pattern the model can learn.
+But seasonal naive plus drift, which adds the average change from a year before, scores 21.0, and the model beats it at only 1 of 8 origins.
+For daily departures, the model beats the seasonal naive forecast at only 4 of 20 origins, with an average MAE of 36.0 flights a day against 30.0.
+Passenger numbers are above last year's in 96.2% of months, a steady rise that one average captures better than the model does.
 Departures are above last week's on 48.6% of days, so there is little to learn.
 
 ## Files and data

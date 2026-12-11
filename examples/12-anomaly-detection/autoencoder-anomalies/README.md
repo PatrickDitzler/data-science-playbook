@@ -13,10 +13,11 @@ Labels are used only at the end, to count who finds more, as the [notebook](note
 - How to see what kind of "unusual" each method catches.
 
 ## Result
-**The isolation forest finds the most rare plots, and the autoencoder beats only PCA.**
-Over three samples of 20,000 plots, the forest finds 39.8% of the rare plots among its top k on average, where k is their number.
+**Which method finds the most rare plots depends on how the columns are scaled.**
+With every column put on one scale (z-scored), the isolation forest finds 39.8% of the rare plots among its top k on average, over three samples of 20,000 plots, where k is their number.
 The autoencoder finds 28.2%, PCA 11.7%, and random order about 1%.
-The order holds in every sample, but the shares move a lot between samples.
+With the 0/1 flag columns left unscaled and the other columns scaled by median and interquartile range, PCA finds 101, 130, and 134 rare plots in the three samples, against 58, 72, and 112 for the forest.
+That check uses the labels, so it shows the ranking is fragile, not which scaling is right.
 The forest and the autoencoder catch mostly different plots, so checking both sets of flags finds more than either alone.
 
 ## Files and data

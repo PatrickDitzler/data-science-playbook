@@ -46,7 +46,8 @@ DEVICE = device.pick("auto", "keras")  # before TensorFlow loads; DSKIT_DEVICE o
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import RobustScaler, StandardScaler
 
 from dskit import settings
 from dskit.anomaly import check_methods, fit_pca, flag_top, forest_scores, rebuild_error
@@ -138,7 +139,7 @@ for ax, (name, method_scores) in zip(axes, scores.items(), strict=True):
     ax.hist(method_scores[labels == 1], bins=bins, color="tab:red", alpha=0.7, density=True,
             label="cottonwood/willow")  # fmt: skip
     ax.set_title(name)
-    ax.set_xlabel("score (higher is more unusual)")
+    ax.set_xlabel("score (higher is more unusual; top 0.1% not shown)")
 axes[0].set_ylabel("Share of plots (each color sums to 1)")
 axes[0].legend()
 plt.tight_layout()
@@ -204,21 +205,88 @@ print(runs.pivot(index="method", columns="seed", values="found in top k").to_str
 runs.groupby("method")[["share found", "average precision"]].agg(["mean", "min", "max"])
 
 # %% [markdown]
+# ## Do the two simple scores depend on set-up choices?
+#
+# Two choices above were never tested. First, every column was z-scored (put on one
+# scale, where 0 is the column's average), including the 44 flags that are 0 or 1. A
+# flag that is on in very few plots then turns into a very large number, so PCA can call
+# a plot unusual only for its rare soil type. The other 10 columns are measures, such as
+# elevation and slope. Second, each tree of the forest draws 256 plots, the scikit-learn
+# default.
+#
+# The cell below changes one choice at a time, for PCA and the forest only, on the same
+# three samples. It is a sensitivity check: it shows how far the counts move when a
+# choice changes. It does not pick a new set-up. Choosing the set-up that finds the most
+# labeled plots would use the labels to build the method, which nothing else here does.
+# The autoencoder is not rerun, so its counts under the other scalings are unknown.
+#
+# The table counts the rare plots found in the top k, where k is the number of rare
+# plots in each sample. The interquartile range is the spread of the middle half of a
+# column's values.
+
+# %%
+sensitivity = {}
+for seed in settings.pick([0], [0, 1, 2]):
+    features_seed, X_seed, labels_seed = sample_plots(seed)
+    is_flag = features_seed.isin([0, 1]).all()
+    measures = features_seed.loc[:, ~is_flag]
+    flag_values = features_seed.loc[:, is_flag].to_numpy()
+    tables = {
+        "PCA, every column z-scored (as above)": X_seed,
+        "PCA, flags left as 0/1, measures z-scored": np.hstack(
+            [StandardScaler().fit_transform(measures), flag_values]
+        ).astype("float32"),
+        "PCA, flags left as 0/1, measures scaled by median and interquartile range": np.hstack(
+            [RobustScaler().fit_transform(measures), flag_values]
+        ).astype("float32"),
+    }
+    seed_scores = {}
+    for name, table in tables.items():
+        pca = fit_pca(table, variance=0.9, random_state=seed)
+        seed_scores[name] = rebuild_error(table, pca.inverse_transform(pca.transform(table)))
+    # A tree cannot draw more plots than the sample holds (FAST mode has fewer).
+    for per_tree in [256, min(1024, len(X_seed))]:
+        forest = IsolationForest(n_estimators=200, max_samples=per_tree, random_state=seed)
+        name = f"forest, {per_tree} plots per tree" + (" (as above)" if per_tree == 256 else "")
+        seed_scores[name] = -forest.fit(X_seed).score_samples(X_seed)
+
+    found = check_methods(labels_seed, seed_scores).drop(index="random order").iloc[:, 0]
+    sensitivity[f"seed {seed}"] = found.astype(int)
+    print(
+        f"seed {seed}: {int(is_flag.sum())} flag columns, {int(labels_seed.sum())} rare plots (k)"
+    )
+
+pd.DataFrame(sensitivity).rename_axis("set-up")
+
+# %% [markdown]
 # ## Findings
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
-# * **The isolation forest finds the most rare plots.** Over three samples of 20,000
-#   plots, it finds 39.8% of the cottonwood and willow plots among its top k on average,
-#   where k is their number. The autoencoder finds 28.2% and PCA 11.7%, and random order
-#   would find about 1%. So the simplest method wins here, and the network beats only PCA.
-# * **The order holds in every sample.** The forest finds the most and PCA the fewest in
-#   each of the three samples. The shares move a lot between samples: the forest finds
-#   between 32.6% and 50.5%. Average precision tells the same story: 0.377 for the
-#   forest, 0.207 for the autoencoder, and 0.075 for PCA.
-# * **The network beats straight lines at the same idea.** Both rebuild each row, and the
-#   autoencoder finds more than PCA in every sample. PCA keeps 38 directions in the first
-#   sample, against the network's middle layer of 8.
+# * **With every column z-scored, the isolation forest finds the most rare plots.** Over
+#   three samples of 20,000 plots, it finds 39.8% of the cottonwood and willow plots
+#   among its top k on average, where k is their number. The autoencoder finds 28.2% and
+#   PCA 11.7%, and random order would find about 1%. That ranking belongs to this set-up
+#   only, as the sensitivity check shows.
+# * **Under that set-up, the order holds in every sample.** The forest finds the most
+#   and PCA the fewest in each of the three samples. Average precision tells the same
+#   story: 0.377 for the forest, 0.207 for the autoencoder, and 0.075 for PCA.
+# * **The ranking depends on how the 0/1 flags are scaled.** With every column z-scored,
+#   PCA finds 6, 37, and 29 rare plots in the three samples. With the flags left as 0/1
+#   and the measures scaled by median and interquartile range, it finds 101, 130, and
+#   134, more than the forest's 58, 72, and 112. The check uses the labels, so it shows
+#   the ranking is fragile, not which scaling is right.
+# * **Leaving the flags as 0/1 is not enough on its own.** With the measures still
+#   z-scored, PCA finds only 7, 14, and 10. So no single scaling choice explains the
+#   jump, and the autoencoder was not rerun under any of them.
+# * **Much of the forest's swing between samples is its own randomness.** With 256 plots
+#   per tree it finds 58, 72, and 112 rare plots, where k is 178, 198, and 222. With
+#   1,024 plots per tree it finds 107, 108, and 107.
+# * **With every column z-scored, the network beats straight lines at the same idea.**
+#   Both rebuild each row, and the autoencoder finds more than PCA in every sample. PCA
+#   keeps 38 directions in the first sample, against the network's middle layer of 8.
+#   This does not hold in general: PCA finds far more under another scaling, where the
+#   network was not run.
 # * **No width of the middle layer wins every time.** A middle layer of 8 finds the most
 #   on average (28.2%), against 22.7% for 4 and 19.3% for 16. But 4 wins in the second
 #   sample, and 16 finds only 13 of 178 in the first. The width matters less than the
