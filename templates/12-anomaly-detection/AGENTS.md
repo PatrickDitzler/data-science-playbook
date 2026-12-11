@@ -17,7 +17,7 @@ Unusual is not the same as wrong: a flag says where to look, not what is there.
    | Start here: flag rows and check them by hand | `12-anomaly-detection/anomaly_detection` (isolation forest) |
    | Many columns, and you want to try a network | `12-anomaly-detection/autoencoder_anomalies` (against PCA and an isolation forest) |
 2. Run `uv run dskit new 12-anomaly-detection/<template> projects/<name>` and fill in `CONFIG`.
-3. Put the columns on one scale, so no column decides the scores alone.
+3. For PCA and the autoencoder, put the columns on one scale, so no column decides the scores alone. An isolation forest does not need it.
 4. Score every row: `dskit.anomaly.forest_scores`, or PCA rebuild error with `fit_pca` and `rebuild_error`.
 5. Choose how many rows to flag from how many you can check by hand: `dskit.anomaly.flag_top` and `flag_table`.
 6. For each flagged row, list the columns that make it unusual: `dskit.anomaly.unusual_columns`.

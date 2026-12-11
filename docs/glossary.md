@@ -103,8 +103,10 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Interquartile range (IQR) / skew:** the IQR is the span of the middle half of the values. Skew is a long tail on one side. Both shape how you spot outliers.
 - **Outlier fence:** a cut-off for unusual values, often 1.5 IQRs below the lower quartile or above the upper one.
 - **t-test / Welch test / ANOVA:** tests for a gap in averages. A t-test compares two groups, Welch's allows unequal spread, and ANOVA compares three or more.
+- **Welch's ANOVA:** the version of ANOVA for three or more groups whose spreads differ.
 - **Tukey HSD:** after an ANOVA, compares every pair of groups while keeping the overall false-alarm rate at the chosen alpha.
 - **Chi-square test:** checks whether counts in categories differ from the counts you would expect by chance.
+- **Sign test:** counts how many values fall above a reference value and how many below, and asks whether the split could be chance. It assumes less than a rank test, and it misses more real differences.
 - **Binomial test:** how often a count this far from the expected one would appear if each pick were random.
 - **McNemar's test:** compares two models scored on the same items, counting only the items where exactly one is right.
 - **Confidence interval:** a range of believable values for a quantity, given the data. A wide one means the data cannot pin the value down.
@@ -138,6 +140,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Time series / trend / seasonality:** values in time order. The trend is the long-run rise or fall. Seasonality is a pattern that repeats each cycle.
 - **Smoothing / moving average:** in forecasting, averaging recent values to forecast the next one. Compare it with the naive forecast, "next equals last". In counting text, smoothing adds a small number to every count (add-k), so unseen words do not get a chance of 0.
 - **Naive / seasonal naive forecast:** repeat the last value, or the value from the same point in the last season. Every forecast should beat them.
+- **Drift:** in forecasting, the average change from one season to the next in the training periods. Adding it to the seasonal naive forecast gives a baseline for a series that keeps rising or falling.
 - **Lag feature:** the value of a series a fixed number of periods back, used as a column so any model can learn from the past. Calendar features, such as the month or the day of the week, go next to them.
 - **Token:** a word, a piece of a word, or a single character. It is the unit a text model reads, and each model takes only so many at once.
 - **TF-IDF:** word counts, weighted down for words that appear in almost every document, so rare telling words stand out.

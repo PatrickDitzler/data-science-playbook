@@ -43,7 +43,8 @@ The next step is a larger model scored on the same 100 items, and more labeled i
   Without a key, its step prints one line and the rest of the notebook runs as before.
 - Results: [`metrics.json`](metrics.json), written only by `poe build` with the local model.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
-  You need the optional `finetune` dependency group (`uv sync --all-extras`), and both models must already be in the cache.
+  You need the optional `finetune` extra (`uv sync --inexact --extra finetune`).
+  A FAST-mode check skips this notebook until both models are in the cache.
 
 ### One table for every source
 Map each export onto the same five columns, and the notebook works on any of them.

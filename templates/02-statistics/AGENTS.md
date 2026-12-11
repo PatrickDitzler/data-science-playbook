@@ -18,9 +18,9 @@ Example: "Do patients on the new diet have lower blood pressure than the others?
    | Plan an A/B test on a rate, or read its result | `ab_test` (`dskit.stats.ab`) |
 2. Run `uv run dskit new 02-statistics/<template> projects/<name>` and fill in `CONFIG`: the group column, the outcome column, and alpha. [Alpha](../../docs/glossary.md#statistics) is the cut-off for calling a result significant: keep 0.05 unless your team agreed on another value.
 3. Plot the groups first: `dskit.eda.plots.box_by_group`.
-4. Run `dskit.stats.tests.compare_groups`. It picks a test for bell-shaped data ([Welch's t-test, ANOVA](../../docs/glossary.md#statistics)) or a rank test for skewed data (Mann-Whitney, Kruskal-Wallis).
+4. Run `dskit.stats.tests.compare_groups`. It picks a test for bell-shaped data ([Welch's t-test, ANOVA](../../docs/glossary.md#statistics), or Welch's ANOVA when three or more groups differ in spread) or a rank test for skewed data (Mann-Whitney, Kruskal-Wallis).
 5. Report the [effect size](../../docs/glossary.md#statistics) (how big the gap is: `cohens_d`, `cramers_v`) next to every [p-value](../../docs/glossary.md#statistics) (how surprising the gap would be if there were no real difference).
-6. More than two groups: `compare_groups` also returns Tukey pairs (`tukey_hsd`), which show which groups differ.
+6. More than two groups: `compare_groups` also returns Tukey pairs (`tukey_hsd`), which show which groups differ. They assume equal spread, so read `posthoc_note` when the result has one.
 7. Surveys: recode with `dskit.wrangle.cleaning.recode_with_codebook`. Report [weighted](../../docs/glossary.md#statistics) and unweighted results side by side: weighted results speak for the population, unweighted ones only for the people who answered.
 8. A/B test: set the sample size before the test starts (`dskit.stats.ab.sample_size`), and read the result once, at the planned size.
 
