@@ -132,7 +132,7 @@ def test_the_ngram_channel_runs_resumes_and_keeps_every_run(world, taxonomy):
                         {"category": 0.2, "subcategory": 0.2, "second": 0.5})  # fmt: skip
     kept = tag.save_roll_up(path, run_id, items, {"category": 0.2}, taxonomy, "rules")
     assert len(store.read_tags(path, kept, "item")) == len(items)
-    assert store.schema_version(path) == store.SCHEMA_VERSION == 3
+    assert store.schema_version(path) == store.SCHEMA_VERSION == 4
 
 
 def test_an_older_store_gets_the_tagging_tables(world, tmp_path):
@@ -142,7 +142,7 @@ def test_an_older_store_gets_the_tagging_tables(world, tmp_path):
         connection.executescript("DROP TABLE tags; DROP TABLE runs;")
         connection.execute("PRAGMA user_version = 2")
     run_id, resumed = store.start_run(path, "c", "m", "v", "rules", {"a": 1})
-    assert (resumed, store.schema_version(path)) == (False, 3)
+    assert (resumed, store.schema_version(path)) == (False, 4)
     assert store.start_run(path, "c", "m", "v", "rules", {"a": 1}) == (run_id, True)
 
 

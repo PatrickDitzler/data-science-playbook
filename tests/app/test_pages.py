@@ -436,3 +436,19 @@ def test_feedback_themes_uses_downloaded_issues(tmp_path, monkeypatch):
     assert app.radio[0].value == "VS Code issues (real)"
     assert any("300 issues" in caption.value for caption in app.caption)
     assert any("grew the most" in block.value for block in app.markdown)
+
+
+def test_feedback_flags_browses_and_flags(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "OUTPUT_DIR", tmp_path)
+    app = run("pages/9_Feedback_flags.py")
+    assert app.title[0].value == "Feedback flags"
+    assert "invented data" in app.warning[0].value
+    assert not app.dataframe[0].value.empty
+    app.selectbox(key="right_node").select_index(1)  # the first fine node as the right one
+    app.button[0].click().run()
+    assert not app.exception, app.exception
+    assert "saved" in app.success[0].value
+    from dskit.feedback import flags
+
+    found = flags.read(tmp_path / "feedback_flags_app" / "store.sqlite")
+    assert len(found) == 1 and isinstance(found["correct_node"][0], str)

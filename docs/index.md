@@ -167,4 +167,5 @@ It is an automated search over settings, not a system that makes itself smarter.
 So far it invents feedback from six made-up tools, with text made hard on purpose, reads each tool's export into common records, and stores them in one SQLite file.
 It then cleans the records by source type, splits them into passages, marks the passages that state something, and measures each step against the planted truth.
 It tags every passage through several channels, from word counts to chat models, rolls the tags up to items, and compares the channels on accuracy, cost, and time; the channels that need keys have not been run.
-Key functions: `dskit.feedback` (`synth`, `readers`, `store`, `clean`, `signal`, `score`).
+It finds a taxonomy in the text by clustering, with no labels, tags against it, and lets flags on wrong tags correct the tags and propose a new version of the taxonomy; a page in the app browses and flags a small invented world.
+Key functions: `dskit.feedback` (`synth`, `readers`, `store`, `clean`, `signal`, `tag`, `taxonomy`, `flags`, `score`).

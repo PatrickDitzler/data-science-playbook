@@ -113,7 +113,7 @@ def test_the_store_adds_passages_and_marks_and_leaves_raw_text_alone(tmp_path, w
     raw = store.query(path, "SELECT * FROM segments ORDER BY id")
     for found in cleaned.values():
         store.add_passages(path, found)
-    assert store.schema_version(path) == store.SCHEMA_VERSION == 3
+    assert store.schema_version(path) == store.SCHEMA_VERSION == 4
     assert store.query(path, "SELECT * FROM segments ORDER BY id").equals(raw)
     counts = store.query(path, "SELECT channel, COUNT(*) AS n FROM passages GROUP BY 1")
     assert dict(zip(counts["channel"], counts["n"], strict=True)) == {

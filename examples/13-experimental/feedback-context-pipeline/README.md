@@ -17,17 +17,22 @@ What works today:
   Tags are rolled up to one main path per item, cut at the deepest confident level, plus up to two secondary paths.
   Every run and tag is kept in the store, a rerun resumes, and the channels are scored against the truth with cost and time.
   The decisions model and the hosted chat model need keys and have not been run.
+- A taxonomy found in the text with no labels: TF-IDF, k-means fine nodes, and Ward joins into categories and themes, with an "other" node, names from top terms, ids kept from the previous version when at least half of a node's members stay, and every version kept in the store.
+- Tagging against that taxonomy with no true labels, by training the n-gram channel on the cluster assignments.
+- Flags on wrong tags: the latest correction wins for its item and is mapped forward through merges and splits to later versions, corrections retrain the tagger, similar items are queued to be tagged again, and repeated flags propose a split, a merge, or a new node, applied as a new version.
+- A simulated person who flags wrong tags, to measure how much the flags correct.
+- A page in the app, Feedback flags, that browses a small invented world by source and node and lets you flag a tag.
 
 What is not built yet:
 - Runs of the decisions model and a hosted chat model, which need keys.
-- An automatic taxonomy, flagging of wrong tags, and correction.
 - Small context packs that give a language model what a product team needs without filling its context window.
 - A language model channel for marking passages, and a near-duplicate check that compares meaning rather than words.
 
 The aim is to take feedback from many tools, put it in one format, tag it, and serve a small, well-chosen pack of it to a language model.
 The [notebook](notebook.ipynb) makes the data and loads it (stage 1), then cleans it, splits it into passages, marks the passages worth tagging, and scores each step against the truth (stage 2).
 It then tags every passage, rolls the tags up to items, and compares the tagging channels (stage 3).
-The taxonomy the channels read is the invented world's own, written to a file with a definition per node as if a person had supplied it; finding the taxonomy from the text comes in a later stage.
+The taxonomy the channels read in stage 3 is the invented world's own, written to a file with a definition per node as if a person had supplied it.
+Stage 4 finds a taxonomy from the text instead, tags against it with no true labels, and measures how much flags on wrong tags correct.
 The cleaning rules were written by reading these invented exports, so they fit these invented formats only; real exports need their own rules.
 
 ## What you'll learn
@@ -38,6 +43,8 @@ The cleaning rules were written by reading these invented exports, so they fit t
 - How to keep the truth apart from cleaning and marking, so only the scoring code reads it and a score cannot leak.
 - How to put several tagging channels behind one interface, roll passage tags up to items, and keep every run so a stopped run resumes.
 - How accuracy grows with the number of labeled items, and how to set a cost next to it.
+- How to find a taxonomy by clustering, keep node ids stable across versions, and score a found tree against a true one with purity and the adjusted Rand index.
+- How to let people's corrections win over a model, feed them back as weighted training examples, and change a taxonomy only by making a new version.
 - How a cue-rule [baseline](../../../docs/glossary.md#splitting-and-validation) compares with a [TF-IDF](../../../docs/glossary.md#patterns-time-and-text) classifier tuned by [cross-validation](../../../docs/glossary.md#splitting-and-validation) and scored once on a [holdout](../../../docs/glossary.md#splitting-and-validation).
 
 ## Result
@@ -70,9 +77,41 @@ It goes deeper than the text supports on 0.292 of vague items, and finds the sec
 The small local chat model answers outside the taxonomy for 34 of 52 passages and otherwise always picks the first subcategory in the list; its 0.233 comes from the 7 of 30 sample items that cleaning left with no passage, which every channel tags "other".
 A cascade that sends the n-gram channel's unsure items to the local model lowers path accuracy on the sample, from 0.933 to 0.833 when 0.133 of items are sent.
 
+### Stage 4: a taxonomy found in the text, and flags
+**A taxonomy found by clustering, with no labels, matches the true one poorly, and flags on wrong tags corrected little: subcategory accuracy rose from 0.253 to 0.281 with 1,600 flags, about the same as 1,079 random correct labels, one for each flag that named a node.**
+The found tree has 7 themes, 21 categories, and 64 fine nodes, 61 of which hold passages that can be scored.
+
+| level | purity | adjusted Rand index | true nodes found |
+|---|---|---|---|
+| theme | 0.455 | 0.051 | 3 of 6 |
+| category | 0.660 | 0.315 | 9 of 18 |
+| subcategory | 0.711 | 0.285 | 22 of 54 |
+
+The top level is worst: one theme holds 3,239 passages, and its top terms are about how people write, not what they write about.
+The fine nodes are steadier across seeds than the themes, with adjusted Rand index 0.862 and 0.846 against 0.341 and 0.266, and adding a twelfth month keeps 62 of 87 node ids.
+
+| tagging, test items, in true names | theme | category | subcategory | path |
+|---|---|---|---|---|
+| majority | 0.242 | 0.197 | 0.160 | 0.194 |
+| n-gram, no true labels (stage 4) | 0.419 | 0.243 | 0.253 | 0.372 |
+| n-gram, 5,088 items drawn for labels (stage 3) | 0.950 | 0.934 | 0.935 | 0.913 |
+
+| flags (random labels: one per flag that named a node) | 0 | 25 | 100 | 400 | 1,600 |
+|---|---|---|---|---|---|
+| flags, retrain: subcategory | 0.253 | 0.255 | 0.260 | 0.263 | 0.281 |
+| random labels, retrain: subcategory | 0.253 | 0.253 | 0.256 | 0.264 | 0.279 |
+| flags, re-tag queue only: subcategory | 0.253 | 0.252 | 0.254 | 0.257 | 0.275 |
+
+The flags come from a simulated person who reads the truth and names a random node for one correction in ten; the random labels are never wrong, so the comparison favors them.
+Flag-driven re-tagging did not beat plain retraining.
+Most true subcategories have no found node to point at, so 521 of the 1,600 flags ask for a new node instead.
+Applying the new nodes they propose leaves accuracy at 0.281, and applying every split and merge as well goes with lower accuracy, 0.266.
+Every flag, version, and proposal is kept in the store, and no version is changed in place.
+
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Code: `dskit.feedback`: `synth` makes the world, `readers` reads each tool, `store` keeps the records, `clean` cleans and splits, `signal` marks passages, `tag` tags them, and `score`, the only module that reads the truth, measures them.
+- Code: `dskit.feedback`: `synth` makes the world, `readers` reads each tool, `store` keeps the records, `clean` cleans and splits, `signal` marks passages, `tag` tags them, `taxonomy` finds a taxonomy, `flags` handles flags and proposals, `browse` builds the app page's store, and `score`, the only module that reads the truth, measures them and simulates the flags.
+- App page: Feedback flags builds a world of 300 invented items once, then reads and writes only its store.
   The chat channels reuse `dskit.nlp.tagging`, `dskit.llm`, and `dskit.decisions`.
 - Data: invented by `dskit.feedback.synth` with a fixed seed: Quillmere, a made-up company with a planning app, its customers, and its tools.
   No real company, product, tool, or person is named, and every address ends in `.example`.
