@@ -22,6 +22,7 @@
 # The tests span seven weeks in spring 2020. A screen is built on past tests and used on
 # future ones. So you train on the earlier weeks and test on the last ones. The data
 # changed a lot over those weeks, and you will see what that does to the numbers.
+# This is a teaching example on tests from spring 2020, not a medical tool.
 #
 # Terms you will see throughout:
 #
@@ -82,7 +83,7 @@ from dskit.eda.plots import confusion_heatmap
 from dskit.tabular.thresholds import threshold_table
 
 pd.set_option("display.precision", 4)
-set_seed(42)
+set_seed(settings.SEED)
 
 # %% [markdown]
 # ## Load and clean
@@ -103,48 +104,38 @@ for column in covid.iloc[:, 2:].columns:
 
 # %% [markdown]
 # Drop the few tests whose result is `other` (neither positive nor negative). Then look
-# at how the tests change from week to week: how many there are, the positive share,
-# what is missing, and how often positives report any symptom.
+# at how the tests change from week to week: how many there are and what is missing.
+# This table covers every week, the last ones included, so it leaves out the test
+# result. The result is first looked at after the split by date.
 
 # %%
 covid = covid[covid["Corona"] != "other"].copy()
 covid["Test_date"] = pd.to_datetime(covid["Test_date"], format="%d-%m-%Y")
 
 symptom_cols = ["Cough_symptoms", "Fever", "Sore_throat", "Shortness_of_breath", "Headache"]
-any_symptom = covid[symptom_cols].astype(str).eq("True").any(axis=1)
-is_positive = covid["Corona"] == "positive"
 week = covid["Test_date"].dt.to_period("W").rename("week")
 
 pd.DataFrame(
     {
         "tests": covid.groupby(week).size(),
-        "positive share": is_positive.groupby(week).mean(),
         "share missing age": covid["Age_60_above"].isna().groupby(week).mean(),
         "share missing sex": covid["Sex"].isna().groupby(week).mean(),
-        "positives with any symptom": any_symptom[is_positive].groupby(week[is_positive]).mean(),
     }
 )
 
 # %%
 complete = covid.dropna()
 dates_with_age = covid.loc[covid["Age_60_above"].notna(), "Test_date"]
-print(f"positive share, all tests:             {is_positive.mean():.1%}")
-print(f"positive share, tests with no gaps:    {(complete['Corona'] == 'positive').mean():.1%}")
 print(f"tests that dropping incomplete rows would remove: {1 - len(complete) / len(covid):.0%}")
 print(f"age recorded only from {dates_with_age.min():%d %b} to {dates_with_age.max():%d %b}")
 
 # %% [markdown]
-# Three things change over the weeks.
+# Age is missing for whole stretches of dates, not for particular people. So "age
+# unknown" mostly tells you the test date.
 #
-# * The positive share falls in the last weeks.
-# * Age is missing for whole stretches of dates, not for particular people. So "age
-#   unknown" mostly tells you the test date.
-# * The share of positives who report any symptom falls too. This suggests symptoms
-#   were recorded less fully for later tests.
-#
-# Dropping incomplete rows would remove half the tests and raise the positive share.
-# It would also remove whole weeks, including the most recent ones. Every precision
-# figure would then describe a filtered stretch of time, not the people who get tested.
+# Dropping incomplete rows would remove half the tests. It would also remove whole
+# weeks, including the most recent ones. Every precision figure would then describe a
+# filtered stretch of time, not the people who get tested.
 #
 # Keep the rows instead. Give sex an explicit "unknown" level: a 0/1 column that says
 # the answer is missing. Leave age out of the model. It is missing for every test in the
@@ -181,52 +172,6 @@ covid["Sex"] = covid["Sex"].fillna(0.0)
 print(f"{len(covid):,} tests after cleaning")
 
 # %% [markdown]
-# ## Explore
-
-# %%
-covid["Corona"].value_counts().rename(index={0.0: "negative", 1.0: "positive"})
-
-# %%
-# Positive rate among people with and without each feature
-features = symptom_cols + ["Sex", "Sex_unknown", "Known_contact"]
-rates = pd.DataFrame(
-    {
-        "share of tests with it": covid[features].mean(),
-        "positive rate if present": [
-            covid.loc[covid[feature] == 1, "Corona"].mean() for feature in features
-        ],
-        "positive rate if absent": [
-            covid.loc[covid[feature] == 0, "Corona"].mean() for feature in features
-        ],
-    }
-)
-rates
-
-# %%
-ax = rates[["positive rate if present", "positive rate if absent"]].plot.barh(
-    figsize=(8, 5), color=sns.color_palette("colorblind")[:2]
-)
-ax.axvline(covid["Corona"].mean(), color="black", linestyle="--", linewidth=1)
-ax.set_xlabel("Share of tests that were positive (dashed line: overall)")
-ax.set_title("Positive rate by feature", fontsize=13, fontweight="bold")
-plt.tight_layout()
-plt.show()
-
-# %%
-n_distinct = len(covid[features].drop_duplicates())
-print(f"distinct combinations of the {len(features)} features: {n_distinct}")
-
-# %% [markdown]
-# Sore throat, shortness of breath, and headache are rare (under 1% of tests). But when
-# they appear, the result is almost always positive. Be careful with that. Symptoms may
-# have been recorded more fully for confirmed cases, which would produce the same
-# pattern. Fever and a known exposure are far more common. They go with a positive rate
-# several times higher. The strongest signals are rare, so no single feature works as a
-# screen on its own.
-#
-# Every feature is 0 or 1, so only a few hundred distinct inputs exist. A model can do
-# little more than give each combination its own positive rate.
-#
 # ## Split by date
 #
 # Sort the tests by date. Train on the earliest 60% of tests. Use the next 20% as a
@@ -237,6 +182,7 @@ print(f"distinct combinations of the {len(features)} features: {n_distinct}")
 # Only the last section scores a model on the test weeks, once, for the chosen screen.
 
 # %%
+features = symptom_cols + ["Sex", "Sex_unknown", "Known_contact"]
 validation_start = covid["Test_date"].quantile(0.6)
 test_start = covid["Test_date"].quantile(0.8)
 covid["period"] = np.select(
@@ -249,6 +195,7 @@ x_train, y_train = parts["train"][features], parts["train"]["Corona"]
 x_val, y_val = parts["validation"][features], parts["validation"]["Corona"]
 x_test, y_test = parts["test"][features], parts["test"]["Corona"]
 
+print(f"positive share, all tests: {covid['Corona'].mean():.1%}")
 positives = covid[covid["Corona"] == 1]
 pd.DataFrame(
     {
@@ -267,8 +214,54 @@ pd.DataFrame(
 
 # %% [markdown]
 # The validation and test weeks have a lower positive share than the training weeks.
-# Fewer of their positives report any symptom. A model learns from the training weeks,
-# so expect it to do worse on later weeks than a random split would suggest.
+# Fewer of their positives report any symptom, which suggests symptoms were recorded
+# less fully for later tests. A model learns from the training weeks, so expect it to
+# do worse on later weeks than a random split would suggest.
+
+# %% [markdown]
+# ## Explore the training weeks
+#
+# Everything in this section uses the training weeks only, so the later weeks shape no
+# choice.
+
+# %%
+parts["train"]["Corona"].value_counts().rename(index={0.0: "negative", 1.0: "positive"})
+
+# %%
+# Positive rate among people with and without each feature, in the training weeks
+rates = pd.DataFrame(
+    {
+        "share of tests with it": x_train.mean(),
+        "positive rate if present": [y_train[x_train[feature] == 1].mean() for feature in features],
+        "positive rate if absent": [y_train[x_train[feature] == 0].mean() for feature in features],
+    }
+)
+rates
+
+# %%
+ax = rates[["positive rate if present", "positive rate if absent"]].plot.barh(
+    figsize=(8, 5), color=sns.color_palette("colorblind")[:2]
+)
+ax.axvline(y_train.mean(), color="black", linestyle="--", linewidth=1)
+ax.set_xlabel("Share of training tests that were positive (dashed line: overall)")
+ax.set_title("Positive rate by feature", fontsize=13, fontweight="bold")
+plt.tight_layout()
+plt.show()
+
+# %%
+n_distinct = len(x_train.drop_duplicates())
+print(f"distinct combinations of the {len(features)} features: {n_distinct}")
+
+# %% [markdown]
+# Sore throat, shortness of breath, and headache are rare (under 2% of training tests). But when
+# they appear, the result is positive for 76% to 94% of tests. Be careful with that. Symptoms may
+# have been recorded more fully for confirmed cases, which would produce the same
+# pattern. Fever and a known exposure are far more common. They go with a positive rate
+# several times higher. The strongest signals are rare, so no single feature works as a
+# screen on its own.
+#
+# Every feature is 0 or 1, so only a few hundred distinct inputs exist. A model can do
+# little more than give each combination its own positive rate.
 #
 # ## A plain network
 #
@@ -343,7 +336,9 @@ assert class_weights == balanced_class_weights(y_train.astype(int))
 # epochs in batches of 64. [Early stopping](../../../docs/glossary.md#fitting) watches the validation loss, the
 # error score on the validation weeks. It stops when that stops improving, then
 # restores the weights from the best epoch. That guards against [overfitting](../../../docs/glossary.md#fitting):
-# learning the training weeks by heart and doing worse on new tests.
+# learning the training weeks by heart and doing worse on new tests. The plain network
+# ran 10 epochs in batches of 100 with no early stopping, so the two networks differ in
+# more than the weights.
 
 # %%
 callback = early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)
@@ -392,12 +387,16 @@ print(f"missed positives with no known exposure:   {(missed['Known_contact'] == 
 
 # %%
 x_rest, x_test_random, y_rest, y_test_random = train_test_split(
-    covid[features], covid["Corona"], test_size=0.2, stratify=covid["Corona"], random_state=42
+    covid[features],
+    covid["Corona"],
+    test_size=0.2,
+    stratify=covid["Corona"],
+    random_state=settings.SEED,
 )
 x_train_random, x_val_random, y_train_random, y_val_random = train_test_split(
-    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=42
+    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=settings.SEED
 )
-set_seed(42)
+set_seed(settings.SEED)
 random_model = build_dense_classifier(num_features, hidden=(128,), name="random_split")
 random_model.fit(
     x_train_random, y_train_random,
@@ -587,8 +586,8 @@ test_comparison
 #   honest one. Precision falls partly because positives are rarer in later weeks, so
 #   compare recall.
 # * **Missing age marks dates, not people.** Age is recorded only from 17 March to 14
-#   April. Dropping incomplete rows would remove 50% of tests and raise the positive
-#   share from 5.4% to 7.8%. So the model leaves age out and keeps the rows.
+#   April. Dropping incomplete rows would remove 50% of tests, whole weeks among
+#   them. So the model leaves age out and keeps the rows.
 # * **Accuracy hides the misses.** Always saying "negative" scores 97.3% accuracy on the
 #   validation weeks, and the unweighted network scores 97.3% too. But the network
 #   misses 1,404 of the 1,414 positive tests.

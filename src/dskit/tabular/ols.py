@@ -38,6 +38,12 @@ def sse_curve(x, y, slopes=None, intercepts=None, *, slope=None, intercept=None)
             "Got both slopes and intercepts, or neither, so it is unclear which to vary. "
             "Pass one of them, with the other setting fixed."
         )
+    fixed, fixed_name = (intercept, "intercept") if slopes is not None else (slope, "slope")
+    if fixed is None:
+        raise ValueError(
+            f"No {fixed_name} was given, so there is no fixed setting to hold. "
+            f"Pass {fixed_name}= as a number."
+        )
     if slopes is not None:
         return np.array([sse(x, y, candidate, intercept) for candidate in slopes])
     return np.array([sse(x, y, slope, candidate) for candidate in intercepts])

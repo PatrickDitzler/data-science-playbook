@@ -92,6 +92,7 @@ CONFIG = {
 # %%
 import matplotlib.pyplot as plt
 import pandas as pd
+from IPython.display import display
 from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 
@@ -103,9 +104,6 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 pd.set_option("display.precision", 3)
 df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TARGET"]])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 X = df[CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]]
 y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
 
@@ -175,16 +173,27 @@ plt.show()
 #
 # Pick the try with the best validation score. If two are close, prefer the simpler,
 # earlier one. Then score it on the test rows, once. Do not go back and try more after
-# seeing the test score, or the test set becomes a second validation set.
+# seeing the test score, or the test set becomes a second validation set. The table
+# puts the baseline first: a dummy that always gives the most common answer.
 
 # %%
 best_try = log.best()
 pipeline, columns = fitted[best_try.name]
 test_score = score(pipeline, X_test[columns], y_test)
+baseline, baseline_columns = build({"model": "dummy", "columns": "all"})
+baseline.fit(X_train[baseline_columns], y_train)
 print(f"chosen: try {best_try.name} ({best_try['change']})")
-print(f"validation {CONFIG['METRIC']}: {best_try[CONFIG['METRIC']]:.3f}")
-print(f"test {CONFIG['METRIC']}: {test_score:.3f}")
 print(f"validation minus test: {best_try[CONFIG['METRIC']] - test_score:+.3f}")
+pd.DataFrame(
+    {
+        f"validation {CONFIG['METRIC']}": [
+            score(baseline, X_val[baseline_columns], y_val),
+            best_try[CONFIG["METRIC"]],
+        ],
+        f"test {CONFIG['METRIC']}": [score(baseline, X_test[baseline_columns], y_test), test_score],
+    },
+    index=["baseline (dummy)", f"try {best_try.name}"],
+)
 
 # %% [markdown]
 # ## How much can choosing flatter a score?
@@ -194,7 +203,16 @@ print(f"validation minus test: {best_try[CONFIG['METRIC']] - test_score:+.3f}")
 # The table simulates that: the best of n such tries, on this many validation rows,
 # beats the true accuracy by the "optimism" column. More tries, or fewer validation
 # rows, mean more optimism. So a small gain on validation after many tries may be luck.
+#
+# The table is always in accuracy, whatever `METRIC` is, because the simulation counts
+# right and wrong answers. With `METRIC` set to `roc_auc`, read it as a guide to the
+# size of the effect, not as points of ROC AUC.
 
 # %%
 val_accuracy = accuracy_score(y_val, pipeline.predict(X_val[columns]))
-best_of_many(val_accuracy, len(X_val), tries=(1, 2, 5, len(CONFIG["TRIES"]), 20, 50)).round(3)
+if 0 < val_accuracy < 1:
+    tries = sorted({1, 2, 5, len(CONFIG["TRIES"]), 20, 50})
+    display(best_of_many(val_accuracy, len(X_val), tries=tries).round(3))
+else:
+    print(f"The chosen try's validation accuracy is {val_accuracy:.0f}, so chance cannot "
+          "move it in the simulation. The table is skipped.")  # fmt: skip

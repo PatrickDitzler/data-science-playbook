@@ -34,3 +34,14 @@ def test_confused_pairs_lists_mix_ups_by_count():
     assert pairs["count"].sum() == int(np.sum(np.array(Y_TRUE) != np.array(Y_PRED)))
     rare_row = pairs[pairs["actual"] == "c"].iloc[0]
     assert rare_row["predicted"] == "a" and rare_row["share of class"] == 1.0
+
+
+def test_a_class_that_is_only_predicted_still_counts():
+    y_true = ["cat"] * 3 + ["dog"] * 3
+    y_pred = ["cat", "bird", "bird", "dog", "dog", "bird"]
+    table = per_class_table(y_true, y_pred)
+    assert list(table.index)[:3] == ["bird", "cat", "dog"]
+    assert table.loc["bird", "rows"] == 0 and table.loc["bird", "recall"] == 0
+    assert table.loc["macro average", "precision"] == pytest.approx(2 / 3)
+    pairs = confused_pairs(y_true, y_pred)
+    assert pairs["count"].sum() == 3 and set(pairs["predicted"]) == {"bird"}

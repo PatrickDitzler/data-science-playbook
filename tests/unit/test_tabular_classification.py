@@ -197,3 +197,50 @@ def test_upsample_three_classes():
     y = pd.Series(["a"] * 6 + ["b"] * 2 + ["c"])
     _, y_up = thresholds.upsample_minority(X, y)
     assert y_up.value_counts().to_dict() == {"a": 6, "b": 6, "c": 6}
+
+
+def test_confusion_counts_rejects_labels_that_are_not_0_or_1():
+    # coded -1 and 1, three of four right: the old count dropped the -1 rows and gave accuracy 1.0
+    with pytest.raises(ValueError, match="to_binary"):
+        metrics.confusion_counts([-1, 1, -1, 1], [-1, 1, 1, 1])
+    with pytest.raises(ValueError, match="coded 0 and 1"):
+        metrics.accuracy(["yes", "no"], ["yes", "no"])
+    assert metrics.confusion_counts([True, False], [True, True]) == {
+        "tp": 1, "fp": 1, "fn": 0, "tn": 0,
+    }  # fmt: skip
+
+
+def test_to_binary_rejects_missing_labels_and_an_absent_pos_label():
+    with pytest.raises(ValueError, match="missing"):
+        metrics.to_binary([1.0, float("nan"), 0.0])
+    with pytest.raises(ValueError, match="missing"):
+        metrics.to_binary(pd.Series(["yes", None, "no"]), "yes")
+    with pytest.raises(ValueError, match="not among the labels"):
+        metrics.to_binary(["yes", "no", "yes"], pos_label="Yes")
+    with pytest.raises(ValueError, match="not among the labels"):
+        metrics.to_binary(["yes", "no"])
+    # labels already coded 0 and 1 may hold no positive row at all
+    assert metrics.to_binary([0, 0, 0]).tolist() == [0, 0, 0]
+    # one class against the rest stays allowed
+    assert metrics.to_binary(["a", "b", "c"], "a").tolist() == [1, 0, 0]
+
+
+def test_upsample_keeps_every_original_row():
+    X = pd.DataFrame({"a": range(1000)})
+    y = pd.Series([1] * 400 + [0] * 600)
+    X_up, y_up = thresholds.upsample_minority(X, y)
+    assert y_up.value_counts().to_dict() == {0: 600, 1: 600}
+    assert set(X["a"]) <= set(X_up["a"])  # no original row is lost
+    again, _ = thresholds.upsample_minority(X, y)
+    assert X_up.equals(again)  # the default seed makes a rerun identical
+
+
+def test_roc_plot_draws_the_exact_curve_for_bunched_probabilities():
+    rng = np.random.default_rng(0)
+    y = (rng.random(2000) < 0.05).astype(int)
+    proba = np.where(y == 1, rng.random(2000) * 0.03, rng.random(2000) * 0.01)
+    ax = thresholds.roc_plot({"model": proba}, y_true=y)
+    fpr, tpr = ax.get_lines()[0].get_data()
+    plt.close("all")
+    # a fixed grid of thresholds has under ten points below 0.03 and misses most of the area
+    assert np.isclose(np.trapezoid(tpr, fpr), sk_metrics.roc_auc_score(y, proba))

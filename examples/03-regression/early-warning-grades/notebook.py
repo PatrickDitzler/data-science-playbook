@@ -91,7 +91,7 @@ target_attribute = students[target_col].copy()
 potential_features = students.drop([target_col], axis=1)
 
 X_train, X_test, y_train, y_test = train_test_split(
-    potential_features, target_attribute, test_size=0.2, random_state=42
+    potential_features, target_attribute, test_size=0.2, random_state=settings.SEED
 )
 train = X_train.join(y_train)
 print(f"train: {len(X_train)} students, test: {len(X_test)} students")
@@ -269,7 +269,11 @@ models = {
     "SVR": SVR(),
     "Lasso": Lasso(),
     "Gradient boosting": HistGradientBoostingRegressor(
-        max_depth=3, min_samples_leaf=20, learning_rate=0.05, max_iter=100, random_state=42
+        max_depth=3,
+        min_samples_leaf=20,
+        learning_rate=0.05,
+        max_iter=100,
+        random_state=settings.SEED,
     ),
 }
 
@@ -496,16 +500,19 @@ print(f"additivity check, largest gap: {additivity_gap(shap_result):.1e} (about 
 # ### Which inputs matter most, by two methods
 #
 # SHAP's ranking is the mean size of each input's contribution. Permutation importance
-# shuffles one input among the test students and measures how much RMSE grows. Where
-# the two disagree, trust neither alone.
+# shuffles one input among the test students and measures how much RMSE grows. Each
+# shuffle is random, so `rmse_rise_sd` gives the spread of the rise from shuffle to
+# shuffle. Do not rank inputs whose rises differ by less than that spread. Where the
+# two methods disagree, trust neither alone.
 
 # %%
 shap_rank = shap_importance(shap_result)
 permutation = permutation_importance(tree_model, X_explain, y_test, scoring="neg_root_mean_squared_error",
                               n_repeats=settings.pick(3, 20), random_state=settings.SEED)  # fmt: skip
 perm_rank = pd.DataFrame(
-    {"feature": explain_columns, "rmse_rise": permutation.importances_mean}
-).sort_values("rmse_rise", ascending=False, ignore_index=True)
+    {"feature": explain_columns, "rmse_rise": permutation.importances_mean,
+     "rmse_rise_sd": permutation.importances_std}
+).sort_values("rmse_rise", ascending=False, ignore_index=True)  # fmt: skip
 ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
     perm_rank.assign(perm_rank=perm_rank.index + 1), on="feature"
 )
@@ -631,17 +638,19 @@ plt.show()
 #   whole year, so it would let the models see end-of-year information.
 # * **A tree model leans almost entirely on the first-term grade.** In gradient boosting
 #   after term 1 (test RMSE 2.70; cross-validation 2.75 against 2.77 for linear
-#   regression), SHAP gives `G1` 69% of all credit. On average `G1` moves a prediction
-#   by 3.27 grade points, and past failures come second (0.46). Permutation importance
-#   agrees on the top two, but below them the rankings disagree.
+#   regression), SHAP gives `G1` 68% of all credit. On average `G1` moves a prediction
+#   by 3.23 grade points, and past failures come second (0.45). Permutation importance
+#   agrees on `G1`: shuffling it raises test RMSE by 3.15 points, with a spread of 0.34
+#   from shuffle to shuffle. No other rise stands clear of its spread.
 # * **The other inputs barely matter to the tree model.** Shuffling any input other than
-#   the top two raises test RMSE by under 0.08 points. Flipping `school` changes no
+#   `G1` raises test RMSE by at most 0.07 points, and each of those rises has a spread
+#   of 0.02 to 0.07. So they are too close to rank. Flipping `school` changes no
 #   prediction (0.00 points), so any `school` weight from LIME is sampling noise.
-# * **For one student, SHAP and LIME agree only on the two largest inputs.** The model
+# * **For one student, SHAP and LIME agree on the top three inputs, not on sizes.** The model
 #   predicts 9.82, slightly under the pass mark, and the final grade was 6. A `G1` of 8
-#   pulls the prediction down (SHAP -2.33, LIME -6.63), and school support pushes it up
-#   (1.32 and 0.92). Below that they differ: LIME gives age 0.82 (0.73 to 0.90 across
-#   seeds), SHAP only 0.27.
+#   pulls the prediction down (SHAP -1.95, LIME -6.63), and school support pushes it up
+#   (1.22 and 0.92). Age comes third in both, but LIME gives it 0.82 (0.73 to 0.90 across
+#   seeds) and SHAP only 0.28.
 # * **This explains the model, not the world.** A contribution is not a cause: the model
 #   adds points for school support, but that does not mean support raises grades. In the
 #   exploration plots, past class failures are the clearest signal outside grades. These

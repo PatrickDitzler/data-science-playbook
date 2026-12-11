@@ -24,6 +24,10 @@ def compare_models(
     Returns one row per model: the score on each fold, their mean, and their spread.
     Errors (``neg_*`` scorers) show as positive numbers, so smaller is better.
     The best model comes first.
+
+    A whole number for ``cv`` cuts the rows into folds in the order given, so the rows
+    must not be in a meaningful order (sorted by date or by the target, say). Pass a
+    shuffled splitter if they are.
     """
     cv = settings.CV_FOLDS if cv is None else cv
     # scikit-learn reports errors as negative numbers ("neg_..."),
@@ -53,7 +57,8 @@ def tune(
 ) -> GridSearchCV:
     """Try every setting in ``param_grid`` and return the fitted search.
 
-    Keys need the ``model__`` prefix.
+    Keys need the ``model__`` prefix. As in :func:`compare_models`, the rows must not be
+    in a meaningful order when ``cv`` is a whole number.
     """
     cv = settings.CV_FOLDS if cv is None else cv
     search = GridSearchCV(pipeline, param_grid=param_grid, scoring=scoring, cv=cv, verbose=0)

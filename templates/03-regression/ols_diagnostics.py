@@ -76,6 +76,8 @@ CONFIG = {
 }
 
 # %%
+import keyword
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -97,6 +99,13 @@ from dskit.tabular.metrics import regression_report
 
 df = load_table(CONFIG["DATA"])
 columns = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + [CONFIG["TARGET"]]
+bad_names = [name for name in columns if not name.isidentifier() or keyword.iskeyword(name)]
+if bad_names:
+    raise ValueError(
+        f"These column names cannot go into a formula: {bad_names}. "
+        "A name may hold letters, digits, and underscores only, and must not start with a digit. "
+        "Rename the columns in your file, then list the new names in CONFIG."
+    )
 df = df[columns].dropna()
 for column in CONFIG["CATEGORICAL"]:
     df[column] = df[column].astype(str).str.strip()
@@ -105,6 +114,14 @@ train_rows, test_rows = train_test_split(
     df, test_size=CONFIG["TEST_SIZE"], random_state=settings.SEED
 )
 print(f"{len(df):,} rows; train {len(train_rows):,}, test {len(test_rows):,}")
+for column in CONFIG["CATEGORICAL"]:
+    unseen = sorted(set(test_rows[column]) - set(train_rows[column]))
+    if unseen:
+        raise ValueError(
+            f"{column} has values that are in the test rows but in no training row: {unseen}. "
+            "The model cannot predict for a value it never saw. "
+            "Merge rare values into one value, such as 'Other', in your data."
+        )
 
 
 def formula(numeric, categorical):
@@ -130,13 +147,25 @@ vif_table(full_model)
 def cv_rmse(numeric, n_folds=5):
     """Typical error (RMSE, in the target's units) over 5 training slices for these inputs."""
     errors = []
+    skipped = 0
     splitter = KFold(n_splits=n_folds, shuffle=True, random_state=settings.SEED)
     for fit_rows, check_rows in splitter.split(train_rows):
         fit_part = train_rows.iloc[fit_rows]
         check_part = train_rows.iloc[check_rows]
+        # The model cannot predict for a category value that is in no fitting row,
+        # so those check rows are left out and counted.
+        seen = np.ones(len(check_part), dtype=bool)
+        for column in CONFIG["CATEGORICAL"]:
+            seen &= check_part[column].isin(fit_part[column]).to_numpy()
+        skipped += int((~seen).sum())
+        check_part = check_part[seen]
+        if check_part.empty:
+            continue
         fitted = smf.ols(formula(numeric, CONFIG["CATEGORICAL"]), data=fit_part).fit()
         misses = check_part[CONFIG["TARGET"]] - fitted.predict(check_part)
         errors.append(np.sqrt(np.mean(misses**2)))
+    if skipped:
+        print(f"  {skipped} check rows left out: their category value was in no fitting row")
     return float(np.mean(errors))
 
 

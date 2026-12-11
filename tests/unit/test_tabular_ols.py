@@ -36,3 +36,11 @@ def test_sse_is_minimized_at_least_squares(cars, reference):
     assert np.isclose(surface[3, 7], ols.sse(x, y, slopes[3], intercepts[7]))
     with pytest.raises(ValueError):
         ols.sse_curve(x, y)
+
+
+def test_sse_curve_needs_the_fixed_setting(cars):
+    x, y = cars["weight"], cars["mpg"]
+    with pytest.raises(ValueError, match="intercept"):
+        ols.sse_curve(x, y, slopes=[0.5, 1.0])
+    with pytest.raises(ValueError, match="slope"):
+        ols.sse_curve(x, y, intercepts=[0.5, 1.0])

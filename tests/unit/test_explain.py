@@ -204,3 +204,55 @@ def test_lime_weight_spread_flags_noise(data):
     assert list(spread.columns) == ["feature", "mean", "low", "high", "same_sign"]
     top = spread.iloc[0]
     assert top.feature == "a" and top.same_sign == 1.0 and top.low > 0
+
+
+def test_only_real_tree_models_get_the_tree_explainer(data):
+    from sklearn.ensemble import IsolationForest, RandomForestClassifier, VotingClassifier
+
+    X, _ = data
+    voting = VotingClassifier([("lr", LogisticRegression())], voting="soft")
+    assert not explain.is_tree_model(voting)
+    assert not explain.is_tree_model(IsolationForest())
+    assert explain.is_tree_model(RandomForestClassifier())
+    assert explain.is_tree_model(HistGradientBoostingRegressor())
+    # an isolation forest's raw score is not its prediction, so the tree path did not add up
+    forest = IsolationForest(n_estimators=20, random_state=0).fit(X)
+    result = explain.shap_values_for(forest, X.iloc[:10], background=X)
+    assert explain.additivity_gap(result) < 1e-6
+
+
+def test_the_general_explainer_needs_background_rows(data):
+    X, y = data
+    model = LogisticRegression().fit(X, y)
+    with pytest.raises(ValueError, match="background="):
+        explain.shap_values_for(model, X.iloc[:1])
+    with pytest.warns(UserWarning, match="background="):
+        explain.shap_values_for(model, X.iloc[:5])
+
+
+def test_lime_fills_a_gap_in_a_whole_number_column(data):
+    X, y = data
+    train = X.assign(age=np.arange(len(X)) % 50 + 20)  # whole numbers, no gap in training
+    model = LogisticRegression().fit(train, y)
+    row = train.iloc[0].astype(float)
+    row["age"] = np.nan
+    table = explain.lime_tabular_row(model, train, row, num_samples=200, seed=0)
+    assert set(table.feature) == {"a", "b", "c", "age"}
+
+
+def test_a_text_column_with_no_value_decodes_to_gaps():
+    frame = pd.DataFrame({"n": [1.0, 2.0], "t": pd.Series([None, None], dtype=object)})
+    codes = explain._Codes(frame)
+    decoded = codes.decode(codes.encode(frame))
+    assert decoded["t"].isna().all() and decoded["n"].tolist() == [1.0, 2.0]
+
+
+def test_shap_by_group_keeps_an_input_named_group():
+    result = explain.ShapResult(
+        values=np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]), base_value=0.0,
+        feature_names=["x", "group"], data=pd.DataFrame(), output="prediction",
+        model_output=np.zeros(3),
+    )  # fmt: skip
+    table = explain.shap_by_group(result, ["a", "a", "b"])
+    assert list(table.index) == ["x", "group"]
+    assert table.loc["group", "a"] == 3.0 and table.loc["x", "b"] == 5.0
