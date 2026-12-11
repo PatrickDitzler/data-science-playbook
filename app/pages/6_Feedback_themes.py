@@ -207,12 +207,20 @@ with results():
         else:
             dates = pd.to_datetime(messages[date_column], errors="coerce", format="mixed")
             has_date = dates.notna()
-            if has_date.sum() < 2:
+            shares = None
+            if has_date.sum() >= 2:
+                shares = themes.theme_trends(labels[has_date], dates[has_date], freq="M")
+
+            if shares is None:
                 st.warning(
                     "The date column has no dates this page can read, so there is no trend to show."
                 )
+            elif len(shares) < 2:  # a trend compares months, so it needs two of them
+                st.info(
+                    "The dated messages that have a theme cover fewer than two months, so "
+                    "there is no trend to show."
+                )
             else:
-                shares = themes.theme_trends(labels[has_date], dates[has_date], freq="M")
                 shares.columns = shares.columns.map(table["name"])
                 shares.index = shares.index.to_timestamp()
                 with chart_style():

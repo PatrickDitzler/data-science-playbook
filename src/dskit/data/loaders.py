@@ -252,7 +252,9 @@ def _fetch_customer_feedback(**_) -> pd.DataFrame:
             f"[dskit] GitHub issues could not be downloaded ({exc}). Using 20 Newsgroups "
             "posts instead. Run the fetch again later to get the VS Code issues."
         )
-        return _newsgroup_feedback()
+        frame = _newsgroup_feedback()
+        frame.attrs["fallback"] = True  # tells fetch not to save these posts as the issues
+        return frame
 
 
 def _fetch_brown_corpus(**_) -> pd.DataFrame:
@@ -433,12 +435,18 @@ def write_sample(name: str, data) -> Path:
 
 
 def fetch(name: str, **kwargs):
-    """Download a dataset (or load it from a library), save it, and return it."""
+    """Download a dataset (or load it from a library), save it, and return it.
+
+    A fetcher that had to fall back to other data marks its result, and that result is
+    returned without being saved.
+    """
     dataset = registry.get(name)
     if name not in FETCHERS:
         raise DataUnavailable(f"{name} cannot be downloaded. To get it: {dataset.how_to_get()}")
     data = FETCHERS[name](**kwargs)
-    _write(dataset, data, dataset.raw_path)
+    # A fallback is not the dataset, so it is not saved, and the next load tries again.
+    if not getattr(data, "attrs", {}).get("fallback"):
+        _write(dataset, data, dataset.raw_path)
     return data
 
 

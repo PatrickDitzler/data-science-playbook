@@ -73,7 +73,7 @@ print("distinct values:", df[text_column].nunique())
 # %%
 parts = df[text_column].str.split(" ", n=1, expand=True)
 df["first_word"] = parts[0]
-df["rest"] = parts[1]
+df["rest"] = parts.get(1, pd.NA)  # there is no second part when no value has a space
 df[[text_column, "first_word", "rest"]].head()
 
 # %% [markdown]
@@ -133,13 +133,18 @@ df[["n_chars", "n_words"]].describe().round(2)
 # Exports often store numbers as text, like `"$1,234.50"` or `"3,504 lbs"`. The fix
 # removes everything that is not a digit, a point, or a minus sign. The demo turns a
 # number column into text first. Then it reads it back and checks nothing changed.
+# It does not handle a negative written in parentheses, such as `"($100)"`, which it
+# would read as 100.
 
 # %%
 as_text = df[CONFIG["NUMBER"]].map(lambda value: f"${value:,.2f}" if pd.notna(value) else None)
 parsed = pd.to_numeric(as_text.str.replace(r"[^\d.\-]", "", regex=True))
 print(as_text.head(3).tolist())
 
-round_trip_gap = (parsed - df[CONFIG["NUMBER"]]).abs()
+# The text keeps two decimals and has no value for a gap, so compare the rows that have
+# a number with that number rounded to two decimals.
+known = df[CONFIG["NUMBER"]].notna()
+round_trip_gap = (parsed[known] - df.loc[known, CONFIG["NUMBER"]].round(2)).abs()
 print("round trip exact:", bool((round_trip_gap < 1e-9).all()))
 
 # %% [markdown]

@@ -38,6 +38,7 @@ MACHINE_RE = re.compile("|".join(MACHINE), re.IGNORECASE)
 BANNED_SUFFIXES = {
     ".h5", ".keras", ".pkl", ".pickle", ".joblib", ".dill", ".onnx", ".weights",
     ".pdf", ".docx", ".doc", ".pptx", ".sav", ".mp4", ".zip", ".rmd", ".qmd", ".r", ".safetensors", ".bin",
+    ".pt", ".pth", ".ckpt",
     ".xlsx", ".xls", ".parquet", ".npz", ".feather",
 }  # fmt: skip
 #: text files that may not be UTF-8 (a CSV saved by Excel, say). They are read as Latin-1.
@@ -255,7 +256,7 @@ DASH_RE = re.compile(f"{chr(0x2014)}| {chr(0x2013)} ")
 
 
 def test_no_em_dashes():
-    """Plain writing uses full stops and commas, not long dashes.
+    """Plain writing uses periods and commas, not long dashes.
 
     Notebooks are read in full, HTML outputs included. Files under data/ are skipped: they
     are datasets (the LEGO set names use long dashes), and nobody edits what people wrote.

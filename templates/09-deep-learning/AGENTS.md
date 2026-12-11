@@ -21,13 +21,13 @@ Example: "Recognize which of ten objects is in each small photo."
    | Few measurements plus a known equation | `09-deep-learning/physics_informed_network` |
 2. Fit the simple baseline first (`04-classification/binary_classification`, or a curve fit for a PINN), then run `uv run dskit new <category>/<template> projects/<name>` and fill in `CONFIG`.
 3. Fix the [seed](../../docs/glossary.md#data-and-set-up) with `dskit.deep.training.set_seed`, and keep a [validation](../../docs/glossary.md#splitting-and-validation) split, rows held back from training.
-4. Train with `dskit.deep.training.early_stopping`, read the learning curves (`dskit.deep.training.plot_history`) before any score, then score once on the test set.
+4. Keras models: train with `dskit.deep.training.early_stopping`, read the learning curves (`dskit.deep.training.plot_history`) before any score, then score once on the test set.
 5. Images: reuse a pretrained network's frozen layers and beat a pixel baseline.
 6. PINN: write your equation, hold back the last measurements, and try two or three physics weights.
 
 ## A good result looks like
 - Beats the simple baseline by more than the gap between repeat runs.
-- Training and validation curves stay close, and [early stopping](../../docs/glossary.md#fitting) ended the training.
+- Training and validation curves stay close, and for Keras models, [early stopping](../../docs/glossary.md#fitting) ended the training.
 - PINN: beats a plain network on held-back measurements, and stays steady across weights and seeds.
 - Suspicious: validation loss rising while training loss falls, or scores that change a lot between seeds.
 

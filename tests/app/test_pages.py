@@ -56,7 +56,8 @@ def test_home_lists_every_section():
     content, _ = guide_modules()
     app = run("Home.py")
     assert app.title[0].value == "Data Science Playbook"
-    assert len(content.SECTIONS) == 11
+    folders = sorted(path.name for path in (settings.ROOT / "templates").glob("[0-9]*"))
+    assert [section["key"] for section in content.SECTIONS] == folders  # one card a problem type
     shown = " ".join(block.value for block in app.markdown)
     for number, section in enumerate(content.SECTIONS, start=1):
         assert f"{number:02d}. {section['title']}" in shown
@@ -112,6 +113,28 @@ def test_survival_predictor():
     app.number_input[0].set_value(60.0).run()
     assert not app.exception
     assert app.metric[0].value.endswith("%") and app.metric[0].value != first
+    assert "in 100 passengers" in texts(app)
+    assert "Always guessing 'did not survive' would be right" in texts(app)  # the baseline
+
+
+def test_survival_background_keeps_passengers_with_no_age():
+    import common
+
+    known_age = common.survival_inputs(common.dataset("titanic"))["age"].notna()
+    assert not known_age.all()  # the test means nothing if every age is known
+    background = common.survival_background()
+    assert background["age"].isna().any()
+    app = run("pages/1_Survival_predictor.py")
+    assert f"over {len(background)} sampled passengers." in texts(app)
+
+
+def test_content_puts_dskit_on_the_path(monkeypatch):
+    src = str(settings.ROOT / "src")
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != src])
+    monkeypatch.delitem(sys.modules, "content", raising=False)
+    import content  # noqa: F401 - imported for its effect on the path
+
+    assert src in sys.path  # pages that skip common.py can still import dskit
 
 
 def test_glossary_lookup_needs_the_exact_heading(monkeypatch):
@@ -144,8 +167,8 @@ def survival_panel_matches_the_tile(app: AppTest) -> None:
     tile = float(app.metric[0].value.rstrip("%"))
     plain = plain_words_line(app)
     base, total, chance = (float(number) for number in re.findall(r"[-+]?\d+\.?\d*", plain))
-    assert chance == tile
-    assert abs(base + total - tile) <= 1  # the shown numbers are rounded
+    assert abs(chance - tile) <= 0.5  # the tile shows a whole percent
+    assert abs(base + total - chance) <= 0.11  # shown to one decimal, so the sum is visible
     assert abs(base + app.dataframe[0].value["shap_points"].sum() - tile) <= 1
 
 
@@ -208,11 +231,48 @@ def test_forecast_playground():
     assert "no longer a fair test" in texts(app)
 
 
+def test_forecast_window_longer_than_the_yearly_series():
+    app = run("pages/4_Forecast_playground.py")
+    app.slider[1].set_value(12).run()
+    assert "Moving average (12)" in app.dataframe[0].value.index
+    app.radio[0].set_value("Airline passengers (yearly totals)").run()
+    assert not app.exception, app.exception
+    table = app.dataframe[0].value
+    assert "Moving average (9)" in table.index and table["MAE"].notna().all()
+    assert "so the window is 9, not 12" in texts(app)
+
+
+def test_data_note_does_not_call_a_whole_dataset_small():
+    import common
+
+    note = common.data_source("air_passengers")  # the shared sample holds all 144 months
+    assert "144 rows" in note and "the shared sample" in note
+    assert "small" not in note
+
+
+def test_fetch_hint_names_the_extra_the_download_needs(monkeypatch):
+    import importlib.util
+
+    from dskit.data import registry
+
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: None if name == "datasets" else find_spec(name)
+    )
+    assert registry.get("imdb_reviews").how_to_get() == (
+        "uv sync --inexact --extra transformers, then uv run poe fetch --only imdb_reviews"
+    )
+    assert registry.get("titanic").how_to_get() == "uv run poe fetch --only titanic"
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert registry.get("imdb_reviews").how_to_get() == "uv run poe fetch --only imdb_reviews"
+
+
 def test_physics_informed_network():
     pytest.importorskip("torch")
     app = run("pages/8_Physics_informed_network.py")
     labels = [metric.label for metric in app.metric]
     assert labels[:2] == ["plain network: error beyond the data", "PINN: error beyond the data"]
+    assert any("FAST mode is on" in warning.value for warning in app.warning)
     app.select_slider[0].set_value(0.0)
     app.slider[0].set_value(5)
     app.button[0].click().run()  # Retrain
@@ -230,6 +290,18 @@ def test_sentiment():
     app.text_area[0].set_value("awful boring waste, the worst").run()
     assert app.metric[0].value == "negative"
     assert "held-out reviews" in texts(app)
+    assert "Always guessing the more common label would be right" in texts(app)  # the baseline
+
+
+def test_sentiment_ignores_html_line_breaks():
+    import common
+
+    assert common.clean_review("Great film.<br /><BR>Loved it") == "great film.  loved it"
+    app = run("pages/5_Sentiment.py")
+    app.text_area[0].set_value("Great film.<br /><br />Loved the cast.").run()
+    assert not app.exception
+    terms = " ".join(app.dataframe[1].value["term"]).split()  # the model's own weights
+    assert "film" in terms and "br" not in terms
 
 
 def test_sentiment_text_with_no_words_gets_a_plain_sentence():
@@ -300,6 +372,32 @@ def upload(app: AppTest, data: bytes) -> AppTest:
 def test_feedback_themes_empty_file_gets_a_plain_sentence():
     app = upload(run("pages/6_Feedback_themes.py"), b"")
     assert "could not be read" in app.error[0].value
+
+
+def test_feedback_themes_dated_messages_with_no_text_get_a_plain_sentence():
+    from dskit.data import synthetic
+
+    sample = synthetic.make("customer_feedback", n=400)
+    dated = sample.index < 5
+    sample["date"] = sample["date"].astype(str).where(dated)
+    sample.loc[dated, "text"] = ""  # the only dated messages have no words, so no theme
+    app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode())
+    app.selectbox[1].set_value("date").run()
+    assert not app.exception, app.exception
+    assert any("fewer than two months" in block.value for block in app.info)
+
+
+def test_feedback_themes_one_month_of_dates_shows_no_trend():
+    from dskit.data import synthetic
+
+    sample = synthetic.make("customer_feedback", n=400)
+    sample["date"] = "2024-03-05"
+    app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode())
+    app.selectbox[1].set_value("date").run()
+    assert not app.exception, app.exception
+    assert any("fewer than two months" in block.value for block in app.info)
+    assert len(app.dataframe) == 2  # themes and examples, with no growth table
+    assert not any("percentage points" in block.value for block in app.markdown)
 
 
 def test_feedback_themes_reads_a_latin_1_file():

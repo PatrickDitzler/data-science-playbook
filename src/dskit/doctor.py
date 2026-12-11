@@ -55,8 +55,11 @@ def check_uv(which=shutil.which, run=subprocess.run) -> Check:
     if path is None:
         return Check("uv", False, "not found. uv installs Python and every library.",
                      uv_install_command())  # fmt: skip
-    version = run([path, "--version"], capture_output=True, text=True, check=False).stdout
-    return Check("uv", True, version.strip())
+    result = run([path, "--version"], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return Check("uv", False, "found, but it does not run, so it cannot install anything.",
+                     uv_install_command())  # fmt: skip
+    return Check("uv", True, result.stdout.strip())
 
 
 def check_python(version=sys.version_info) -> Check:
@@ -211,8 +214,7 @@ def compute_checks() -> list[Check]:
     """Return the CPU and GPU checks for the libraries that are installed."""
     libraries = []
     for library, module in GPU_LIBRARIES.items():
-        windows_keras = library == "keras" and platform.system() == "Windows"
-        if windows_keras or importlib.util.find_spec(module) is not None:
+        if importlib.util.find_spec(module) is not None:
             libraries.append(check_gpu_library(library))
     usable = any("can use the GPU" in check.detail for check in libraries)
     setting = check_device_setting()

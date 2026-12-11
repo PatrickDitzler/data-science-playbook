@@ -44,6 +44,12 @@ from dskit.data import load_table
 from dskit.eda.summaries import missing_table
 from dskit.wrangle.cleaning import choose_outlier_rule, compare_outlier_rules, outlier_bounds
 
+if not CONFIG["NUMERIC"]:
+    raise ValueError(
+        "NUMERIC is empty, and this notebook fills and checks number columns, so it cannot "
+        "run. List at least one number column in NUMERIC."
+    )
+
 df = load_table(CONFIG["DATA"])
 print(df.shape)
 
@@ -79,6 +85,12 @@ print("rows at least 90% complete:", len(df.dropna(thresh=int(0.9 * df.shape[1])
 # were filled in (imputed). Numbers get the median (middle value) of their group.
 # Categories get an `"Unknown"` value. Category-type columns need that value added to
 # their list first.
+#
+# This notebook fills the gaps using every row, which is fine for a summary. For a
+# model, fill inside a scikit-learn
+# [pipeline](../../docs/glossary.md#splitting-and-validation), a chain of steps that
+# learns only from the training rows (see
+# [train/test contamination](../../docs/pitfalls.md#traintest-contamination)).
 
 # %%
 filled = df.copy()
@@ -89,7 +101,8 @@ for column in CONFIG["NUMERIC"]:
     filled[column] = filled[column].fillna(group_median).fillna(filled[column].median())
 
 for column in CONFIG["CATEGORICAL"]:
-    if isinstance(filled[column].dtype, pd.CategoricalDtype):
+    is_category = isinstance(filled[column].dtype, pd.CategoricalDtype)
+    if is_category and "Unknown" not in filled[column].cat.categories:
         filled[column] = filled[column].cat.add_categories("Unknown")
     filled[column] = filled[column].fillna("Unknown")
 

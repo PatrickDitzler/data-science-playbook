@@ -30,3 +30,36 @@ def test_peeking_raises_false_alarms_and_one_look_does_not():
     assert result["false_alarms_peeking"] > 2 * result["false_alarms_one_look"]
     assert np.all(np.diff(result["by_look"]) >= 0)
     assert result["by_look"][-1] == result["false_alarms_peeking"]
+
+
+def test_detectable_lift_stops_when_no_lift_fits_below_100_percent():
+    with pytest.raises(ValueError, match="Use more visitors"):
+        ab.detectable_lift(0.90, 5)
+    with pytest.raises(ValueError, match="Use more visitors"):
+        ab.detectable_lift(0.80, 5)
+    assert 0 < ab.detectable_lift(0.90, 5_000) < 0.10
+
+
+@pytest.mark.parametrize(
+    ("call", "named"),
+    [
+        (lambda: ab.sample_size(0.1, 0.95), "baseline \\+ lift"),
+        (lambda: ab.sample_size(1.2, 0.01), "baseline"),
+        (lambda: ab.sample_size(0.1, 0.01, alpha=1.5), "alpha"),
+        (lambda: ab.sample_size(0.1, 0.01, power=0), "power"),
+        (lambda: ab.detectable_lift(1.5, 100), "baseline"),
+        (lambda: ab.detectable_lift(0.1, 0), "n_per_group"),
+        (lambda: ab.detectable_lift(0.1, 100, ratio=0), "ratio"),
+    ],
+)
+def test_planning_inputs_out_of_range_give_a_plain_error(call, named):
+    with pytest.raises(ValueError, match=named):
+        call()
+
+
+def test_detectable_lift_uses_the_real_group_sizes():
+    equal = ab.detectable_lift(0.10, 1_000)
+    uneven = ab.detectable_lift(0.10, 1_000, ratio=9)
+    assert uneven < equal  # 9,000 visitors in the second group catch a smaller lift
+    assert uneven == pytest.approx(ab.detectable_lift(0.10, 9_000, ratio=1 / 9))
+    assert ab.detectable_lift(0.10, 1_000, ratio=1.0) == equal

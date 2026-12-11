@@ -16,7 +16,7 @@ The worked examples are in the [cloud folder](../cloud/README.md).
   You connect to it over the internet, copy your data up, run the same command, and copy the results back.
 * **A cluster.**
   Many machines shared by a team or a university.
-  You do not log in and type commands to run things.
+  You log in to a shared front machine, but you do not run the work there.
   You hand a job script to a scheduler.
   It waits in a queue, then runs on whichever machine is free.
 
