@@ -120,11 +120,15 @@ def ask_local(
 
 
 def ask(prompts: Sequence[str], model_id: str = LOCAL_MODEL, **local_options) -> list[str]:
-    """Return one answer per prompt: from the endpoint if one is set, else locally."""
+    """Return one answer per prompt: from the endpoint if one is set, else locally.
+
+    ``max_new_tokens`` caps the answer length in both places. The other options only
+    apply to the local model.
+    """
     found = endpoint()
     if found is None:
         return ask_local(prompts, model_id, **local_options)
-    return ask_endpoint(prompts, **found)
+    return ask_endpoint(prompts, **found, max_tokens=local_options.get("max_new_tokens", 5))
 
 
 def parse_label(answer: str, labels: Sequence[str] = LABELS) -> str | None:

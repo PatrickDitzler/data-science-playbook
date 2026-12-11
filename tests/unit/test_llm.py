@@ -89,6 +89,9 @@ def test_ask_sends_one_chat_request_per_prompt(monkeypatch):
     assert headers["Authorization"] == "Bearer test-key"
     assert body["temperature"] == 0
     assert body["messages"] == [{"role": "user", "content": "a"}]
+    assert body["max_tokens"] == 5
+    llm.ask(["c"], max_new_tokens=60, device="cpu")
+    assert sent[-1][2]["max_tokens"] == 60
 
 
 def test_ask_local_runs_a_tiny_model(monkeypatch):

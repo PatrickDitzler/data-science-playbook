@@ -4,9 +4,9 @@ The GitHub search API needs no login. Without a token it allows 10 searches a mi
 and each search returns at most 100 issues. So this takes the first 100 issues from
 each of several short windows in every month, which spreads the sample over the year.
 
-Only the title, the cleaned text, the date, and the labels are kept. Usernames (as
-@mentions or in pasted diagnostics), emails, links, IP and MAC addresses, code, logs, and
-system-information tables are removed.
+Only the issue number and link, the title, the cleaned text, the date, and the labels are
+kept. Usernames (as @mentions or in pasted diagnostics), emails, links, IP and MAC
+addresses, code, logs, and system-information tables are removed from the text.
 """
 
 from __future__ import annotations
@@ -188,6 +188,8 @@ def fetch_issues(first_month: date, months: int = 12, pause: float = 6.5) -> pd.
                 continue
             rows.append(
                 {
+                    "number": int(item["number"]),
+                    "url": item["html_url"],
                     "text": clean_issue(item["title"], item.get("body")),
                     "date": pd.Timestamp(item["created_at"]).tz_convert(None),
                     "category": issue_kind(item.get("body") or "", labels),
