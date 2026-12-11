@@ -4,8 +4,8 @@ import matplotlib.pyplot as plt
 import streamlit as st
 from charts import chart_style, push_bars, rank_bars
 from common import (
-    BACKGROUND_ROWS,
     data_source,
+    survival_background,
     survival_model,
     survival_probability,
     survival_ranking,
@@ -76,7 +76,7 @@ with results():
         tile(
             "Estimated chance of survival",
             f"{probability:.0%}",
-            f"In plain words: the model thinks about {round(probability * 10)} in 10 "
+            f"In plain words: the model thinks about {round(probability * 100)} in 100 "
             "passengers like this survived.",
         )
     with bar_column:
@@ -87,7 +87,8 @@ with results():
         )
         st.caption(
             f"On passengers it did not learn from, the model guesses survival right "
-            f"{model.held_out_accuracy_:.0%} of the time."
+            f"{model.held_out_accuracy_:.0%} of the time. Always guessing "
+            f"'{model.baseline_guess_}' would be right {model.baseline_accuracy_:.0%} of the time."
         )
 look_for("survival")
 
@@ -113,11 +114,11 @@ with panel("Why this prediction?", ":material/help:"):
         )
         show(fig)
     st.markdown(
-        f"In plain words: the average passenger had a {base:.0%} chance. The three SHAP bars "
+        f"In plain words: the average passenger had a {base:.1%} chance. The three SHAP bars "
         f"sum to {shap_table['contribution'].sum() * 100:+.1f} points. Added to the average, "
-        f"they give this passenger's {chance:.0%}."
+        f"they give this passenger's {chance:.1%}."
     )
-    st.caption(f"SHAP's average is over {BACKGROUND_ROWS} sampled passengers with a known age.")
+    st.caption(f"SHAP's average is over {len(survival_background())} sampled passengers.")
     with st.expander("Show the numbers"):
         st.dataframe(
             shap_table.assign(

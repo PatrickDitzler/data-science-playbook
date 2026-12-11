@@ -11,7 +11,8 @@ with panel("Who made it", ":material/person:"):
         "Built by **Patrick Ditzler** as the companion app to the *Data Science Playbook* "
         "repository. The repository has worked examples and reusable templates. They cover "
         "data wrangling, statistics, regression, classification, clustering, dimensionality "
-        "reduction, time series, text analysis, and deep learning."
+        "reduction, time series, text analysis, deep learning, fine-tuning an open model, "
+        "experiments, and anomaly detection."
     )
 
 with panel("What SHAP and LIME can and cannot tell you", ":material/help:"):
@@ -28,7 +29,8 @@ with panel("What SHAP and LIME can and cannot tell you", ":material/help:"):
 with panel("How it works", ":material/build:"):
     st.markdown(
         """
-* Every model here trains with scikit-learn when its page first loads.
+* Each model trains when its page first loads. Most use scikit-learn.
+  The forecast trend uses statsmodels, and the physics-informed network uses PyTorch.
 * It uses the same datasets as the examples, or small stand-ins when those are missing.
 * Run it locally with `uv run poe app`.
 * Source, notebooks, and tests: see the repository README.
