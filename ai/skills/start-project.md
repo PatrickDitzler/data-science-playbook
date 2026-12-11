@@ -25,14 +25,15 @@ Typical mapping:
 | The user says | Problem type | Template |
 |---|---|---|
 | "clean / combine / summarize" | 01 data wrangling | `01-data-wrangling/cleaning_pipeline` |
-| "is there a difference between groups" | 02 statistics | `02-statistics/compare_groups` |
+| "is there a difference between groups" | 02 statistics | `02-statistics/compare_groups` (`ab_test` for an A/B test) |
 | "predict a number" | 03 regression | `03-regression/tabular_regression` |
-| "predict yes or no / a category" | 04 classification | `04-classification/binary_classification` |
+| "predict yes or no / a category" | 04 classification | `04-classification/binary_classification` (`multiclass_classification` for three or more classes) |
 | "find natural groups" | 05 clustering | `05-clustering/segmentation` |
 | "see the data in 2D" | 06 dimensionality reduction | `06-dimensionality-reduction/embed_and_plot` |
 | "forecast the next values" | 07 time series | `07-time-series/forecast_baselines` |
-| "sort text into categories" | 08 NLP | `08-nlp/text_classification` |
+| "sort text into categories" | 08 NLP | `08-nlp/text_classification` (`feedback_themes` to find themes) |
 | "adapt an open model to my labels" | 10 fine-tuning | `10-model-finetuning/finetune_text_classifier` |
+| "find the unusual rows" | 12 anomaly detection | `12-anomaly-detection/anomaly_detection` |
 
 Give the choice and the reason in one sentence.
 If two types fit, say so and ask.
