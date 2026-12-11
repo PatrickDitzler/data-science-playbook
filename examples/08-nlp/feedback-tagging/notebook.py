@@ -21,7 +21,8 @@
 #
 # 1. Put feedback from every source into one table with the same five columns.
 # 2. Write the list of themes and subcategories, the taxonomy, into a file.
-# 3. Fix an evaluation set (eval set) of 100 items, labeled by hand before any model ran.
+# 3. Fix an evaluation set (eval set) of 100 items, labeled by an AI assistant before
+#    any model ran. Step 3 says how.
 # 4. Score two baselines: always the most common label, and a word-count model.
 # 5. Ask the chat model once per item, and save every answer.
 # 6. Ask a decisions model the same, when a key for it is set.

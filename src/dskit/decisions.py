@@ -26,7 +26,8 @@ works by changing the settings::
 
 An answer of ``{"type": "refusal"}`` means the model declined. A refusal, or an option
 that was not offered, counts as a format failure. A reply in any other shape stops with
-an error that quotes it, so a change in the service is not saved as answers.
+an error that quotes it, so a change in the service is not saved as answers. That covers
+a reply that is not JSON, a probability outside 0 to 1, and a cost that is not a number.
 """
 
 from __future__ import annotations
@@ -82,6 +83,18 @@ def _retry_wait(error: urllib.error.HTTPError, body: str) -> float | None:
     return min(value, 30.0) if math.isfinite(value) and value > 0 else 0.0
 
 
+def _unknown_shape(raw: str) -> RuntimeError:
+    return RuntimeError(
+        f"The decisions endpoint sent a reply in a shape this code does not know: {raw[:300]}"
+    )
+
+
+def _is_number(value, top: float = math.inf) -> bool:
+    """Return True for a real number from 0 to ``top``. True and False are not numbers here."""
+    is_real = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return is_real and 0 <= value <= top
+
+
 def decide(
     text: str,
     instructions: str,
@@ -127,7 +140,7 @@ def decide(
     for attempt in range(retries + 1):
         try:
             with urlopen(request, timeout=timeout) as response:
-                reply = json.loads(response.read().decode("utf-8"))
+                raw = response.read().decode("utf-8", errors="replace")
             break
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
@@ -141,16 +154,28 @@ def decide(
             if attempt == retries:
                 raise
             sleep(wait * 2**attempt)
-    usage = reply.get("usage") or {}
-    answer = (reply.get("answers") or {}).get(_QUESTION) or {}
-    if answer.get("type") not in ("choice", "refusal") or (
-        answer.get("type") == "choice" and "choice" not in answer
+    try:
+        reply = json.loads(raw)
+    except ValueError:  # a web page or an empty body, not JSON
+        raise _unknown_shape(raw) from None
+    usage = (reply.get("usage") if isinstance(reply, dict) else None) or {}
+    answers = (reply.get("answers") if isinstance(reply, dict) else None) or {}
+    answer = (answers.get(_QUESTION) if isinstance(answers, dict) else None) or {}
+    if (
+        not isinstance(usage, dict)
+        or not isinstance(answer, dict)
+        or answer.get("type") not in ("choice", "refusal")
+        or (answer.get("type") == "choice" and "choice" not in answer)
     ):
-        raise RuntimeError(
-            f"The decisions endpoint sent a reply in a shape this code does not know: "
-            f"{json.dumps(reply)[:300]}"
-        )
+        raise _unknown_shape(json.dumps(reply))
     probabilities = answer.get("probabilities")
+    # A bad number would be saved now and mislead later, in the confidence or the cost sum.
+    if isinstance(probabilities, dict) and not all(
+        _is_number(value, top=1.0) for value in probabilities.values()
+    ):
+        raise _unknown_shape(json.dumps(reply))
+    if usage.get("cost") is not None and not _is_number(usage["cost"]):
+        raise _unknown_shape(json.dumps(reply))
     result = {
         "choice": None,
         "probabilities": dict(probabilities) if isinstance(probabilities, dict) else None,

@@ -90,6 +90,20 @@ def time_call(function: Callable[[], object], repeats: int = 2, warmup: int = 1)
     return times[len(times) // 2]
 
 
+def wait_for_device(device) -> None:
+    """Wait until a GPU has finished the work sent to it. On the CPU this does nothing.
+
+    A GPU call returns before the work is done, so a clock read without this wait stops
+    too early and the step looks faster than it is.
+    """
+    import torch
+
+    backend = getattr(torch, getattr(device, "type", str(device)), None)
+    synchronize = getattr(backend, "synchronize", None)
+    if synchronize is not None:
+        synchronize()
+
+
 def time_train_step(
     model,
     batch_size: int,
@@ -129,6 +143,7 @@ def time_train_step(
         output = model(input_ids=input_ids, attention_mask=mask, labels=labels)
         output.loss.backward()
         model.zero_grad(set_to_none=True)
+        wait_for_device(device)
 
     try:
         return time_call(step, repeats=repeats)

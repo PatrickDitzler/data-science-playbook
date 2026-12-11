@@ -10,7 +10,6 @@ splitter and scikit-learn's stop-word list. Nothing downloads unless you call
 from __future__ import annotations
 
 import re
-import string
 from collections.abc import Iterable
 from functools import lru_cache
 
@@ -22,7 +21,6 @@ NLTK_RESOURCES = {
     "stopwords": "corpora/stopwords",
 }
 
-PUNCTUATION = set(string.punctuation)
 HTML_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 # Words (apostrophes and hyphens inside are fine), numbers, or single punctuation marks
 TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*|[^\sA-Za-z0-9]")
@@ -92,6 +90,17 @@ def is_punctuation(token: str) -> bool:
 def tokenizer_name() -> str:
     """Return the name of the word splitter ``clean_text`` uses: ``"nltk"`` or ``"regex"``."""
     return "regex" if _tokenizer() is regex_tokenize else "nltk"
+
+
+def stopwords_name() -> str:
+    """Return the stop-word list ``clean_text`` uses: ``"nltk"`` or ``"scikit-learn"``.
+
+    The two lists differ, and so do the two word splitters, so print both names beside
+    any result that depends on cleaned text.
+    """
+    from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+    return "scikit-learn" if _stopwords() == ENGLISH_STOP_WORDS else "nltk"
 
 
 def clean_text(

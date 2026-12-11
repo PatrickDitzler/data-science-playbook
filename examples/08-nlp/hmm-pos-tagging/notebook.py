@@ -77,39 +77,6 @@ lowercase_tagged_sentences = [
 print(f"Lowercase sentence check: {lowercase_tagged_sentences[0][:12]}")
 
 # %% [markdown]
-# ## Explore
-#
-# A token is one word or punctuation mark in the text. Nouns, verbs, punctuation, and
-# prepositions make up most tokens.
-#
-# Tagging is hard because many common words can take more than one tag. "That" can be a
-# determiner, a pronoun, or a conjunction, depending on context. The model picks the
-# right one by looking at which tag usually follows the tag before it.
-
-# %%
-tokens = pd.DataFrame(
-    [pair for sentence in lowercase_tagged_sentences for pair in sentence], columns=["word", "tag"]
-)
-tag_share = tokens["tag"].value_counts(normalize=True)
-
-fig, ax = plt.subplots(figsize=(9, 4))
-sns.barplot(x=tag_share.index, y=tag_share.to_numpy(), hue=tag_share.index, legend=False,
-            palette="colorblind", ax=ax)  # fmt: skip
-ax.set_xlabel("Universal tag")
-ax.set_ylabel("Share of tokens")
-ax.set_title("Tag frequencies", fontsize=14, fontweight="bold")
-plt.show()
-
-# %%
-tags_per_word = tokens.groupby("word")["tag"].nunique()
-ambiguous = tags_per_word[tags_per_word > 1].index
-print(f"{len(tags_per_word):,} word types; {len(ambiguous):,} carry more than one tag")
-print(f"share of tokens that are ambiguous words: {tokens['word'].isin(ambiguous).mean():.1%}")
-
-example_words = tokens[tokens["word"].isin(["that", "to", "more", "back"])]
-example_words.groupby("word")["tag"].value_counts().unstack(fill_value=0)
-
-# %% [markdown]
 # ## Split by blocks of sentences, then build the vocabulary from training only
 #
 # The model learns from training sentences and is scored on test sentences it never saw.
@@ -152,6 +119,42 @@ print(f"train {len(train_data):,} sentences in {len(set(train_blocks))} blocks, 
       f"test {len(test_data):,} sentences in {len(set(test_blocks))} blocks")  # fmt: skip
 print(f"{len(word_dictionary):,} training words, {len(tag_set)} tags")
 print(f"test tokens never seen in training: {is_unseen.mean():.1%}")
+
+# %% [markdown]
+# ## Explore
+#
+# This look uses the training sentences only, so nothing in the test sentences can
+# shape a later choice.
+#
+# A token is one word or punctuation mark in the text. Nouns, verbs, punctuation, and
+# prepositions make up most tokens.
+#
+# Tagging is hard because many common words can take more than one tag. "That" can be a
+# determiner, a pronoun, or a conjunction, depending on context. The model picks the
+# right one by looking at which tag usually follows the tag before it.
+
+# %%
+tokens = pd.DataFrame(
+    [pair for sentence in train_data for pair in sentence], columns=["word", "tag"]
+)
+tag_share = tokens["tag"].value_counts(normalize=True)
+
+fig, ax = plt.subplots(figsize=(9, 4))
+sns.barplot(x=tag_share.index, y=tag_share.to_numpy(), hue=tag_share.index, legend=False,
+            palette="colorblind", ax=ax)  # fmt: skip
+ax.set_xlabel("Universal tag")
+ax.set_ylabel("Share of tokens")
+ax.set_title("Tag frequencies in the training sentences", fontsize=14, fontweight="bold")
+plt.show()
+
+# %%
+tags_per_word = tokens.groupby("word")["tag"].nunique()
+ambiguous = tags_per_word[tags_per_word > 1].index
+print(f"{len(tags_per_word):,} word types; {len(ambiguous):,} carry more than one tag")
+print(f"share of tokens that are ambiguous words: {tokens['word'].isin(ambiguous).mean():.1%}")
+
+example_words = tokens[tokens["word"].isin(["that", "to", "more", "back"])]
+example_words.groupby("word")["tag"].value_counts().unstack(fill_value=0)
 
 # %% [markdown]
 # ## Choose the Lidstone gamma on a validation split
@@ -265,6 +268,7 @@ decoders = {name: LogSpaceHMM.from_nltk(model) for name, model in models.items()
 # %%
 check_sentences = [[word for word, _ in sentence] for sentence in test_data[:300]]
 smoothed_names = [name for name in decoders if name != "MLE"]
+print(f"sentences checked: {len(check_sentences)}")
 
 for name in smoothed_names:
     start = time.perf_counter()

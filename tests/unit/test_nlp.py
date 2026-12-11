@@ -34,6 +34,21 @@ def test_clean_text_lowercases_and_drops_stopwords_punctuation_and_html():
     assert tokens == ["film", "great", "truly", "best"]
     assert "the" not in text.clean_text("the")
     assert text.tokenizer_name() in {"nltk", "regex"}
+    assert text.stopwords_name() in {"nltk", "scikit-learn"}
+
+
+def test_stopwords_name_reports_the_list_in_use(monkeypatch):
+    from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+    monkeypatch.setattr(text, "_stopwords", lambda: frozenset(ENGLISH_STOP_WORDS))
+    assert text.stopwords_name() == "scikit-learn"
+    monkeypatch.setattr(text, "_stopwords", lambda: frozenset({"the", "and"}))
+    assert text.stopwords_name() == "nltk"
+
+
+def test_a_plain_string_review_splits_on_any_white_space():
+    counts = classify.feature_counts("Good  movie\tbad\nend")
+    assert counts == Counter(["good", "movie", "bad", "end"])
 
 
 def test_clean_text_keeps_markers_and_options():
@@ -187,6 +202,14 @@ def test_plain_counting_model_and_gap_filling():
     assert ngram.restoration_accuracy(corrupted, restored, original) == 0.5
     with pytest.raises(ValueError):
         ngram.restoration_accuracy(corrupted, restored, original[:2])
+    # No gap to score: not a number, the same answer next_token_accuracy gives for no tokens.
+    assert math.isnan(ngram.restoration_accuracy(["the"], ["the"], ["the"]))
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_an_unknown_guess_for_an_unknown_word_is_not_counted_as_right(n):
+    plain = ngram.AddKBackoffLM(n=n, k=0, min_count=1, backoff=False).fit([TOKENS])
+    assert plain.next_token_accuracy([["zebra", "yak", "emu"]]) == 0.0
 
 
 def test_delete_tokens_is_reproducible():
@@ -373,6 +396,13 @@ def test_tag_confusion_and_report_match_sklearn():
         hmm.tag_confusion(gold, pred[:2])
 
 
+def test_tag_confusion_names_the_tags_missing_from_labels():
+    with pytest.raises(ValueError, match="'C'"):
+        hmm.tag_confusion(["A", "B", "C"], ["A", "B", "B"], labels=["A", "B"])
+    matrix = hmm.tag_confusion(["A", "B"], ["A", "B"], labels=["B", "A", "C"])
+    assert list(matrix.index) == ["B", "A", "C"]
+
+
 def test_flatten_tags():
     sents = [[("a", "DET"), ("dog", "NOUN")], [("ran", "VERB")]]
     assert hmm.flatten_tags(sents) == ["DET", "NOUN", "VERB"]
@@ -394,6 +424,21 @@ def test_predict_sentiment_with_a_stub_pipeline():
     assert list(predictions["label"]) == [1, 0]
     assert np.allclose(predictions["score"], [0.9, 0.1])
     assert predictions["seconds"] >= 0
+    lower = transformer.predict_sentiment(
+        ["good film", "bad film"], stub, positive_label="positive"
+    )
+    assert list(lower["label"]) == [1, 0]
+    assert np.allclose(lower["score"], [0.9, 0.1])
+
+
+def test_predict_sentiment_refuses_a_third_label():
+    from dskit.nlp import transformer
+
+    def stub(texts, batch_size, truncation):
+        return [{"label": label, "score": 0.6} for label in ("positive", "neutral", "negative")]
+
+    with pytest.raises(ValueError, match="two labels"):
+        transformer.predict_sentiment(["a", "b", "c"], stub)
 
 
 def test_load_sentiment_pipeline_returns_none_on_failure(monkeypatch, capsys):

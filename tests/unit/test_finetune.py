@@ -131,6 +131,24 @@ def test_time_call_and_estimate():
     assert device.estimate_run_seconds(1.0, 100, 10, 2, max_steps=5) == pytest.approx(5.0)
 
 
+def test_wait_for_device_waits_for_a_gpu_and_not_for_the_cpu(monkeypatch):
+    from types import SimpleNamespace
+
+    waits = []
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: waits.append("cuda"))
+    device.wait_for_device(torch.device("cpu"))
+    assert waits == []
+    device.wait_for_device(SimpleNamespace(type="cuda"))
+    assert waits == ["cuda"]
+
+
+def test_time_train_step_waits_for_the_device_inside_the_timed_step(monkeypatch):
+    waits = []
+    monkeypatch.setattr(device, "wait_for_device", waits.append)
+    device.time_train_step(_tiny_classifier(), batch_size=2, seq_len=8, repeats=2)
+    assert len(waits) == 3  # one warmup call and two timed calls
+
+
 def test_time_train_step_leaves_weights_unchanged():
     model = _tiny_classifier()
     before = [param.detach().clone() for param in model.parameters()]
@@ -162,6 +180,21 @@ def test_test_subset_is_balanced_and_reproducible():
     assert subset.index.is_monotonic_increasing
     with pytest.raises(ValueError):
         data.test_subset(df, n=1000)
+
+
+def test_test_subset_takes_the_same_number_of_rows_for_every_label():
+    # Two labels: the chosen rows are the ones the n // 2 rule has always picked.
+    df = synthetic.make("imdb_reviews", n=400)
+    pool = df[df["split"] == "test"]
+    old_rule = pool.groupby("label").sample(n=20, random_state=42).sort_index()
+    assert data.test_subset(df, n=40).equals(old_rule)
+    # Three labels: n is shared between three, so the subset is not half as big again.
+    three = pd.DataFrame({"text": "t", "label": np.arange(300) % 3})
+    subset = data.test_subset(three, n=90)
+    assert subset["label"].value_counts().tolist() == [30, 30, 30]
+    # An uneven mix still gives an even subset.
+    uneven = pd.DataFrame({"text": "t", "label": [0] * 900 + [1] * 100})
+    assert data.test_subset(uneven, n=100)["label"].value_counts().tolist() == [50, 50]
 
 
 def test_training_pool_and_split():
@@ -221,6 +254,21 @@ def test_chat_formatting_and_masking(tokenizer):
         data.prompt_token_budget(tokenizer, 8)
 
 
+def test_chat_dataset_keeps_every_answer_whole(tokenizer):
+    # The first answer is the longest in characters but one token. The second is 30 tokens.
+    long_prompt = " ".join(f"w{i % 90}" for i in range(200))
+    one_token = "x" * 120
+    many_tokens = " ".join(f"w{i}" for i in range(30))
+    pairs = pd.DataFrame({"prompt": [long_prompt] * 2, "response": [one_token, many_tokens]})
+    dataset = data.chat_dataset(pairs, tokenizer, max_length=48)
+    end_of_turn = tokenizer.convert_tokens_to_ids("<|end|>")
+    for ids, labels in zip(dataset["input_ids"], dataset["labels"], strict=True):
+        assert len(ids) <= 48
+        assert end_of_turn in [token for token in labels if token != -100]
+    graded = [token for token in dataset["labels"][1] if token != -100]
+    assert tokenizer.decode(graded).split()[:30] == many_tokens.split()
+
+
 # Evaluate
 
 
@@ -270,6 +318,9 @@ def test_parse_and_score_generations():
     assert evaluate.score_generations([], [])["n"] == 0
     with pytest.raises(ValueError):
         evaluate.score_generations(outputs, expected[:2])
+    # An expected answer that is not the full line cannot be scored against.
+    with pytest.raises(ValueError, match="'positive'"):
+        evaluate.score_generations(["sentiment: positive"] * 2, ["sentiment: positive", "positive"])
 
 
 def test_disagreements():
@@ -293,12 +344,14 @@ def test_train_classifier_one_step(tmp_path, tokenizer, frame):
     before = model.classifier.weight.detach().clone()
     config = {
         "BASE_MODEL": "tiny", "MAX_LENGTH": 16, "EPOCHS": 1, "BATCH_SIZE": 32,
-        "MAX_STEPS": 1, "OUTPUT_DIR": str(tmp_path / "clf"),
+        "MAX_STEPS": 1, "OUTPUT_DIR": str(tmp_path / "clf"), "DEVICE": "cpu",
     }  # fmt: skip
     run = classifier.train_classifier(
         config, frame, frame.head(16), model=model, tokenizer=tokenizer
     )
     assert run.trainer.state.global_step == 1
+    # DEVICE reaches the trainer, which would move the model to a GPU on its own.
+    assert run.trainer.args.use_cpu and not run.trainer.args.dataloader_pin_memory
     assert not torch.equal(before, run.model.classifier.weight.detach())
     assert "val_f1" in run.history.columns
     assert (tmp_path / "clf" / "config.json").exists()
@@ -308,6 +361,28 @@ def test_train_classifier_one_step(tmp_path, tokenizer, frame):
     assert predictions["label"].shape == (len(frame),) and np.all((scores >= 0) & (scores <= 1))
     loaded, _ = classifier.load_trained_classifier(str(tmp_path / "clf"))
     assert loaded.config.num_labels == 2
+
+
+def test_train_classifier_removes_checkpoints_when_training_fails(
+    tmp_path, tokenizer, frame, monkeypatch
+):
+    from transformers import Trainer
+
+    from dskit.finetune import classifier
+
+    def fail(self, *args, **kwargs):
+        folder = tmp_path / "clf" / "checkpoints"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "half-written").write_text("x")
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr(Trainer, "train", fail)
+    config = {"BASE_MODEL": "tiny", "MAX_LENGTH": 16, "OUTPUT_DIR": str(tmp_path / "clf")}
+    with pytest.raises(RuntimeError, match="stopped"):
+        classifier.train_classifier(
+            config, frame, frame.head(16), model=_tiny_classifier(), tokenizer=tokenizer
+        )
+    assert not (tmp_path / "clf" / "checkpoints").exists()
 
 
 def test_history_frame():
@@ -341,10 +416,15 @@ def test_lora_trains_only_adapter_parameters(tmp_path, tokenizer):
     )
     config = {
         "BASE_MODEL": "tiny", "MAX_LENGTH": 48, "EPOCHS": 1, "BATCH_SIZE": 16, "MAX_STEPS": 1,
-        "LEARNING_RATE": 1e-2, "OUTPUT_DIR": str(tmp_path / "adapter"),
+        "LEARNING_RATE": 1e-2, "OUTPUT_DIR": str(tmp_path / "adapter"), "DEVICE": "cpu",
     }  # fmt: skip
+    model.config.use_cache = True
+    tokenizer.padding_side = "left"
     run = lora.train_lora(config, pairs, model=model, tokenizer=tokenizer)
     assert run.trainer.state.global_step == 1
+    assert run.trainer.args.use_cpu and not run.trainer.args.dataloader_pin_memory
+    # The two settings training changes are back as they were.
+    assert model.config.use_cache is True and tokenizer.padding_side == "left"
     params = dict(run.model.named_parameters())
     assert any(
         not torch.equal(adapter_before[name], params[name].detach()) for name in adapter_before
@@ -355,6 +435,30 @@ def test_lora_trains_only_adapter_parameters(tmp_path, tokenizer):
     assert not any(name.startswith("model") for name in saved)  # no full base weights
     answers = lora.generate(run.model, tokenizer, ["w5 w6", "w7"], max_length=48, max_new_tokens=3)
     assert len(answers) == 2 and all(isinstance(answer, str) for answer in answers)
+
+
+def test_a_short_lora_run_still_logs_its_loss(tmp_path, tokenizer):
+    from dskit.finetune import lora
+
+    # 100 steps in a full epoch, cut to 2: logging must follow the 2, not the 100.
+    pairs = pd.DataFrame({"prompt": _random_texts(200, seed=2), "response": ["w1 w2"] * 200})
+    config = {
+        "BASE_MODEL": "tiny", "MAX_LENGTH": 48, "EPOCHS": 1, "BATCH_SIZE": 2, "MAX_STEPS": 2,
+        "LORA_RANK": 2, "SAVE": False, "OUTPUT_DIR": str(tmp_path / "adapter"),
+    }  # fmt: skip
+    run = lora.train_lora(config, pairs, model=_tiny_causal_lm(), tokenizer=tokenizer)
+    assert run.trainer.state.global_step == 2
+    assert run.trainer.args.logging_steps == 1 and run.trainer.args.warmup_steps == 0
+    assert len(run.history) == 2
+
+
+def test_attach_lora_passes_a_string_of_target_modules_through():
+    from dskit.finetune import lora
+
+    model = lora.attach_lora(_tiny_causal_lm(), rank=2, target_modules="all-linear")
+    # peft reads the string itself: every linear layer gets an adapter, not only attention.
+    assert any("mlp" in name for name in model.peft_config["default"].target_modules)
+    assert lora.trainable_summary(model)["trainable"] > 0
 
 
 def test_load_helpers_from_local_folders(tmp_path, tokenizer):
@@ -397,6 +501,10 @@ def test_paired_difference_counts_only_disagreements():
     assert result["p_value"] == pytest.approx(1.0)
     same = evaluate.paired_difference(y, model_a, model_a)
     assert same["difference"] == 0 and same["p_value"] == 1.0
+    with pytest.raises(ValueError, match="cannot be paired"):
+        evaluate.paired_difference(y, model_a, model_b[:4])
+    with pytest.raises(ValueError, match="empty"):
+        evaluate.paired_difference([], [], [])
 
 
 def test_save_metrics_writes_only_in_the_build(tmp_path, monkeypatch):

@@ -36,7 +36,7 @@
 #    model finds, and how many of its guesses are right. Macro F1 averages F1 over the
 #    labels, so a rare label counts as much as a common one. The models lower-case and
 #    split the text themselves, using the training texts only.
-# 4. Score only the best model on the test set, with
+# 4. Score only the best model on the test set, beside the baseline, with
 #    [accuracy](../../docs/glossary.md#scores-for-predicting-categories) (the share of
 #    texts labeled right) and macro F1. Show where it goes wrong with a
 #    [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories): a
@@ -58,8 +58,9 @@ CONFIG = {
     "TEXT": "text",
     # The column with the label to predict.
     "LABEL": "label",
-    # A column that marks each row "train" or "test", if your data has one. Set to
-    # None to split at random, keeping the same share of each label on both sides.
+    # A column that marks each row "train" or "test", if your data has one. Capital
+    # letters and spaces around the word do not matter. Set to None to split at random,
+    # keeping the same share of each label on both sides.
     "SPLIT_COLUMN": "split",
     # The share of rows kept aside for the test when splitting at random (0.25 = 25%).
     # Keep it unless you have very few rows.
@@ -78,6 +79,9 @@ CONFIG = {
     # Add the optional "Explain the model" section at the end (LIME on a few test
     # texts).
     "EXPLAIN": True,
+    # LIME explains texts of at most this many words, because its cost and its noise
+    # grow with text length.
+    "LIME_MAX_WORDS": 150,
 }
 
 # %%
@@ -103,8 +107,16 @@ if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
 
 split_column = CONFIG["SPLIT_COLUMN"]
 if split_column and split_column in df and df[split_column].nunique() >= 2:
-    train_rows = df[df[split_column] == "train"]
-    test_rows = df[df[split_column] != "train"]
+    marks = df[split_column].astype(str).str.strip().str.lower()
+    other_marks = sorted(set(marks) - {"train", "test"})
+    if other_marks or not (marks == "train").any() or not (marks == "test").any():
+        raise ValueError(
+            f"The column {split_column!r} holds the values {sorted(set(marks))}, but every "
+            'row must be marked "train" or "test", with some of each, to use it as the '
+            "split. Rename the values, or set SPLIT_COLUMN to None to split at random."
+        )
+    train_rows = df[marks == "train"]
+    test_rows = df[marks == "test"]
 else:
     train_rows, test_rows = train_test_split(df, test_size=CONFIG["TEST_SIZE"],
                                              stratify=df[CONFIG["LABEL"]],
@@ -141,7 +153,8 @@ SKLEARN = {
         LogisticRegression(max_iter=1000),
     ),
     "tfidf_svm": lambda: make_pipeline(
-        TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True), LinearSVC()
+        TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True),
+        LinearSVC(random_state=settings.SEED),
     ),
 }
 
@@ -150,23 +163,35 @@ for model_name in CONFIG["MODELS"]:
     fold_scores = cross_val_score(
         SKLEARN[model_name](), X_train, y_train, cv=settings.CV_FOLDS, scoring="f1_macro"
     )
-    cv_scores[model_name] = fold_scores.mean()
+    # The spread over the folds says how far a score moves by chance alone.
+    cv_scores[model_name] = {"CV macro F1": fold_scores.mean(), "std": fold_scores.std()}
     fitted[model_name] = SKLEARN[model_name]().fit(X_train, y_train)
 
-comparison = pd.Series(cv_scores, name="CV macro F1").sort_values(ascending=False).to_frame()
+comparison = pd.DataFrame(cv_scores).T.sort_values("CV macro F1", ascending=False)
 comparison
 
 # %% [markdown]
 # ## Best model
 #
 # The best model is picked on the training texts alone. The test set scores only that
-# model, once, so its score is a fair guess for new texts.
+# model, once, so its score is a fair guess for new texts. The baseline, which always
+# guesses the most common training label, is scored on the same test texts. The gap
+# between the two rows is what the model adds.
 
 # %%
 best_name = comparison.index[0]
 predicted = fitted[best_name].predict(X_test)
-print(f"{best_name} on the test set: accuracy {accuracy_score(y_test, predicted):.3f}, "
-      f"macro F1 {f1_score(y_test, predicted, average='macro'):.3f}")  # fmt: skip
+baseline = DummyClassifier(strategy="most_frequent").fit(X_train, y_train)
+test_scores = pd.DataFrame(
+    {
+        name: {"accuracy": accuracy_score(y_test, guesses),
+               "macro F1": f1_score(y_test, guesses, average="macro")}
+        for name, guesses in [("baseline (most common label)", baseline.predict(X_test)),
+                              (f"{best_name} (best model)", predicted)]
+    }
+).T  # fmt: skip
+print("Scores on the test set:")
+print(test_scores.round(3))
 
 labels = sorted(set(y_test))
 confusion_heatmap(confusion_matrix(y_test, predicted, labels=labels), labels=labels,
@@ -210,7 +235,7 @@ top_words
 # the least confident call, and the most confident wrong one.
 #
 # LIME's cost and noise grow with text length. So it picks texts of at most
-# `LIME_MAX_WORDS` words. If there are none, it uses all texts.
+# `LIME_MAX_WORDS` words, a setting in `CONFIG`. If there are none, it uses all texts.
 #
 # LIME is random, so each text runs with five
 # [seeds](../../docs/glossary.md#data-and-set-up) (five different random starts). Words
@@ -224,8 +249,6 @@ top_words
 #   them. Raising `lime_samples` can make them steadier.
 
 # %%
-LIME_MAX_WORDS = 150
-
 if CONFIG["EXPLAIN"]:
     from IPython.display import display
 
@@ -244,7 +267,7 @@ if CONFIG["EXPLAIN"]:
         predicted_labels = model.classes_[probabilities.argmax(axis=1)]
         confidence = pd.Series(probabilities.max(axis=1))
         wrong = predicted_labels != y_test
-        is_short = (texts.str.split().str.len() <= LIME_MAX_WORDS).to_numpy()
+        is_short = (texts.str.split().str.len() <= CONFIG["LIME_MAX_WORDS"]).to_numpy()
 
         def pick_row(mask, most=True):
             """Most (or least) confident text in ``mask``, short texts first."""

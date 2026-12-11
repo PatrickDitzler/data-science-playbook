@@ -32,8 +32,14 @@ def damped_oscillator(t, omega: float = 20.0, friction: float = 4.0) -> np.ndarr
 
     It obeys ``acceleration + friction * speed + omega**2 * position = 0``. ``omega`` sets
     how fast it swings (radians per second) and ``friction`` how fast the swing dies away.
-    Needs ``friction < 2 * omega``, so it still swings.
+    Needs ``omega`` above 0 and ``friction < 2 * omega``, so it still swings.
     """
+    if omega <= 0 or friction >= 2 * omega:
+        raise ValueError(
+            f"omega is {omega} and friction is {friction}, but this formula only holds for a "
+            "swing: omega above 0 and friction below 2 * omega. With more friction the "
+            "spring creeps back without swinging. Lower friction or raise omega."
+        )
     t = np.asarray(t, dtype=float)
     decay = friction / 2
     swing = np.sqrt(omega**2 - decay**2)
@@ -105,7 +111,9 @@ def physics_error(curve, equation: Equation, t: torch.Tensor, **unknowns) -> tor
     """Return the mean squared imbalance of ``equation`` along ``curve`` at the times ``t``.
 
     ``curve`` is any function from a column of times to values: a network or an exact
-    formula written with torch. Near 0 means the curve obeys the equation.
+    formula written with torch. The curve must bend: a constant or a straight line has no
+    second derivative for torch to follow, so it stops with an error. Near 0 means the
+    curve obeys the equation.
     """
     t = t.detach().clone().requires_grad_(True)
     u = curve(t)

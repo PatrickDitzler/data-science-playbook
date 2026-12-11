@@ -94,6 +94,13 @@ def ask_endpoint(
     return answers
 
 
+def load_local(model_id: str = LOCAL_MODEL):
+    """Load and return a local chat model and its tokenizer, to pass to :func:`ask_local`."""
+    from dskit.finetune import lora
+
+    return lora.load_causal_lm(model_id)
+
+
 def ask_local(
     prompts: Sequence[str],
     model_id: str = LOCAL_MODEL,
@@ -112,7 +119,7 @@ def ask_local(
     from dskit.finetune import lora
 
     if model is None or tokenizer is None:
-        model, tokenizer = lora.load_causal_lm(model_id)
+        model, tokenizer = load_local(model_id)
     model.to(device)
     return lora.generate(
         model, tokenizer, list(prompts), max_length=max_length, max_new_tokens=max_new_tokens
@@ -134,29 +141,34 @@ def ask(prompts: Sequence[str], model_id: str = LOCAL_MODEL, **local_options) ->
 def parse_label(answer: str, labels: Sequence[str] = LABELS) -> str | None:
     """Return the label if ``answer`` is exactly one label word, else None.
 
-    Letter case, spaces, quotes, bold marks, and one final period do not matter.
-    Anything else, such as a second word or a sentence, counts as a format failure.
+    Letter case, spaces, quotes, bold marks, and one final period do not matter, and the
+    label comes back spelled as in ``labels``. Each label must be one word. Anything
+    else, such as a second word or a sentence, counts as a format failure.
     """
     match = _ANSWER.fullmatch(str(answer))
     if not match:
         return None
-    word = match.group(1).lower()
-    return word if word in labels else None
+    by_lowercase = {str(label).lower(): label for label in labels}
+    return by_lowercase.get(match.group(1).lower())
 
 
-def score_answers(answers: Sequence[str], truth: Sequence[str]) -> dict:
+def score_answers(
+    answers: Sequence[str], truth: Sequence[str], labels: Sequence[str] = LABELS
+) -> dict:
     """Return counts and shares for answers against the true labels.
 
     * ``format_failures``: answers that are not exactly one label;
     * ``accuracy``: share right, where a format failure counts as wrong;
     * ``accuracy_if_well_formed``: share right among the well-formed answers only.
+
+    ``truth`` holds labels spelled as in ``labels``.
     """
     if len(answers) != len(truth):
         raise ValueError(
             f"answers has {len(answers)} items and truth has {len(truth)}, so they cannot be "
             "paired. Pass one true label for each answer."
         )
-    parsed = [parse_label(answer) for answer in answers]
+    parsed = [parse_label(answer, labels) for answer in answers]
     well_formed = [label is not None for label in parsed]
     right = [label == true_label for label, true_label in zip(parsed, truth, strict=True)]
     n_well_formed = sum(well_formed)

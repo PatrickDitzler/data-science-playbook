@@ -30,12 +30,17 @@ from dskit.nlp.text import clean_text
 
 METHODS = ("nmf", "kmeans")
 EMAIL = re.compile(r"\S+@\S+")
-URL = re.compile(r"https?://\S+|www\.\S+")
+URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 PHONE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 
 
 def mask_contact_details(text: str) -> str:
-    """Return text with email addresses, links, and phone numbers masked, so none show."""
+    """Return text with email addresses, links, and phone numbers masked, so none show.
+
+    A missing value (``None`` or NaN) comes back as an empty string.
+    """
+    if not isinstance(text, str):
+        return ""
     text = EMAIL.sub("[email]", text)
     text = URL.sub("[link]", text)
     return PHONE.sub("[phone]", text)
@@ -130,6 +135,8 @@ class Themes:
 
 def _reduce(features, seed: int, n_components: int = 100) -> np.ndarray:
     """Return the word counts compressed to at most ``n_components`` columns, rows of length 1."""
+    if min(features.shape) < 3:  # too small to compress: TruncatedSVD needs 2+ columns
+        return normalize(features.toarray())
     n_components = max(2, min(n_components, features.shape[1] - 1, features.shape[0] - 1))
     svd = TruncatedSVD(n_components=n_components, random_state=seed)
     return normalize(svd.fit_transform(features))
@@ -231,17 +238,21 @@ def label_themes(themes: Themes, n_words: int = 8, name_words: int = 3) -> pd.Da
 
 
 def example_texts(texts, themes: Themes, n: int = 3, max_chars: int = 300) -> pd.DataFrame:
-    """Return the ``n`` texts that fit each theme best, shortened, contact details masked."""
+    """Return the ``n`` texts that fit each theme best, shortened, contact details masked.
+
+    Within a theme the best fit comes first.
+    """
     frame = pd.DataFrame(
         {"theme": themes.labels, "strength": themes.strength, "text": list(texts)},
         index=themes.labels.index,
     )
     frame = frame[frame["theme"] > 0].sort_values("strength", ascending=False)
-    best = frame.groupby("theme", sort=True).head(n).sort_values(["theme", "strength"])
+    best = frame.groupby("theme", sort=True).head(n)
+    best = best.sort_values(["theme", "strength"], ascending=[True, False], kind="stable")
     best["text"] = [
         _shorten(" ".join(mask_contact_details(text).split()), max_chars) for text in best["text"]
     ]
-    return best[["theme", "text"]].sort_values("theme", kind="stable").reset_index(drop=True)
+    return best[["theme", "text"]].reset_index(drop=True)
 
 
 def _shorten(text: str, max_chars: int) -> str:
@@ -296,6 +307,8 @@ def theme_trends(labels: pd.Series, when, freq: str = "M") -> pd.DataFrame:
     """
     when = pd.Series(list(when), index=labels.index)
     if pd.api.types.is_datetime64_any_dtype(when):
+        if when.dt.tz is not None:  # periods carry no time zone, so drop it and keep local time
+            when = when.dt.tz_localize(None)
         when = when.dt.to_period(freq)
     else:
         when = pd.Categorical(when, categories=list(dict.fromkeys(when)), ordered=True)
@@ -309,7 +322,11 @@ def growth_table(shares: pd.DataFrame, first: int = 3, last: int = 3) -> pd.Data
     """Return how each theme's share changed from the first ``first`` periods to the last.
 
     The change is in percentage points: from 10% to 15% is +5. Sorted from most growth down.
+    With fewer than ``first + last`` periods, both windows shrink to half the periods, so
+    no period is counted at the start and at the end.
     """
+    half = max(len(shares) // 2, 1)
+    first, last = min(first, half), min(last, half)
     start = shares.iloc[:first].mean()
     end = shares.iloc[-last:].mean()
     table = pd.DataFrame({"share at start %": start, "share at end %": end})
