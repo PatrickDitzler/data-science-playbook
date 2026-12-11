@@ -53,7 +53,8 @@ CONFIG = {
     # The column to group by. Its values become the pivot table's rows.
     "GROUP_BY": "cut",
     # The order of the groups in the chart, worst grade to best. Use [] for the table's
-    # order.
+    # order. Capital and small letters count as the same, and a group that is not in
+    # the chart is left out.
     "GROUP_ORDER": ["FAIR", "GOOD", "VERY GOOD", "PREMIUM", "IDEAL"],
     # A second column. Its values become the pivot table's columns.
     "COLUMNS": "color",
@@ -132,11 +133,12 @@ pivot.round(1)
 # %% [markdown]
 # ## The top of each group
 #
-# `top_n` keeps the largest rows per group. You see a summary of them, not the rows.
+# `top_n` keeps the largest rows per group. `drop_zero=False` lets a zero count as a
+# value like any other. You see a summary of them, not the rows.
 # That keeps the output safe when the table is about people.
 
 # %%
-top_rows = top_n(large, value, n=CONFIG["TOP_N"], by=group)
+top_rows = top_n(large, value, n=CONFIG["TOP_N"], by=group, drop_zero=False)
 top_rows.groupby(group)[value].agg(["size", "min", "median", "max"])
 
 # %%
@@ -144,7 +146,12 @@ top_rows.groupby(group)[value].agg(["size", "min", "median", "max"])
 fig, ax = plt.subplots(figsize=(9, 5))
 plot_data = pivot.drop(index="All", columns="All")
 if CONFIG["GROUP_ORDER"]:
-    plot_data = plot_data.loc[CONFIG["GROUP_ORDER"]]
+    # The text columns were upper-cased and trimmed above, so the order is too.
+    order = [str(name).upper().strip() for name in CONFIG["GROUP_ORDER"]]
+    absent = [name for name in order if name not in plot_data.index]
+    if absent:
+        print("in GROUP_ORDER but not in the chart (not in the data, or under MIN_ROWS):", absent)
+    plot_data = plot_data.loc[[name for name in order if name in plot_data.index]]
 plot_data.plot.bar(ax=ax, rot=0)
 ax.set_xlabel(group)
 ax.set_ylabel(f"{CONFIG['PIVOT_AGG']} {value}")

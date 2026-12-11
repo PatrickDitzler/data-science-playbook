@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from functools import cache
 
 import pytest
 
@@ -70,6 +71,7 @@ def code_and_config_files():
     return [path for path in tracked if path != "tests/test_writing.py"]
 
 
+@cache  # one git call for the whole run, not one per file
 def repo_names() -> set[str]:
     """Every folder and file name in the repo, with and without its extension, in lower case."""
     tracked = subprocess.run(
@@ -88,6 +90,8 @@ def code_words(text: str, names: set[str]) -> str:
     A folder or file such as vectorisation_benchmark keeps its existing spelling.
     """
     text = re.sub(r"https?://\S+", " ", text)
+    # a written-out line break or tab (backslash n or t) is not the first letter of a word
+    text = re.sub(r"\\[nt]", " ", text)
     # inline code on one line, such as dplyr's `summarise`, is a name, not a word
     text = re.sub(r"`[^`\n]*`", " ", text)
     return re.sub(

@@ -59,6 +59,44 @@ def test_unavailable_falls_back_or_raises(tmp_data, monkeypatch, capsys):
         loaders.load_dataset("employee_attrition", fast=False)
 
 
+def test_fetch_does_not_save_a_fallback(tmp_data, monkeypatch):
+    from dskit.data import github_issues
+
+    def no_network(*args, **kwargs):
+        raise OSError("no network")
+
+    posts = pd.DataFrame({"text": ["a post"], "category": ["x"], "period": ["earlier"]})
+    monkeypatch.setattr(github_issues, "fetch_issues", no_network)
+    monkeypatch.setattr(loaders, "_newsgroup_feedback", lambda: posts.copy())
+    frame = loaders.fetch("customer_feedback")
+    assert frame["text"].tolist() == ["a post"]
+    assert not registry.get("customer_feedback").is_cached()
+
+
+def test_stand_in_images_share_class_colors_between_train_and_test():
+    arrays = synthetic.make("cifar10", n=2000)
+
+    def class_color(images, labels):
+        return images[labels == 0].mean(axis=(0, 1, 2))
+
+    gap = class_color(arrays["x_train"], arrays["y_train"]) - class_color(
+        arrays["x_test"], arrays["y_test"]
+    )
+    assert np.abs(gap).max() < 10  # gray levels, of 255
+
+
+def test_stand_in_covertype_spreads_its_rare_rows():
+    frame = synthetic.make("covertype", n=200)
+    rare = np.flatnonzero(frame["cover_type"] == 4)
+    assert len(rare) >= 2
+    assert rare[:2].tolist() != [0, 1]
+
+
+def test_stand_in_feedback_has_the_listed_columns():
+    frame = synthetic.make("customer_feedback", n=50)
+    assert list(frame.columns) == ["text", "date", "category", "labels", "period"]
+
+
 def test_sample_rules(tmp_data):
     with pytest.raises(ValueError):
         samples.make_sample("insurance_claims", synthetic.make("insurance_claims"))
@@ -78,8 +116,23 @@ def test_lego_sample_is_consistent():
 def test_shakespeare_split():
     text = (
         "header\n*** START OF THE PROJECT ***\nContents\n\n    ONE PLAY\n    TWO PLAY\n\n\n"
-        "ONE PLAY\nfirst body\nTWO PLAY\nsecond body\n*** END OF THE PROJECT ***\nlicence"
+        "ONE PLAY\nfirst body\nTWO PLAY\nsecond body\n*** END OF THE PROJECT ***\nlicense"
     )
     works = split_shakespeare_works(_strip_gutenberg(text))
     assert works["work"].tolist() == ["ONE PLAY", "TWO PLAY"]
     assert works.loc[1, "text"] == "second body"
+
+
+def test_import_names_missing_columns_and_skipped_datasets(tmp_data, capsys):
+    from dskit import import_local_data
+
+    folder = tmp_data / "mine"
+    folder.mkdir()
+    frame = synthetic.make("employee_attrition", n=30)
+    dropped = frame.columns[-1]
+    frame.drop(columns=dropped).to_csv(folder / "employee_attrition.csv", index=False)
+    code = import_local_data.main(["--from", str(folder), "--only", "employee_attrition", "tips"])
+    out = capsys.readouterr().out
+    assert code == 0 and registry.get("employee_attrition").is_cached()
+    assert f"has no {dropped}," in out
+    assert "skipped tips" in out

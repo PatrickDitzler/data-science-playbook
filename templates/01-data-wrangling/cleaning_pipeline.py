@@ -46,7 +46,7 @@ CONFIG = {
     # common choices: they rarely help a summary or a model.
     "DROP": ["Internal ID", "Q5: STATE, PROVINCE, COUNTY, ETC", "Unnamed: 113"],
     # Rows missing any of these columns are dropped. List only answers you cannot do
-    # without.
+    # without. Use [] for none.
     "REQUIRED": ["Q2: GENDER"],
     # Keep only rows whose value is in this list, per column. Use {} to keep all.
     # Use it to leave out answers too rare to study, like a group of five people.
@@ -133,13 +133,16 @@ quality_log["typed answers tidied"] = data_quality(df)
 
 # %%
 if CONFIG["KEYS"]:
-    print("repeated keys:", int(df.duplicated(subset=CONFIG["KEYS"]).sum()))
+    rows_before = len(df)
+    # A row with a blank key is kept: two blanks are two unknown people, not one twice.
     df = dedupe_by_keys(df, CONFIG["KEYS"])
+    print("repeated keys:", rows_before - len(df))
 df = df.drop(columns=[column for column in CONFIG["DROP"] if column in df.columns])
 quality_log["one row per person"] = data_quality(df)
 
 # %%
-df = df.dropna(subset=CONFIG["REQUIRED"])
+if CONFIG["REQUIRED"]:  # with no list, dropna would drop a row for a gap in any column
+    df = df.dropna(subset=CONFIG["REQUIRED"])
 for column, allowed in CONFIG["KEEP_VALUES"].items():
     df = df[df[column].isin(allowed)]
 quality_log["required answers"] = data_quality(df)

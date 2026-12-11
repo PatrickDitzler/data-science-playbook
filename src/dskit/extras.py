@@ -7,6 +7,7 @@ Add them only if you want the notebooks that use them.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import platform
 import re
@@ -39,6 +40,7 @@ PURPOSE = {
 
 # dskit modules that need an extra. A notebook may import only these, not the libraries.
 DSKIT_MODULES = {
+    "dskit.deep.autoencoder": "deep",
     "dskit.deep.keras_tabular": "deep",
     "dskit.deep.training": "deep",
     "dskit.deep.pinn": "transformers",
@@ -96,10 +98,26 @@ def require(*extras: str) -> None:
             )
 
 
+def _imported_modules(text: str) -> list[str]:
+    """Return every module the code imports, as ``package.module`` names."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:  # a line that is not plain Python, such as a notebook magic
+        return _IMPORT.findall(text)
+    modules = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            # "from package import name" may import a module called name.
+            modules += [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+    return modules
+
+
 def extras_used(source: Path) -> set[str]:
-    """Return the extras a notebook uses, read from its import lines."""
+    """Return the extras a notebook uses, read from its import statements."""
     found = set()
-    for module in _IMPORT.findall(source.read_text(encoding="utf-8")):
+    for module in _imported_modules(source.read_text(encoding="utf-8")):
         top = module.split(".")[0]
         found |= {extra for extra, modules in MODULES.items() if top in modules}
         found |= {extra for prefix, extra in DSKIT_MODULES.items() if module.startswith(prefix)}
