@@ -86,13 +86,15 @@ from dskit.data import load_table
 from dskit.eda.plots import forecast_comparison_plot
 from dskit.timeseries.errors import accuracy_table
 from dskit.timeseries.smoothing import exponential_smoothing, flat_forecast, moving_average
-from dskit.timeseries.trend import fit_trend, future_index
+from dskit.timeseries.trend import check_periods, fit_trend, future_index
 
 pd.set_option("display.precision", 2)
 df = load_table(CONFIG["DATA"])
 if not pd.api.types.is_numeric_dtype(df[CONFIG["TIME"]]):
     df[CONFIG["TIME"]] = pd.to_datetime(df[CONFIG["TIME"]])
 series = df.sort_values(CONFIG["TIME"]).set_index(CONFIG["TIME"])[CONFIG["VALUE"]].astype(float)
+# The methods need one row per period, evenly spaced, with no missing value.
+check_periods(series)
 # The seasonal trend needs a PERIOD.
 trends = [kind for kind in CONFIG["TRENDS"] if kind != "seasonal" or CONFIG["PERIOD"]]
 print(f"{len(series)} periods, {series.index[0]} to {series.index[-1]}")

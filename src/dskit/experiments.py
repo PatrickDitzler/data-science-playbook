@@ -33,17 +33,22 @@ class ExperimentLog:
 
     def add(self, name: str, change: str, score: float, seconds: float = float("nan"), **notes):
         """Record one try. ``notes`` are extra columns, such as a train score or settings."""
-        if any(row["try"] == name for row in self.rows):
-            raise ValueError(
-                f"a try named {name!r} is already in the log; give each try its own name"
-            )
+        self._check_new(name)
         self.rows.append({"try": name, "change": change, self.metric: float(score),
                           "seconds": float(seconds), **notes})  # fmt: skip
         return self
 
+    def _check_new(self, name: str) -> None:
+        if any(row["try"] == name for row in self.rows):
+            raise ValueError(
+                f"a try named {name!r} is already in the log; give each try its own name"
+            )
+
     @contextmanager
     def timed(self, name: str, change: str, **notes):
         """Time a block and record it: ``with log.timed("2", "add text") as result: result["score"] = ...``."""
+        # Check the name first, so a repeated name fails before the block does its work
+        self._check_new(name)
         result: dict = {}
         start = time.perf_counter()
         yield result
@@ -59,14 +64,22 @@ class ExperimentLog:
         return pd.DataFrame(self.rows).set_index("try")
 
     def best(self) -> pd.Series:
-        """The try with the best validation score. Ties go to the earlier, simpler try."""
+        """The try with the best validation score. Ties go to the earlier, simpler try.
+
+        A try whose score is missing (NaN) is never the best.
+        """
         table = self.table()
         if table.empty:
             raise ValueError("the log is empty; add a try first")
         scores = table[self.metric]
-        position = (
-            scores.to_numpy().argmax() if self.higher_is_better else scores.to_numpy().argmin()
-        )
+        if scores.isna().all():
+            raise ValueError(
+                f"every try has a missing {self.metric} score, so none can be the best; "
+                "check how the scores were computed"
+            )
+        # nanargmax and nanargmin skip missing scores and keep the first on a tie
+        values = scores.to_numpy(dtype=float)
+        position = np.nanargmax(values) if self.higher_is_better else np.nanargmin(values)
         return table.iloc[position]
 
     def save(self, path: str | Path) -> Path:

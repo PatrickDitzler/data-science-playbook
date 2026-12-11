@@ -63,6 +63,9 @@ print("FAST mode" if settings.FAST else "full data")
 #
 # Add up the months of each year. That gives twelve yearly values. The task: a sensible
 # figure for the next year.
+#
+# The plots and in-sample tables in each section use the whole series, to show how each
+# method works. Every forecast scored on a holdout is refitted on earlier periods only.
 
 # %%
 passengers_df = load_dataset("air_passengers")
@@ -129,6 +132,10 @@ print("3-year moving average, in-sample:", rounded_errors)
 #
 # R-squared is the share of the spread around the average that the line explains. 1
 # means it passes through every point.
+#
+# The rows of the table do not cover the same years. A forecast with no value for a
+# year is not scored on it: the naive forecast and the smoothers skip the first year,
+# the moving average skips the first three, and the trend lines cover all twelve.
 
 # %%
 yearly_line = fit_trend(yearly, "linear")
@@ -244,6 +251,10 @@ month_means.to_frame("mean passengers").T
 #   scale. Each month is then roughly a share below the peak month, so the swings grow
 #   with the level. You exponentiate its forecasts (undo the log) to get passengers
 #   back.
+#
+# The in-sample table again covers different periods in each row. The naive forecast
+# skips the first month and the seasonal naive forecast the first twelve, while the
+# trend lines cover all 144 months.
 
 # %%
 linear_fit = fit_trend(passengers, "linear")

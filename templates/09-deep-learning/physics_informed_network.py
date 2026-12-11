@@ -114,11 +114,17 @@ pinn_fit = partial(
 # Both models train on all but the last `HOLD_BACK` measurements and predict those. The
 # error is the root mean squared error
 # ([RMSE](../../docs/glossary.md#scores-for-predicting-numbers)): the typical size of a
-# miss. Trust a PINN here only if it beats the plain network clearly.
+# miss. The first row is the simplest possible guess: it repeats the last measurement the
+# models saw. Trust a PINN here only if it clearly beats that row and the plain network.
 
 # %%
 n_seen = len(times) - CONFIG["HOLD_BACK"]
-held_back_errors = {}
+last_value_misses = values[n_seen - 1] - values[n_seen:]
+held_back_errors = {
+    "repeat the last value": {
+        "error on held-back measurements": np.sqrt(np.mean(last_value_misses**2))
+    }
+}
 for name, fit in [("plain network", plain_fit), ("PINN", pinn_fit)]:
     model = fit(times[:n_seen], values[:n_seen])
     misses = model.predict(times[n_seen:]) - values[n_seen:]

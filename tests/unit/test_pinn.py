@@ -30,6 +30,12 @@ def test_numpy_and_torch_answers_match():
     assert np.allclose(pinn.damped_oscillator(t), as_torch)
 
 
+@pytest.mark.parametrize(("omega", "friction"), [(1.0, 3.0), (1.0, 2.0), (0.0, 0.0), (-2.0, 1.0)])
+def test_a_spring_that_cannot_swing_is_refused(omega, friction):
+    with pytest.raises(ValueError, match="friction below 2 \\* omega"):
+        pinn.damped_oscillator([0.0, 0.1], omega=omega, friction=friction)
+
+
 def test_measurements_are_repeatable():
     first = pinn.measurements(n=5, seed=1)
     second = pinn.measurements(n=5, seed=1)

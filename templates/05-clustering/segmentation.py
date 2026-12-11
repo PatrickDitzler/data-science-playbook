@@ -78,10 +78,13 @@ from dskit import settings
 from dskit.cluster import segmentation
 from dskit.data import load_table
 
-df = load_table(CONFIG["DATA"]).dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
+table = load_table(CONFIG["DATA"])
+# A row with a gap in any feature cannot be placed, so it is left out. Check the count.
+df = table.dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
 scaled = segmentation.scale_frame(df, CONFIG["FEATURES"])
 n_init = settings.pick(3, CONFIG["N_INIT"])  # FAST mode uses 3
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} features")
+print(f"rows dropped for gaps in FEATURES: {len(table) - len(df):,} of {len(table):,}")
 
 # %% [markdown]
 # ## Choose k
@@ -121,7 +124,9 @@ for name, data in {"your data": scaled, "shuffled columns": shuffled}.items():
     groups = segmentation.kmeans_clusters(data, CONFIG["K"], n_init=n_init)
     real_vs_shuffled[name] = {
         "silhouette": segmentation.silhouette_summary(data, groups).loc["overall"].item(),
-        "stability": segmentation.stability("k-means", data, k=CONFIG["K"], seed=settings.SEED),
+        "stability": segmentation.stability(
+            "k-means", data, k=CONFIG["K"], seed=settings.SEED, n_init=n_init
+        ),
     }
 pd.DataFrame(real_vs_shuffled).T.round(3)
 

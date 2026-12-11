@@ -15,7 +15,7 @@ It then measures how much choosing the best of many tries flatters its validatio
 **Choosing flatters the score, and most of the gain came from the first few tries.**
 Gradient boosting with default settings gets 0.8730 of 1,000 validation people right, and the best of 30 random settings gets 0.8750.
 The chosen try gets 0.8708 on 10,000 test people, and another try does better there.
-Over 500 fresh validation sets, choosing from all 37 tries flatters the winner by 0.0061 on average, against 0.0001 with no choice.
+Over 500 fresh validation sets, choosing from all 37 tries flatters the winner by 0.0068 on average, against 0.0001 with no choice.
 If the 37 tries had been equally good with independent luck, the flattery would have been 0.0221.
 
 ## Files and data

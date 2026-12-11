@@ -140,3 +140,58 @@ def test_forecast_comparison_plot(passengers):
     )
     assert len(ax.get_lines()) == 3
     plt.close("all")
+
+
+def test_errors_refuse_series_labeled_with_different_periods():
+    actual = pd.Series([1.0, 2.0, 3.0], index=pd.date_range("2020-01-01", periods=3, freq="MS"))
+    shifted = pd.Series([1.0, 2.0, 3.0], index=pd.date_range("2025-01-01", periods=3, freq="MS"))
+    with pytest.raises(ValueError, match="different periods"):
+        errors.mae(actual, shifted)
+    with pytest.raises(ValueError, match="to_numpy"):
+        errors.accuracy_table(actual, {"shifted": shifted})
+    # Pairing by position stays possible, but only when asked for.
+    assert errors.mae(actual.to_numpy(), shifted.to_numpy()) == 0
+    assert errors.mae(actual, shifted.to_numpy()) == 0
+
+
+def test_seasonal_forecast_keeps_counting_seasons_for_other_periods():
+    # 100 days from a Monday, with a peak every Monday. Training ends on a Tuesday.
+    days = pd.date_range("2024-01-01", periods=100, freq="D")
+    series = pd.Series(np.where(days.day_of_week == 0, 100.0, 10.0), index=days)
+    forecast = trend.fit_trend(series, "seasonal", period=7).forecast(14)
+    assert np.allclose(forecast[forecast.index.day_of_week == 0], 100)
+    assert np.allclose(forecast[forecast.index.day_of_week != 0], 10)
+
+
+def test_fit_trend_checks_the_reference_season_and_missing_values(passengers):
+    for reference in (0, 13):
+        with pytest.raises(ValueError, match="numbered 1 to 12"):
+            trend.fit_trend(passengers, "seasonal", period=12, reference=reference)
+    assert trend.fit_trend(passengers, "seasonal", period=12, reference=12).reference_label == "Dec"
+    with pytest.raises(ValueError, match="1 missing value"):
+        trend.fit_trend(pd.Series([1.0, np.nan, 3.0, 4.0]))
+
+
+def test_exponential_smoothing_of_an_empty_series_is_empty():
+    assert smoothing.exponential_smoothing(pd.Series([], dtype=float), 0.3).empty
+
+
+def test_check_periods_names_what_is_wrong_with_the_periods(passengers):
+    trend.check_periods(passengers)
+    trend.check_periods(pd.Series([1.0, 2.0, 3.0], index=[1950, 1951, 1952]))
+    twice = pd.concat([passengers, passengers.iloc[[5]]]).sort_index()
+    with pytest.raises(ValueError, match=r"1 period\(s\) appear more than once"):
+        trend.check_periods(twice)
+    with pytest.raises(ValueError, match="more than once"):
+        trend.check_periods(twice, need_every_period=False)
+    with pytest.raises(ValueError, match="not evenly spaced"):
+        trend.check_periods(passengers.drop(passengers.index[5]))
+    with pytest.raises(ValueError, match="not evenly spaced"):
+        trend.check_periods(pd.Series([1.0, 2.0, 3.0], index=[1950, 1951, 1953]))
+    gap = passengers.astype(float).copy()
+    gap.iloc[5] = np.nan
+    with pytest.raises(ValueError, match=r"1 value\(s\) are missing"):
+        trend.check_periods(gap)
+    # A table of lags can carry a gap, so that path only refuses repeated periods.
+    trend.check_periods(gap, need_every_period=False)
+    trend.check_periods(passengers.drop(passengers.index[5]), need_every_period=False)

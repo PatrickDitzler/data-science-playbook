@@ -27,19 +27,34 @@ Every function returns a pandas table. Plotting is up to you.
 from __future__ import annotations
 
 import re
+import warnings
 from dataclasses import dataclass
 from itertools import combinations
 
 import numpy as np
 import pandas as pd
 
+from dskit import settings
 from dskit._progress import plain_progress_bars
 
 # shap imports tqdm.auto, which warns in Jupyter without ipywidgets
 plain_progress_bars()
 
-#: modules whose models SHAP's fast, exact tree explainer understands
+#: modules whose tree models SHAP's fast, exact tree explainer understands
 TREE_MODULES = ("sklearn.tree", "sklearn.ensemble", "xgboost", "lightgbm")
+#: the tree model classes in those modules whose output the tree explainer explains
+TREE_CLASSES = frozenset(
+    {
+        "DecisionTreeClassifier", "DecisionTreeRegressor",
+        "ExtraTreeClassifier", "ExtraTreeRegressor",
+        "RandomForestClassifier", "RandomForestRegressor",
+        "ExtraTreesClassifier", "ExtraTreesRegressor",
+        "GradientBoostingClassifier", "GradientBoostingRegressor",
+        "HistGradientBoostingClassifier", "HistGradientBoostingRegressor",
+        "XGBClassifier", "XGBRegressor", "XGBRFClassifier", "XGBRFRegressor",
+        "LGBMClassifier", "LGBMRegressor",
+    }
+)  # fmt: skip
 #: rows of training data kept as SHAP's and LIME's picture of "typical" inputs
 BACKGROUND_ROWS = 100
 
@@ -69,8 +84,15 @@ class ShapResult:
 
 
 def is_tree_model(model) -> bool:
-    """Return True for a single tree-based model (not a Pipeline) that SHAP explains exactly."""
-    return type(model).__module__.startswith(TREE_MODULES)
+    """Return True for a single tree-based model (not a Pipeline) that SHAP explains exactly.
+
+    Only the classes in ``TREE_CLASSES`` count: single trees, forests, and boosted trees.
+    A model that combines other models, such as a voting or stacking model, does not.
+    """
+    return any(
+        kind.__name__ in TREE_CLASSES and kind.__module__.startswith(TREE_MODULES)
+        for kind in type(model).__mro__
+    )
 
 
 def _is_classifier(model) -> bool:
@@ -121,6 +143,9 @@ class _Codes:
         """Return a number array as a table, with codes turned back into text."""
         frame = pd.DataFrame(np.asarray(codes, dtype=float), columns=self.columns)
         for column, categories in self.categories.items():
+            if len(categories) == 0:  # a column with no value at all: every code is a gap
+                frame[column] = pd.Series([None] * len(frame), dtype=object)
+                continue
             code = frame[column].round().astype(int).clip(-1, len(categories) - 1)
             values = np.where(code >= 0, categories.to_numpy()[code.clip(0)], None)
             dtype = self.dtypes[column] if self.dtypes[column] != bool else object
@@ -173,7 +198,8 @@ def _select(values, base, class_index):
 
 
 def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None,
-                    max_evals: int | None = None, seed: int = 0) -> ShapResult:  # fmt: skip
+                    max_evals: int | None = None,
+                    seed: int = settings.SEED) -> ShapResult:  # fmt: skip
     """Return SHAP values for every row of ``X``.
 
     Tree models (scikit-learn trees and ensembles, XGBoost, LightGBM) get SHAP's
@@ -183,7 +209,9 @@ def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None
     Anything else, a Pipeline included, gets the general explainer on the raw inputs
     and explains the probability of ``class_index`` (or the prediction, for a
     regressor). ``background`` stands for "typical" inputs: pass training rows.
-    Explain held-out rows, not training rows.
+    Explain held-out rows, not training rows. Without ``background`` the general
+    explainer takes "typical" from the rows of ``X`` and warns. With one row it
+    raises ``ValueError``, since a row compared with itself gives all zeros.
 
     The general explainer swaps in background values one input at a time. So it can
     build unlikely rows, such as a third-class ticket with a first-class fare.
@@ -195,9 +223,6 @@ def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None
 
     X = pd.DataFrame(X).reset_index(drop=True)
     class_index = _pick_class(model, class_index)
-    background = X if background is None else pd.DataFrame(background)
-    if len(background) > BACKGROUND_ROWS:
-        background = background.sample(BACKGROUND_ROWS, random_state=seed)
 
     if is_tree_model(model):
         try:
@@ -210,6 +235,23 @@ def shap_values_for(model, X: pd.DataFrame, *, background=None, class_index=None
             model_output, unit = _tree_raw_output(model, X, class_index)
             return ShapResult(values, base, list(X.columns), X, unit, model_output)
 
+    if background is None:
+        if len(X) < 2:
+            raise ValueError(
+                "No background rows were given and X has one row, so the row would be "
+                "compared with itself and every contribution would be 0. "
+                "Pass background= with training rows."
+            )
+        warnings.warn(
+            "No background rows were given, so the base value is the average prediction "
+            "over the rows being explained, not over typical inputs. "
+            "Pass background= with training rows.",
+            stacklevel=2,
+        )
+        background = X
+    background = pd.DataFrame(background)
+    if len(background) > BACKGROUND_ROWS:
+        background = background.sample(BACKGROUND_ROWS, random_state=seed)
     codes = _Codes(pd.concat([background, X]))
     predict = _predict_fn(model, class_index)
 
@@ -273,8 +315,9 @@ def shap_by_group(result: ShapResult, groups) -> pd.DataFrame:
     Use it to say what pushes rows toward a class or a cluster.
     """
     frame = pd.DataFrame(result.values, columns=result.feature_names)
-    frame["group"] = np.asarray(groups)
-    return frame.groupby("group").mean().T
+    # Group by the labels themselves, so an input that is itself named "group" is kept
+    table = frame.groupby(np.asarray(groups)).mean().T
+    return table.rename_axis(columns="group")
 
 
 def dependence_table(result: ShapResult, feature: str) -> pd.DataFrame:
@@ -289,7 +332,7 @@ def dependence_table(result: ShapResult, feature: str) -> pd.DataFrame:
 
 def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
                      num_features: int = 10, num_samples: int = 2000,
-                     seed: int = 0) -> pd.DataFrame:  # fmt: skip
+                     seed: int = settings.SEED) -> pd.DataFrame:  # fmt: skip
     """Return LIME's straight-line weight of each input for one tabular row.
 
     ``row`` is one row of raw inputs (a Series or a one-row DataFrame). Text
@@ -299,19 +342,22 @@ def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
     so gaps are filled with the training median, for LIME only.
 
     LIME draws its made-up rows from the whole training data, not only near ``row``.
-    So the weights are close to whole-data averages and change little from row to row.
+    Each number column is cut into four ranges, and a weight belongs to the range the
+    row falls in. So the same input can get a different weight, even a different sign,
+    for a row in another range.
     """
     from lime.lime_tabular import LimeTabularExplainer
 
     X_train = pd.DataFrame(X_train)
     row = row.to_frame().T if isinstance(row, pd.Series) else pd.DataFrame(row)
-    row = row.astype(X_train.dtypes.to_dict())  # a Series turned sideways loses its types
     numbers = X_train.select_dtypes("number").columns.difference(
         X_train.select_dtypes("bool").columns
     )
     medians = X_train[numbers].median()
-    X_train = X_train.fillna(medians)
+    # Fill the row's gaps first: a whole-number training column cannot hold a gap
     row = row.fillna(medians)
+    row = row.astype(X_train.dtypes.to_dict())  # a Series turned sideways loses its types
+    X_train = X_train.fillna(medians)
     class_index = _pick_class(model, class_index)
     codes = _Codes(pd.concat([X_train, row]))
     # A gap in a text column has code -1, which LIME looks up as the last name.
@@ -362,7 +408,7 @@ def lime_tabular_row(model, X_train: pd.DataFrame, row, *, class_index=None,
 
 
 def lime_text(predict_proba, text: str, *, class_index: int = 1, num_features: int = 10,
-              num_samples: int = 1000, seed: int = 0) -> pd.DataFrame:  # fmt: skip
+              num_samples: int = 1000, seed: int = settings.SEED) -> pd.DataFrame:  # fmt: skip
     """Return the words that pushed one text's prediction most, as LIME finds them.
 
     ``predict_proba`` takes a list of texts and returns class probabilities, as a

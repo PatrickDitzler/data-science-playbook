@@ -1,7 +1,8 @@
 """Turn data tables into what the trainers need.
 
 * :func:`test_subset` / :func:`training_split`: the fixed test rows, and a training and
-  validation split from the rest. Both keep the same label mix as the data (stratified).
+  validation split from the rest. The test rows hold the same number of rows for every
+  label, whatever the mix in the data. The split keeps the label mix of its pool (stratified).
 * :func:`tokenize_frame`: turn text and label columns into a ``datasets.Dataset`` of tokens.
 * :func:`make_sentiment_pairs`, :func:`chat_prompt`, :func:`chat_dataset`: question and
   answer pairs in the model's own chat format. The model learns from the answer only.
@@ -41,14 +42,16 @@ def test_subset(
     split_column: str = "split",
     seed: int = settings.SEED,
 ) -> pd.DataFrame:
-    """Return the fixed test subset: ``n // 2`` reviews per label from the ``test`` split.
+    """Return the fixed test subset: the same number of rows per label from the ``test`` split.
 
     Rule: keep rows whose ``split`` is ``"test"`` (all rows if there is no split column).
-    Then ``groupby(label).sample(n=n // 2, random_state=seed)`` and sort by the original
-    index. The index stays, so other notebooks can line up with the same rows.
+    Each label gets ``n`` divided by the number of labels, rounded down: 500 each for two
+    labels and ``n=1000``. Then ``groupby(label).sample(n=that, random_state=seed)`` and
+    sort by the original index. The index stays, so other notebooks can line up with the
+    same rows. The subset is balanced on purpose, so it does not keep the data's label mix.
     """
     pool = df[df[split_column] == "test"] if split_column in df.columns else df
-    per_label = n // 2
+    per_label = n // pool[label_column].nunique()
     smallest = pool[label_column].value_counts().min()
     if smallest < per_label:
         raise ValueError(
@@ -195,17 +198,21 @@ def chat_dataset(
 ):
     """Return a ``datasets.Dataset`` to train a text-generating model on chat pairs.
 
-    Each prompt is cut so prompt plus answer fit in ``max_length`` tokens. The prompt's
-    ``labels`` are ``-100``, so the model is graded on the answer only.
+    Each prompt is cut so that it and its own answer fit in ``max_length`` tokens, so no
+    answer loses its end. The prompt's ``labels`` are ``-100``, so the model is graded on
+    the answer only.
     """
     from datasets import Dataset
 
-    longest = max((str(response) for response in df[response_column]), key=len)
-    budget = prompt_token_budget(tokenizer, max_length, longest)
+    # The room left for a prompt depends on its answer's length in tokens, not characters.
+    budgets: dict[str, int] = {}
     input_ids, masks, labels = [], [], []
     for prompt, response in zip(df[prompt_column], df[response_column], strict=True):
+        response = str(response)
+        if response not in budgets:
+            budgets[response] = prompt_token_budget(tokenizer, max_length, response)
         head, tail = _chat_parts(
-            clip_prompt(str(prompt), tokenizer, budget), str(response), tokenizer
+            clip_prompt(str(prompt), tokenizer, budgets[response]), response, tokenizer
         )
         head_ids, tail_ids = _ids(tokenizer, head), _ids(tokenizer, tail)
         token_ids = (head_ids + tail_ids)[:max_length]

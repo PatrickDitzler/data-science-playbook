@@ -9,6 +9,7 @@ Use :func:`to_binary` to convert text labels first.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 
 
@@ -31,8 +32,27 @@ def regression_report(y_true, y_pred) -> dict:
 
 
 def to_binary(labels, pos_label=1) -> np.ndarray:
-    """Return 1 where ``labels == pos_label``, else 0, as an integer NumPy array."""
-    return (np.asarray(labels) == pos_label).astype(int)
+    """Return 1 where ``labels == pos_label``, else 0, as an integer NumPy array.
+
+    Raises ``ValueError`` for a missing label, and when ``pos_label`` is not among text
+    or other labels, since every row would then count as "no".
+    """
+    labels = np.asarray(labels)
+    n_missing = int(pd.isna(pd.Series(labels.ravel(), dtype=object)).sum())
+    if n_missing:
+        raise ValueError(
+            f"{n_missing} labels are missing, so they are neither yes nor no. "
+            "Drop those rows, or fill them in, before converting."
+        )
+    flags = labels == pos_label
+    already_coded = pos_label in (0, 1) and all(value in (0, 1) for value in labels.tolist())
+    if labels.size and not flags.any() and not already_coded:
+        seen = sorted({repr(value) for value in labels.ravel().tolist()})[:5]
+        raise ValueError(
+            f"pos_label is {pos_label!r}, which is not among the labels ({', '.join(seen)}), "
+            "so every row would count as no. Pass the label that means yes, spelled as in the data."
+        )
+    return flags.astype(int)
 
 
 def _as_list(values) -> list:
@@ -51,8 +71,19 @@ def apply_threshold(scores, threshold):
 
 
 def confusion_counts(y_true, y_pred) -> dict:
-    """Count hits (tp), false alarms (fp), misses (fn), and correct rejections (tn)."""
-    pairs = list(zip(_as_list(y_true), _as_list(y_pred), strict=True))
+    """Count hits (tp), false alarms (fp), misses (fn), and correct rejections (tn).
+
+    Both inputs must be coded 0 and 1. Any other value raises ``ValueError``.
+    """
+    truths, guesses = _as_list(y_true), _as_list(y_pred)
+    pairs = list(zip(truths, guesses, strict=True))
+    other = {repr(value) for value in set(truths) | set(guesses) if value not in (0, 1)}
+    if other:
+        raise ValueError(
+            f"Labels must be coded 0 and 1, but found {', '.join(sorted(other)[:5])}. "
+            "A row with another value would be left out of every count. "
+            "Convert the labels with to_binary first."
+        )
     return {
         "tp": sum(1 for truth, guess in pairs if truth == 1 and guess == 1),
         "fp": sum(1 for truth, guess in pairs if truth == 0 and guess == 1),

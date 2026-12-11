@@ -3,6 +3,9 @@
 Each function takes the real values and the forecasts, as arrays or pandas Series.
 It skips any position where either is missing. So you can score a smoother whose
 first forecasts are blank without trimming it first.
+
+Values are paired by position. Two Series must carry the same index, so a forecast
+for other periods cannot be scored by mistake.
 """
 
 from __future__ import annotations
@@ -12,6 +15,17 @@ import pandas as pd
 
 
 def _paired(actual, forecast) -> tuple[np.ndarray, np.ndarray]:
+    if (
+        isinstance(actual, pd.Series)
+        and isinstance(forecast, pd.Series)
+        and len(actual) == len(forecast)
+        and not actual.index.equals(forecast.index)
+    ):
+        raise ValueError(
+            "The actual values and the forecasts are labeled with different periods, so "
+            "pairing them by position could score the wrong periods against each other. "
+            "Select the same periods in both, or pass .to_numpy() on both to pair by position."
+        )
     actual = np.asarray(actual, dtype=float)
     forecast = np.asarray(forecast, dtype=float)
     if actual.shape != forecast.shape:

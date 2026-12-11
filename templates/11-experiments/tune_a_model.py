@@ -87,9 +87,6 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 pd.set_option("display.precision", 4)
 df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TARGET"]])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 

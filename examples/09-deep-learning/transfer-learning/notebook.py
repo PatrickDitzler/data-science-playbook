@@ -442,8 +442,8 @@ print(f"probability of 'ship': {head_ship_probs[8]:.3f}; "
 #   With only three unseen classes, you cannot tell the two groups apart.
 # * **A gap like the seen/unseen one is common by chance.** In the seed-42 run, 34.2% of
 #   all 120 sets of 3 classes show a gain gap this low or lower. So horse, ship, and
-#   truck do not stand out. Per class the gain varies far more: 0.019 on ship, 0.150 on
-#   horse, and 0.153 on truck.
+#   truck do not stand out. Averaged over the three seeds, the gain per class varies
+#   far more: 0.019 on ship, 0.150 on horse, and 0.153 on truck.
 # * **The head's validation score is a little optimistic for the seen classes.** The
 #   base network trained on the seen-class training images, and the head's validation
 #   images come from the same training set. The test images are new to every network, so

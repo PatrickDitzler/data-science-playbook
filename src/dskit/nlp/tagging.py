@@ -29,6 +29,8 @@ from dskit.nlp.themes import mask_contact_details
 
 OTHER = "other"
 COLUMNS = ("theme", "subcategory", "definition")
+#: What the feedback is about, as the prompts say it. Pass ``about`` for other feedback.
+ABOUT = "a code editor"
 PROMPT = """Sort this feedback about {about} into one theme and one subcategory.
 
 Choose from this list. Each line is: theme | subcategory: what it covers.
@@ -41,9 +43,9 @@ Theme: <theme>
 Subcategory: <subcategory>
 Quote: <a few words copied from the feedback>"""
 _LINE = re.compile(r"^\W*(theme|subcategory|quote)\W*:\s*(.*?)\s*$", re.IGNORECASE)
-THEME_QUESTION = "Which theme best describes this feedback about a code editor?"
+THEME_QUESTION = "Which theme best describes this feedback about {about}?"
 SUBCATEGORY_QUESTION = (
-    "Which subcategory of the theme '{theme}' best describes this feedback about a code editor?"
+    "Which subcategory of the theme '{theme}' best describes this feedback about {about}?"
 )
 
 
@@ -73,7 +75,7 @@ def excerpt(text: str, max_chars: int = 250) -> str:
 
 
 def build_prompt(
-    text: str, taxonomy: pd.DataFrame, max_chars: int = 250, about: str = "a code editor"
+    text: str, taxonomy: pd.DataFrame, max_chars: int = 250, about: str = ABOUT
 ) -> str:
     """Return the prompt for one item: the list, the masked excerpt, and the answer format.
 
@@ -125,18 +127,26 @@ def _short_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:8]
 
 
-def decide_pair(text: str, taxonomy: pd.DataFrame, decide: Callable[..., dict], **found) -> dict:
+def decide_pair(
+    text: str,
+    taxonomy: pd.DataFrame,
+    decide: Callable[..., dict],
+    *,
+    about: str = ABOUT,
+    **found,
+) -> dict:
     """Ask a decisions model for the theme, then for a subcategory of that theme only.
 
     A theme's options are described by its subcategories' definitions. A theme with one
     subcategory, such as "other", needs no second question. ``cost`` and ``input_tokens``
     add up both questions, and are None when the service did not report them.
+    ``about`` says what the feedback is about.
     """
     themes = {
         theme: "; ".join(f"{row.subcategory}: {row.definition}" for row in rows.itertuples())
         for theme, rows in taxonomy.groupby("theme", sort=False)
     }
-    first = decide(text, THEME_QUESTION, themes, **found)
+    first = decide(text, THEME_QUESTION.format(about=about), themes, **found)
     result = {
         "theme": first["choice"],
         "subcategory": None,
@@ -154,7 +164,7 @@ def decide_pair(text: str, taxonomy: pd.DataFrame, decide: Callable[..., dict], 
         return {**result, "subcategory": only, "subcategory_probabilities": {only: 1.0}}
     second = decide(
         text,
-        SUBCATEGORY_QUESTION.format(theme=first["choice"]),
+        SUBCATEGORY_QUESTION.format(theme=first["choice"], about=about),
         dict(zip(subs["subcategory"], subs["definition"], strict=True)),
         **found,
     )
@@ -195,6 +205,7 @@ def tag(
     backend: str = "chat",
     batch_size: int = 16,
     max_chars: int = 250,
+    about: str = ABOUT,
     ask: Callable[..., list[str]] = llm.ask,
     decide: Callable[..., dict] = decisions.decide,
     **ask_options,
@@ -204,13 +215,15 @@ def tag(
     ``backend`` is ``"chat"`` (``model`` and ``ask_options`` go to ``ask``) or
     ``"decisions"`` (the settings in :mod:`dskit.decisions` choose the model). With
     ``"decisions"`` the rows also hold ``confidence`` and ``cost``, and the saved answer
-    is JSON that keeps both questions' probabilities and the cost.
+    is JSON that keeps both questions' probabilities and the cost. ``about`` says what
+    the feedback is about. The default is a code editor, so pass your own for other feedback.
 
     Answers already in ``answers_path`` are reused. New ones are added to it after every
     batch, so a stopped run loses at most one batch. The key also holds the model name,
     a hash of the endpoint address if one is set, and the chat answer options other than
     ``device``. So another model, another endpoint, or a longer answer limit never reuses
-    old answers.
+    old answers. ``about`` is part of every question, so another ``about`` does not either.
+    The local chat model is loaded once for the whole run, and only if an answer is missing.
     """
     taxonomy = load_taxonomy(taxonomy_path)
     answers_path = Path(answers_path)
@@ -221,12 +234,18 @@ def tag(
             name += " at " + _short_hash(found["base_url"])
         options = sorted((key, value) for key, value in ask_options.items() if key != "device")
         name += f" {options}" if options else ""
-        inputs = [build_prompt(text, taxonomy, max_chars) for text in texts]
+        inputs = [build_prompt(text, taxonomy, max_chars, about) for text in texts]
         key_texts = inputs
         read = parse_answer
+        # Without this, the default ``ask`` would load the local model again for every batch.
+        # The loaded model stays out of the key, so saved answers are still reused.
+        load_once = ask is llm.ask and found is None and "model" not in ask_options
+        loaded: dict = {}
 
         def answer(batch: list[str]) -> list[str]:
-            return ask(batch, model, **ask_options)
+            if load_once and not loaded:
+                loaded["model"], loaded["tokenizer"] = llm.load_local(model)
+            return ask(batch, model, **ask_options, **loaded)
 
     elif backend == "decisions":
         found = decisions.endpoint()
@@ -237,11 +256,18 @@ def tag(
             )
         name = decisions.describe() + " at " + _short_hash(found["base_url"])
         inputs = [excerpt(mask_contact_details(text), max_chars) for text in texts]
-        key_texts = [json.dumps([THEME_QUESTION, SUBCATEGORY_QUESTION, text]) for text in inputs]
+        questions = [
+            THEME_QUESTION.format(about=about),
+            SUBCATEGORY_QUESTION.format(theme="{theme}", about=about),
+        ]
+        key_texts = [json.dumps([*questions, text]) for text in inputs]
         read = parse_decision
 
         def answer(batch: list[str]) -> list[str]:
-            return [json.dumps(decide_pair(text, taxonomy, decide, **found)) for text in batch]
+            return [
+                json.dumps(decide_pair(text, taxonomy, decide, about=about, **found))
+                for text in batch
+            ]
 
     else:
         raise ValueError(f"backend must be 'chat' or 'decisions', not {backend!r}.")

@@ -57,11 +57,21 @@ def predict_sentiment(
     A token is a word or a piece of a word, so 512 tokens is roughly 350 to 400 words.
 
     Returns ``{"label": 0/1 array, "score": P(positive) array, "seconds": float}``.
+    ``positive_label`` is matched without regard to letter case. The model must have two
+    labels, because the score of the other label is read as ``1 - P(positive)``.
     """
     start = time.perf_counter()
     outputs = pipe(list(texts), batch_size=batch_size, truncation=True)
     seconds = time.perf_counter() - start
-    labels = np.array([int(output["label"].upper() == positive_label) for output in outputs])
+    positive = positive_label.upper()
+    names = {output["label"].upper() for output in outputs}
+    if len(names - {positive}) > 1:
+        raise ValueError(
+            f"the model answered with the labels {sorted(names)}, but P(positive) can only "
+            f"be worked out for two labels, {positive_label!r} and one other. Use a "
+            "two-label sentiment model."
+        )
+    labels = np.array([int(output["label"].upper() == positive) for output in outputs])
     confidence = np.array([output["score"] for output in outputs], dtype=float)
     p_positive = np.where(labels == 1, confidence, 1 - confidence)
     return {"label": labels, "score": p_positive, "seconds": seconds}

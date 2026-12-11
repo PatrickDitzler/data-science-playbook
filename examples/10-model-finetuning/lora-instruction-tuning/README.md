@@ -30,7 +30,8 @@ The adapter was trained once, with one seed, so the intervals do not show how mu
   Nothing is uploaded.
 - Results: [`metrics.json`](metrics.json), written only by `poe build`.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
-  You need the optional `finetune` dependency group (`uv sync --all-extras`), and the base model must already be in the cache.
+  You need the optional `finetune` extra (`uv sync --inexact --extra finetune`).
+  A FAST-mode check skips this notebook until the base model is in the cache.
 
 ## Terms
 [LoRA adapter](../../../docs/glossary.md#patterns-time-and-text), [pretrained model and fine-tuning](../../../docs/glossary.md#patterns-time-and-text), [confidence interval](../../../docs/glossary.md#statistics), [baseline](../../../docs/glossary.md#splitting-and-validation), [TF-IDF](../../../docs/glossary.md#patterns-time-and-text), [logistic regression](../../../docs/glossary.md#fitting), [seed](../../../docs/glossary.md#data-and-set-up), [FAST mode](../../../docs/glossary.md#data-and-set-up)

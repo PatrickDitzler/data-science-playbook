@@ -2,10 +2,36 @@
 
 from __future__ import annotations
 
+from itertools import combinations
+
+import numpy as np
+import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, OrdinalEncoder, StandardScaler
+
+
+def plain_gaps(X):
+    """Return ``X`` with pandas' own gap marker (``pd.NA``) replaced by NaN.
+
+    pandas "string" columns, and other pandas-only column types, mark a gap with
+    ``pd.NA``, which scikit-learn cannot fill. Number columns are left as they are.
+    """
+    if not isinstance(X, pd.DataFrame):
+        return X
+    X = X.copy()
+    for column in X.columns:
+        dtype = X[column].dtype
+        if dtype == object or not isinstance(dtype, np.dtype):
+            as_objects = X[column].astype(object)
+            X[column] = as_objects.where(as_objects.notna(), np.nan)
+    return X
+
+
+def _gap_step() -> FunctionTransformer:
+    # A named function, not a lambda, so a fitted pipeline can still be saved with pickle
+    return FunctionTransformer(plain_gaps, feature_names_out="one-to-one")
 
 
 def numeric_pipeline(*extra_steps) -> Pipeline:
@@ -28,6 +54,7 @@ def categorical_pipeline() -> Pipeline:
     """
     return Pipeline(
         [
+            ("plain_gaps", _gap_step()),
             ("imputer", SimpleImputer(strategy="most_frequent")),
             ("cat_encoder", OneHotEncoder(handle_unknown="ignore")),
         ]
@@ -43,6 +70,7 @@ def ordinal_pipeline(categories="auto") -> Pipeline:
     """
     return Pipeline(
         [
+            ("plain_gaps", _gap_step()),
             ("imputer", SimpleImputer(strategy="most_frequent")),
             (
                 "ord_encoder",
@@ -66,7 +94,16 @@ def build_preprocessor(
 
     ``numeric_steps`` are extra steps, such as a feature builder, that run on number
     columns after gaps are filled and before scaling. Empty groups are skipped.
+    A column may be in one group only.
     """
+    groups = {"numeric": numeric, "categorical": categorical, "ordinal": ordinal}
+    for (name_a, group_a), (name_b, group_b) in combinations(groups.items(), 2):
+        shared = sorted(set(group_a or []) & set(group_b or []))
+        if shared:
+            raise ValueError(
+                f"{shared} are in both {name_a} and {name_b}, so they would be prepared twice. "
+                "List each column in one group only."
+            )
     parts = []
     if numeric:
         parts.append(("num", numeric_pipeline(*numeric_steps), list(numeric)))

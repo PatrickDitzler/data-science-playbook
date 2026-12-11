@@ -37,6 +37,7 @@ import statsmodels.formula.api as smf
 from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.model_selection import train_test_split
 
+from dskit import settings
 from dskit.data import load_dataset
 from dskit.eda.plots import box_by_group, confusion_heatmap
 from dskit.tabular.metrics import apply_threshold, classification_summary, confusion_array
@@ -77,8 +78,8 @@ print(f"{len(insurance_df):,} customers, {claim_rate:.2%} filed a recent claim")
 # %%
 predictors = [column for column in insurance_df.columns if column != "CLAIM"]
 
-Train, holdout = train_test_split(insurance_df, test_size=0.4, random_state=42)
-Validate, Test = train_test_split(holdout, test_size=0.5, random_state=42)
+Train, holdout = train_test_split(insurance_df, test_size=0.4, random_state=settings.SEED)
+Validate, Test = train_test_split(holdout, test_size=0.5, random_state=settings.SEED)
 
 pd.DataFrame(
     {
@@ -212,7 +213,9 @@ print(f"AUC: {auc_value:.2f}")
 # Leave the validation and test sets alone. They must reflect the real mix of customers.
 
 # %%
-oversample_X, oversample_y = upsample_minority(Train[predictors], Train["CLAIM"], random_state=42)
+oversample_X, oversample_y = upsample_minority(
+    Train[predictors], Train["CLAIM"], random_state=settings.SEED
+)
 oversample = oversample_X.assign(CLAIM=oversample_y)
 
 oversample["CLAIM"].value_counts().rename("rows").to_frame()
@@ -295,7 +298,7 @@ plt.show()
 
 # %%
 # The intercept is the model's baseline log-odds when every input is 0.
-# Rebalancing mostly shifts the intercept. The other odds ratios barely change.
+# Rebalancing mostly shifts the intercept. The other odds ratios change far less.
 pd.DataFrame(
     {
         "original": np.exp(logit_model.params),
@@ -378,14 +381,15 @@ pd.DataFrame(
 #   misses the rest. The always-"no claim" rule catches none, so accuracy alone cannot
 #   tell them apart.
 # * **Rebalancing gives the same trade-off as lowering the threshold.** Recall and
-#   accuracy are 74.7% and 70.5% with oversampling, 75.0% and 70.5% with class weights,
+#   accuracy are 73.9% and 70.7% with oversampling, 75.0% and 70.5% with class weights,
 #   and 75.0% and 70.7% for the original model at a threshold of 0.26 (the training
 #   claim rate). Each catches about 3 claimants in 4, against 38.6% at 0.5, and only the
 #   lower threshold needs no refit.
 # * **Rebalancing does not rank customers any better.** AUC is 0.785 for the original
-#   model and 0.786 for both rebalanced models, against 0.5 for guessing. With any of
-#   them, a random claimant scores above a random non-claimant about 79% of the time.
-#   Apart from the intercept, the odds ratios barely move.
+#   and the oversampled model and 0.786 with class weights, against 0.5 for guessing.
+#   With any of them, a random claimant scores above a random non-claimant about 79% of
+#   the time. The intercept moves most, and the largest other shift is traffic points
+#   (`MVR_PTS`), from 1.26 to 1.13 with oversampling.
 # * **Living in a city has the strongest link with claiming.** Urban customers have 11.8
 #   times the odds of a claim (95% confidence interval 8.7 to 16.1), with the other
 #   attributes held fixed. An odds ratio of 1 would mean no link, so this one is large.
@@ -402,7 +406,7 @@ pd.DataFrame(
 # * **The test set confirms the ranking.** Test AUC is 0.81, against 0.5 for guessing. A
 #   random claimant scores above a random non-claimant about 81% of the time.
 # * **Rebalanced probabilities run high.** For the "urban family" profile, the
-#   oversampled model gives 0.385 and the original model 0.185. If you need a
+#   oversampled model gives 0.403 and the original model 0.185. If you need a
 #   probability, for example to set prices, use the original model. This notebook does
 #   not check how close the original model's probabilities are to real claim rates.
 # * **A few vehicle ages are wrong.** `CAR_AGE` has a minimum of -3 years. The notebook

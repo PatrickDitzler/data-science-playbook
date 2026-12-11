@@ -298,6 +298,9 @@ plt.show()
 #
 # The second table compares every pair of models on the same reviews. Only reviews where
 # exactly one of the two is right count. A gap whose interval includes zero is a tie.
+# That table runs six tests at once, so a p-value just under 0.05 in it could be luck.
+# The smallest one stays far below 0.05 after a Holm correction, which raises the bar
+# when you run several tests.
 #
 # The p-value is from McNemar's test, a test for two models scored on the same items. A
 # p-value is how often chance alone would give a gap this big if the models were equal.

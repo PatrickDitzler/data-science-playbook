@@ -12,14 +12,23 @@ import pandas as pd
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 
+def _labels(y_true, y_pred) -> list:
+    # Every class that is real or predicted, so a class the model wrongly guesses is not lost
+    both = pd.concat([pd.Series(y_true), pd.Series(y_pred)], ignore_index=True)
+    return sorted(pd.unique(both))
+
+
 def per_class_table(y_true, y_pred, labels=None) -> pd.DataFrame:
     """Return one row per class, then a "macro average" and a "weighted average" row.
 
     Recall for a class is the share of its real cases the model labels correctly.
     Precision is the share of cases labeled as that class that really are. The
     ``share`` column gives each class's share of the rows.
+
+    A class that is only predicted, never real, gets a row too: 0 rows, recall 0, and
+    precision 0. It counts in the macro average, so wrong guesses of it cost something.
     """
-    labels = sorted(pd.unique(pd.Series(y_true))) if labels is None else list(labels)
+    labels = _labels(y_true, y_pred) if labels is None else list(labels)
     precision, recall, f1, size = precision_recall_fscore_support(
         y_true, y_pred, labels=labels, zero_division=0
     )
@@ -43,7 +52,7 @@ def confused_pairs(y_true, y_pred, labels=None, top: int = 5) -> pd.DataFrame:
 
     ``share of class`` is the count as a share of the real class's rows.
     """
-    labels = sorted(pd.unique(pd.Series(y_true))) if labels is None else list(labels)
+    labels = _labels(y_true, y_pred) if labels is None else list(labels)
     matrix = confusion_matrix(y_true, y_pred, labels=labels)
     rows = [
         {"actual": str(actual), "predicted": str(predicted), "count": int(matrix[i, j]),

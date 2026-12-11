@@ -160,3 +160,49 @@ def test_compare_methods_table_and_stability():
 def test_unknown_cluster_method():
     with pytest.raises(ValueError, match="method must be"):
         segmentation.cluster_with("magic", np.zeros((5, 2)))
+
+
+def test_scale_frame_names_a_column_that_never_changes(employees):
+    flat = employees.assign(Flat=7)
+    with pytest.raises(ValueError, match=r"same value in every row: \['Flat'\]"):
+        segmentation.scale_frame(flat, [*VARS, "Flat"])
+
+
+def test_profile_vs_overall_leaves_out_averages_that_are_not_positive(employees, scaled, capsys):
+    labels = segmentation.kmeans_clusters(scaled, 3, n_init=3)
+    # A profit can average below 0. Its ratio would flip, so it is left missing.
+    mixed = employees[VARS].assign(Profit=-employees["MonthlyIncome"])
+    relative = segmentation.profile_vs_overall(segmentation.cluster_profile(mixed, labels))
+    assert relative["Profit"].isna().all()
+    assert relative[VARS].notna().all().all()
+    assert "['Profit']" in capsys.readouterr().out
+    # Scaled columns all average 0, so nothing at all can be worked out.
+    with pytest.raises(ValueError, match="No column has an overall average above 0"):
+        segmentation.profile_vs_overall(segmentation.cluster_profile(scaled, labels))
+
+
+def test_n_init_reaches_kmeans_through_stability(monkeypatch):
+    seen = []
+    real = segmentation.KMeans
+
+    def recording(*args, **kwargs):
+        seen.append(kwargs["n_init"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(segmentation, "KMeans", recording)
+    points = np.random.default_rng(0).normal(size=(60, 2))
+    segmentation.cluster_with("k-means", points, k=2)
+    segmentation.stability("k-means", points, k=2, runs=2, n_init=4)
+    assert seen == [10, 4, 4, 4]
+
+
+def test_plot_groups_uses_the_colorblind_palette():
+    import seaborn as sns
+    from matplotlib.colors import to_rgba
+
+    points = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])
+    ax = segmentation.plot_groups(points, pd.Series([0, 1, 2, 2]))
+    palette = sns.color_palette("colorblind")
+    drawn = ax.collections[-1].get_facecolors()
+    expected = [to_rgba(palette[0]), to_rgba(palette[1]), to_rgba(palette[1])]
+    assert np.allclose(drawn, expected)

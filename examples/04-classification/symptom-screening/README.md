@@ -3,6 +3,7 @@
 A screen that misses infected people is worse than one that sends a few healthy people for a second test.
 The [notebook](notebook.ipynb) asks whether self-reported symptoms can flag likely COVID-19 positives, and what catching more of them costs.
 It trains on earlier weeks and tests on the last ones, as a real screen would be used.
+It is a teaching example on tests from spring 2020, not a medical tool.
 
 ## What you'll learn
 - Why accuracy, the share of right answers, misleads when only about 1 test in 19 is positive.

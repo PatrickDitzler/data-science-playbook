@@ -65,6 +65,8 @@ CONFIG = {
 # %%
 import matplotlib.pyplot as plt
 import pandas as pd
+from IPython.display import display
+from sklearn.metrics import f1_score
 from sklearn.model_selection import train_test_split
 
 from dskit import settings
@@ -76,9 +78,6 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 pd.set_option("display.precision", 3)
 df = load_table(CONFIG["DATA"])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
@@ -129,12 +128,33 @@ comparison
 #
 # When the two differ a lot, the model does better on the big classes than on the small
 # ones. The weighted average then hides the weak spot, and the macro average shows it.
+#
+# The short table first puts the model next to the baseline: the dummy, which gives
+# every row the most common class.
 
 # %%
-best_name = next(name for name in comparison.index if name != "dummy")
+real_models = [name for name in comparison.index if name != "dummy"]
+if not real_models:
+    raise ValueError(
+        "MODELS holds only the dummy, so there is no model to choose. "
+        "Add a real model to MODELS, such as 'logistic'."
+    )
+best_name = real_models[0]  # the comparison lists the best model first
 pipeline = make_pipeline(preprocessor, models[best_name]).fit(X_train, y_train)
 predicted = pipeline.predict(X_test)
-print(f"model: {best_name}; test accuracy {(predicted == y_test).mean():.3f}")
+dummy = make_pipeline(preprocessor, classifiers(["dummy"])["dummy"]).fit(X_train, y_train)
+guesses = {"dummy (most common class)": dummy.predict(X_test), best_name: predicted}
+display(
+    pd.DataFrame(
+        {
+            name: {
+                "test accuracy": (guess == y_test).mean(),
+                "test macro F1": f1_score(y_test, guess, average="macro", zero_division=0),
+            }
+            for name, guess in guesses.items()
+        }
+    ).T
+)
 per_class_table(y_test, predicted, labels=classes)
 
 # %% [markdown]

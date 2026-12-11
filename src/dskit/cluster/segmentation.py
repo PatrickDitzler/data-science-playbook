@@ -20,15 +20,20 @@ from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 from sklearn.metrics import silhouette_samples, silhouette_score
 
+from dskit import settings
+from dskit.reduce.pca import check_can_scale
+
 
 def scale_frame(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
     """Return each column on one scale: 0 is average, 1 is one standard deviation above.
 
     Without this, a column measured in thousands would drown out one measured in ones,
-    because clustering compares raw distances.
+    because clustering compares raw distances. A column with the same value in every
+    row cannot be scaled, so it raises a ``ValueError`` that names it.
     """
     data = df[columns] if columns is not None else df.select_dtypes("number")
     data = data.astype(float)
+    check_can_scale(data, gaps=False)
     return (data - data.mean()) / data.std(ddof=1)
 
 
@@ -36,7 +41,7 @@ def elbow_data(
     scaled: pd.DataFrame,
     k_values: Iterable[int] = range(1, 11),
     n_init: int = 10,
-    random_state: int = 42,
+    random_state: int = settings.SEED,
 ) -> pd.DataFrame:
     """Return, for each ``k``, how spread out rows are inside their clusters (lower is tighter).
 
@@ -66,7 +71,7 @@ def elbow_plot(elbow: pd.DataFrame, ax=None, title: str = "Elbow plot for k-mean
 
 
 def kmeans_clusters(
-    scaled: pd.DataFrame, k: int, n_init: int = 10, random_state: int = 42
+    scaled: pd.DataFrame, k: int, n_init: int = 10, random_state: int = settings.SEED
 ) -> pd.Series:
     """Run k-means and return each row's cluster, numbered 1 to k.
 
@@ -97,9 +102,29 @@ def cluster_profile(df: pd.DataFrame, labels: pd.Series) -> pd.DataFrame:
 
 
 def profile_vs_overall(profile: pd.DataFrame) -> pd.DataFrame:
-    """Return each cluster average over the overall average: 1.0 is typical, 2.0 double."""
+    """Return each cluster average over the overall average: 1.0 is typical, 2.0 double.
+
+    A ratio only reads this way when the overall average is above 0. Any other column,
+    such as a temperature or a profit that averages 0 or less, gets a missing ratio, and
+    a printed note names it. If no column has an average above 0, it raises a
+    ``ValueError``.
+    """
     values = profile.drop(columns="size")
-    return values.drop(index="overall") / values.loc["overall"]
+    overall = values.loc["overall"]
+    # Scaled columns average 0 up to rounding, so count a hair above 0 as 0 too.
+    positive = overall > 1e-9 * values.abs().max()
+    not_positive = [str(column) for column in values.columns if not positive[column]]
+    if len(not_positive) == values.shape[1]:
+        raise ValueError(
+            "No column has an overall average above 0, so no ratio can be worked out. "
+            "Pass the raw columns, not scaled ones."
+        )
+    if not_positive:
+        print(
+            f"No ratio for these columns, because their overall average is 0 or below: "
+            f"{not_positive}. Read their averages in the profile table."
+        )
+    return values.drop(index="overall") / overall.where(positive)
 
 
 def hierarchical_linkage(scaled: pd.DataFrame, method: str = "ward") -> np.ndarray:
@@ -209,7 +234,7 @@ def silhouette_by_k(
     scaled: pd.DataFrame,
     k_values: Iterable[int] = range(2, 11),
     n_init: int = 10,
-    random_state: int = 42,
+    random_state: int = settings.SEED,
 ) -> pd.DataFrame:
     """Return the average silhouette score of k-means for each ``k`` of 2 or more.
 
@@ -239,7 +264,7 @@ def pca_cluster_scatter(
     """Plot rows on the two main directions of spread (PCA), colored by cluster; return axes."""
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 5.5))
-    pca = PCA(n_components=2, random_state=42)
+    pca = PCA(n_components=2, random_state=settings.SEED)
     coords = pca.fit_transform(scaled)
     frame = pd.DataFrame(
         {"PC1": coords[:, 0], "PC2": coords[:, 1], "cluster": np.asarray(labels).astype(str)}
@@ -263,7 +288,12 @@ METHODS = ("k-means", "hierarchical", "gaussian mixture", "density")
 
 
 def cluster_with(
-    method: str, data, k: int = 3, seed: int = 42, min_cluster_size: int | None = None
+    method: str,
+    data,
+    k: int = 3,
+    seed: int = settings.SEED,
+    min_cluster_size: int | None = None,
+    n_init: int = 10,
 ) -> pd.Series:
     """Return each row's group from one of ``METHODS``. Groups are numbered from 1.
 
@@ -272,14 +302,18 @@ def cluster_with(
     * gaussian mixture: oval groups that may overlap and differ in size.
     * density: HDBSCAN finds dense areas of any shape and ignores ``k``. Rows that
       fit no dense area get group 0, which means "no group". If no area is dense
-      enough, every row gets 0: a sign the data may have no clear groups.
+      enough, every row gets 0: a sign the data may have no clear groups. A dense
+      area needs ``min_cluster_size`` rows. Left as None, that is 2% of the rows given
+      (at least 10), so it shrinks when you pass fewer rows.
+
+    ``n_init`` is how many times k-means starts over from new centers, keeping the best.
     """
     from sklearn.cluster import HDBSCAN, AgglomerativeClustering
     from sklearn.mixture import GaussianMixture
 
     values = np.asarray(data, dtype=float)
     if method == "k-means":
-        labels = KMeans(n_clusters=k, n_init=10, random_state=seed).fit_predict(values)
+        labels = KMeans(n_clusters=k, n_init=n_init, random_state=seed).fit_predict(values)
     elif method == "hierarchical":
         labels = AgglomerativeClustering(n_clusters=k, linkage="ward").fit_predict(values)
     elif method == "gaussian mixture":
@@ -297,7 +331,13 @@ def cluster_with(
 
 
 def stability(
-    method: str, data, k: int = 3, runs: int = 5, share: float = 0.9, seed: int = 42, **kwargs
+    method: str,
+    data,
+    k: int = 3,
+    runs: int = 5,
+    share: float = 0.9,
+    seed: int = settings.SEED,
+    **kwargs,
 ) -> float:
     """Return how much the groups agree when the method runs again on slightly different data.
 
@@ -305,6 +345,7 @@ def stability(
     clusters them again. The groups are compared with the full-data groups using the
     adjusted Rand index: 1 means the same groups, 0 means no more alike than chance.
     Returns the average over ``runs``, or NaN when the method finds fewer than 2 groups.
+    Extra keyword arguments, such as ``n_init``, go to :func:`cluster_with`.
     """
     from sklearn.metrics import adjusted_rand_score
 
@@ -322,7 +363,12 @@ def stability(
 
 
 def compare_methods(
-    data, k: int = 3, methods: Iterable[str] = METHODS, seed: int = 42, runs: int = 5, **kwargs
+    data,
+    k: int = 3,
+    methods: Iterable[str] = METHODS,
+    seed: int = settings.SEED,
+    runs: int = 5,
+    **kwargs,
 ) -> tuple[dict[str, pd.Series], pd.DataFrame]:
     """Run each method on the same rows, score it, and return the groups and the scores.
 
@@ -362,11 +408,16 @@ def plot_groups(data, labels: pd.Series, ax=None, title: str = ""):
         _, ax = plt.subplots(figsize=(5, 4))
     values = np.asarray(data, dtype=float)
     if values.shape[1] > 2:
-        values = PCA(n_components=2, random_state=42).fit_transform(values)
+        values = PCA(n_components=2, random_state=settings.SEED).fit_transform(values)
     labels = np.asarray(labels)
     noise = labels == 0
     ax.scatter(values[noise, 0], values[noise, 1], c="lightgray", marker="x", s=12)
-    ax.scatter(values[~noise, 0], values[~noise, 1], c=labels[~noise], cmap="tab10", s=12)
+    palette = sns.color_palette("colorblind")
+    color_of = {
+        group: palette[i % len(palette)] for i, group in enumerate(np.unique(labels[~noise]))
+    }
+    colors = [color_of[group] for group in labels[~noise]]
+    ax.scatter(values[~noise, 0], values[~noise, 1], c=colors, s=12)
     ax.set_title(title, fontsize=11, fontweight="bold")
     ax.set_xticks([])
     ax.set_yticks([])

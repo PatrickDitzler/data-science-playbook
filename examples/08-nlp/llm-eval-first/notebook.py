@@ -120,7 +120,9 @@ else:
 # ## Step 3: the baseline
 #
 # The baseline uses the same settings as the movie-review sentiment example. It learns
-# from the 25,000 official training reviews, and then labels the same 100 reviews.
+# from the 25,000 official training reviews, and then labels the same 100 reviews. It
+# reads the raw review text, `<br />` line-break tags included, while the chat model's
+# prompt in Step 4 has those tags removed.
 
 # %%
 train = reviews[reviews["split"] == "train"]

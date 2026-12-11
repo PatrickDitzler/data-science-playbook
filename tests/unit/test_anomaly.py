@@ -73,6 +73,29 @@ def test_unusual_columns_names_the_odd_column():
     assert unusual.loc["y", "unusual 1"] == "a = 100 (typical 4.5)"
 
 
+def test_unusual_columns_handles_no_rows_and_repeated_labels():
+    reference = pd.DataFrame({"a": np.arange(10.0), "b": np.ones(10)})
+    frame = pd.DataFrame({"a": [4.0, 100.0, 5.0], "b": [1.0, 1.0, 1.0]}, index=["x", "y", "y"])
+    assert anomaly.unusual_columns(frame, [], reference).empty
+    with pytest.raises(ValueError, match="more than once"):
+        anomaly.unusual_columns(frame, ["y"], reference)
+    # A label that points at one row still works beside repeated ones.
+    assert list(anomaly.unusual_columns(frame, ["x"], reference).index) == ["x"]
+
+
+def test_unusual_columns_ranks_every_column_in_one_unit():
+    # "wide" has an interquartile range of 1.349, so its spread is 1 on both scales.
+    # "narrow" is almost always 0, so its range is 0 and its standard deviation is used.
+    wide = np.linspace(-1.349, 1.349, 101)
+    narrow = np.r_[np.zeros(99), 1.4, -1.4]
+    reference = pd.DataFrame({"wide": wide, "narrow": narrow})
+    spread = reference["narrow"].std()
+    frame = pd.DataFrame({"wide": [3.0], "narrow": [2.5 * spread]})
+    unusual = anomaly.unusual_columns(frame, [0], reference, top=1)
+    # 3 spreads from typical beats 2.5 spreads. Undivided, the range would rank it second.
+    assert unusual.loc[0, "unusual 1"].startswith("wide")
+
+
 def test_autoencoder_shape_and_bottleneck_check():
     pytest.importorskip("keras")
     from dskit.deep.autoencoder import build_autoencoder

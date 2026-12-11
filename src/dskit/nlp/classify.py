@@ -3,7 +3,7 @@
 Each model is a dictionary ``{word: [positive_weight, negative_weight]}``. To score a
 review, add up ``weight * count`` for its words, once per side. The bigger side wins,
 and a tie counts as negative. Reviews are word lists, such as the output of
-``dskit.nlp.text.clean_text``. A plain string is lowercased and split on spaces.
+``dskit.nlp.text.clean_text``. A plain string is lowercased and split on white space.
 
 * ``naive_bayes`` turns word counts into log probabilities. It adds ``alpha`` to every
   count, so a word seen on only one side cannot rule out the other side.
@@ -27,7 +27,7 @@ POS, NEG = 0, 1
 
 def _tokens(review) -> list[str]:
     if isinstance(review, str):
-        return review.lower().split(" ")
+        return review.lower().split()
     return list(review)
 
 
@@ -58,7 +58,12 @@ def predict(reviews: Iterable, weights: dict) -> list[int]:
 
 
 def accuracy(pos_reviews: Sequence, neg_reviews: Sequence, weights: dict) -> float:
-    """Return the share of reviews the model labels correctly. A tie counts as wrong."""
+    """Return the share of reviews the model labels correctly. A tie counts as wrong.
+
+    ``predict`` calls a tie negative, so it gets a tied negative review right and this
+    function does not. The two rules give different scores when reviews tie, which
+    happens with the perceptron's whole-number weights.
+    """
     correct = 0
 
     for review in pos_reviews:

@@ -43,6 +43,8 @@ def exponential_smoothing(series, alpha: float) -> pd.Series:
             f"alpha is {alpha}, outside the allowed range. Pass an alpha above 0 and at most 1."
         )
     series = _as_series(series)
+    if series.empty:
+        return series
     values = series.to_numpy()
     smoothed = np.empty(len(values))
     smoothed[0] = values[0]

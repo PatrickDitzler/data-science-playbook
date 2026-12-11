@@ -59,10 +59,11 @@ CONFIG = {
     # The column with the response you want for each prompt.
     "RESPONSE_COLUMN": "response",
     # The adapter's size (its rank). Higher can learn more but trains slower.
-    # 4 to 16 is typical. Raise it if the held-out scores after training barely improve.
-    # Those are also the scores you report, so a rank chosen from them makes the
-    # reported gain a little optimistic. For a clean score, compare ranks on a
-    # separate set of pairs, then score the chosen rank on the held-out pairs once.
+    # 4 to 16 is typical. Do not choose it from the held-out scores this notebook
+    # prints: those are the scores you report, and a rank chosen from them makes the
+    # reported gain too hopeful. To compare ranks, keep a second set of pairs out of
+    # your data file, compare the ranks on it, and then run this notebook once with
+    # the rank you chose.
     "LORA_RANK": 8,
     # How many passes over the training pairs (epochs). Start with 1. More passes can
     # overfit: the model memorizes the pairs and does worse on new prompts.
@@ -74,6 +75,9 @@ CONFIG = {
     # The longest prompt plus answer the model reads, in tokens (word pieces, about 3/4
     # of a word each). Longer texts are cut. Raise it if your prompts are long.
     "MAX_LENGTH": 256,
+    # The longest answer the model may write, in tokens. Raise it if your expected
+    # responses are longer. An answer that is cut short can never match exactly.
+    "MAX_NEW_TOKENS": 24,
     # How many pairs the model sees before each update. Lower it if you run out of
     # memory.
     "BATCH_SIZE": 8,
@@ -117,7 +121,7 @@ df[[CONFIG["PROMPT_COLUMN"], CONFIG["RESPONSE_COLUMN"]]].head(3)
 # %%
 held_out = df.sample(n=settings.pick(32, min(200, len(df) // 5)), random_state=settings.SEED)
 train_pool = df.drop(index=held_out.index)
-max_new_tokens = settings.pick(12, 24)
+max_new_tokens = settings.pick(12, CONFIG["MAX_NEW_TOKENS"])
 prompts = held_out[CONFIG["PROMPT_COLUMN"]]
 expected = held_out[CONFIG["RESPONSE_COLUMN"]]
 n_train = settings.pick(64, CONFIG["TRAIN_PAIRS"])
@@ -183,6 +187,9 @@ def tidy(texts):
     return [" ".join(str(text).split()).lower() for text in texts]
 
 
+if settings.FAST:
+    print("FAST mode: 64 training pairs and at most 20 training steps, so the scores "
+          "below are not results.")  # fmt: skip
 gain = evaluate.paired_difference(tidy(expected), tidy(answers_after), tidy(answers_before))
 print(f"gain in exact match: {gain['difference']:+.3f} "
       f"(95% interval {gain['low']:+.3f} to {gain['high']:+.3f})")  # fmt: skip

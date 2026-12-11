@@ -51,7 +51,7 @@ from dskit.nlp.ngram import (
     fill_gaps,
     restoration_accuracy,
 )
-from dskit.nlp.text import clean_text, ensure_nltk, tokenizer_name
+from dskit.nlp.text import clean_text, ensure_nltk, stopwords_name, tokenizer_name
 
 pd.set_option("display.float_format", "{:,.3f}".format)
 
@@ -97,18 +97,22 @@ print(works.loc[works["split"] == "train", "text"].iloc[0][:500])
 
 # %%
 ensure_nltk(download=not settings.FAST)  # never downloads in FAST mode
-print("tokenizer:", tokenizer_name())
+# The word splitter and the stop-word list each fall back to a simpler one when the NLTK
+# data is missing, and the numbers below depend on both.
+print("tokenizer:", tokenizer_name(), "| stop-word list:", stopwords_name())
 
 works["tokens"] = [clean_text(text) for text in works["text"]]
 print("tokenized")
 
 train_docs = works.loc[works["split"] == "train", "tokens"].tolist()
+validation_docs = works.loc[works["split"] == "validation", "tokens"]
+validation_words = [token for tokens in validation_docs for token in tokens]
 test_docs = works.loc[works["split"] == "test", "tokens"]
 test_words = [token for tokens in test_docs for token in tokens]
 train_count = sum(map(len, train_docs))
 train_vocabulary = {token for doc in train_docs for token in doc}
-print(f"tokens: train {train_count:,}, test {len(test_words):,}; "
-      f"training vocabulary {len(train_vocabulary):,}")  # fmt: skip
+print(f"tokens: train {train_count:,}, validation {len(validation_words):,}, "
+      f"test {len(test_words):,}; training vocabulary {len(train_vocabulary):,}")  # fmt: skip
 
 # %%
 # Plain counting models: the most common next word after the exact history.
@@ -132,24 +136,39 @@ for history in [["good"], ["noble"], ["sweet"], ["thou"]]:
 #
 # ## Restoring deleted words
 #
-# One word in ten in the test plays is replaced by `<DELETED>`. This happens after
-# cleaning, so the damaged and original texts stay lined up. Each model fills every gap
-# from the words before it. These models read left to right, so they ignore the words
-# after the gap, which could also help.
+# One word in ten is replaced by `<DELETED>`. This happens after cleaning, so the
+# damaged and original texts stay lined up. Each model fills every gap from the words
+# before it. These models read left to right, so they ignore the words after the gap,
+# which could also help.
 #
 # The history is the run of words before the gap. The plain counting models answer
 # `<UNK>` (unknown) when the history never appeared in training. The backoff model
 # shortens the history until it finds one that did.
 #
-# Six restorers are compared on the test plays, with no validation step. So the best of
-# them is a little optimistic: its score looks a little better than it would on new text.
+# Six restorers are compared on the validation plays. The one that restores the most
+# words there is then scored on the test plays, once, beside the baseline: always
+# guessing the most common word.
+
 
 # %%
-damaged = delete_tokens(test_words, rate=0.1, seed=42)
-gap_positions = [i for i, token in enumerate(damaged) if token == DELETED]
-n_gaps = len(gap_positions)
-print(f"{n_gaps:,} gaps in {len(damaged):,} test tokens")
+def restoration_table(words, models):
+    """Delete one word in ten from ``words`` and score how each model fills the gaps."""
+    damaged = delete_tokens(words, rate=0.1, seed=42)
+    gap_positions = [i for i, token in enumerate(damaged) if token == DELETED]
+    print(f"{len(gap_positions):,} gaps in {len(damaged):,} tokens")
+    rows = {}
+    for name, model in models.items():
+        restored = fill_gaps(damaged, model)
+        guesses = [restored[i] for i in gap_positions]
+        rows[name] = {
+            "words restored": sum(restored[i] == words[i] for i in gap_positions),
+            "restoration accuracy": restoration_accuracy(damaged, restored, words),
+            "gaps left as <UNK>": np.mean([guess == UNK for guess in guesses]),
+        }
+    return pd.DataFrame(rows).T.astype({"words restored": int})
 
+
+BASELINE = "unigram (most common word)"
 restorers = {
     "bigram, plain counts": plain_models[2],
     "fivegram, plain counts": plain_models[5],
@@ -162,17 +181,19 @@ for name, n in [
 ]:
     restorers[name] = AddKBackoffLM(n=n, k=0.01, min_count=1).fit(train_docs)
 
-restoration_rows = {}
-for name, model in restorers.items():
-    restored = fill_gaps(damaged, model)
-    guesses = [restored[i] for i in gap_positions]
-    restoration_rows[name] = {
-        "words restored": sum(restored[i] == test_words[i] for i in gap_positions),
-        "restoration accuracy": restoration_accuracy(damaged, restored, test_words),
-        "gaps left as <UNK>": np.mean([guess == UNK for guess in guesses]),
-    }
-restoration = pd.DataFrame(restoration_rows).T.astype({"words restored": int})
-restoration
+print("validation plays:")
+validation_restoration = restoration_table(validation_words, restorers)
+validation_restoration
+
+# %%
+# The test plays score only the restorer chosen on validation, and the baseline.
+chosen_restorer = validation_restoration["words restored"].idxmax()
+print(f"chosen on validation: {chosen_restorer}")
+print("test plays:")
+test_restoration = restoration_table(
+    test_words, {name: restorers[name] for name in dict.fromkeys([BASELINE, chosen_restorer])}
+)
+test_restoration
 
 # %% [markdown]
 # ## Perplexity: how surprised is each model by unseen plays?
@@ -290,7 +311,8 @@ print({split_name: round(accuracy, 3) for split_name, accuracy in char_results.i
 # sequence of characters. Backoff matters less here, because most four-character
 # histories were seen. But it gives a perplexity per character. That tells you roughly
 # how many characters the model is choosing between at each step. This table compares
-# orders on the test plays, so the best of them is a little optimistic.
+# four orders on the validation lines. The order that guesses best there is then scored
+# on the test lines, once.
 
 # %%
 char_rows = []
@@ -298,11 +320,18 @@ for n in (2, 3, 5, 7):
     model = AddKBackoffLM(n=n, k=0.01, min_count=1).fit(train_lines)
     char_rows.append({
         "n": n,
-        "test accuracy": model.next_token_accuracy(test_lines),
-        "test perplexity per character": model.perplexity(test_lines),
+        "validation accuracy": model.next_token_accuracy(validation_lines),
+        "validation perplexity per character": model.perplexity(validation_lines),
     })  # fmt: skip
 char_table = pd.DataFrame(char_rows).set_index("n")
 char_table
+
+# %%
+best_char_n = int(char_table["validation accuracy"].idxmax())
+best_char_model = AddKBackoffLM(n=best_char_n, k=0.01, min_count=1).fit(train_lines)
+print(f"chosen on validation: n = {best_char_n}")
+print(f"test accuracy: {best_char_model.next_token_accuracy(test_lines):.3f}")
+print(f"test perplexity per character: {best_char_model.perplexity(test_lines):.2f}")
 
 # %%
 five_char_model = AddKBackoffLM(n=5, k=0.01, min_count=1).fit(train_lines)
@@ -321,18 +350,20 @@ for prompt in ["To be, or not to b", "My lord, I will", "Wherefore art th"]:
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
-# * **Counting alone rarely restores a deleted word.** Of 5,319 gaps, the bigram with
-#   backoff puts back 167 (3.1%) and the plain bigram 162 (3.0%), against 51 (1.0%) for
-#   always guessing the most common word. So counting does about three times better than
-#   the guess, but still misses about 97 gaps in 100. With stop words removed, one
-#   meaningful word says little about the next. The bigram with backoff is the best of
-#   six restorers compared on test, so its 3.1% is a little optimistic.
-# * **Backoff and plain counts tie on bigrams.** The bigram with backoff restores five
-#   more words than the plain bigram (167 against 162). That gap is a tie.
+# * **Counting alone rarely restores a deleted word.** Of 5,319 gaps in the test plays,
+#   the trigram with backoff puts back 158 (3.0%), against 51 (1.0%) for always guessing
+#   the most common word. So counting does about three times better than the guess, but
+#   still misses about 97 gaps in 100. With stop words removed, one meaningful word says
+#   little about the next. The trigram was chosen on the validation plays, so its test
+#   score is a fair one.
+# * **The restorers with backoff nearly tie.** Of 5,610 gaps in the validation plays,
+#   the trigram with backoff restores 171, the fivegram with backoff 166, the bigram
+#   with backoff 156, and the plain bigram 150. Gaps of 5 to 21 words in 5,610 are too
+#   small to rank these four, so another split of the plays could choose another one.
 # * **Longer histories without backoff fail on new text.** 400,848 of the 402,744
 #   training runs of five words are distinct. So the plain fivegram model finds no
-#   matching history for 99.6% of the test gaps, answers `<UNK>`, and restores 5 words.
-#   Backing off to shorter histories brings it back to 3.0%.
+#   matching history for 99.6% of the validation gaps, answers `<UNK>`, and restores 6
+#   words. Backing off to shorter histories brings it back to 166.
 # * **Smoothing turns an unusable model into a useful one.** With add-k (k = 0.01,
 #   chosen on validation) and backoff, the bigram model's test perplexity is **399**,
 #   against 693 for the smoothed unigram model and infinite without smoothing. So at
@@ -346,10 +377,11 @@ for prompt in ["To be, or not to b", "My lord, I will", "Wherefore art th"]:
 #   guess the next character right **51.4%** of the time on the test plays (52.6% on
 #   validation), out of 98 distinct characters. Short histories of characters repeat all
 #   the time, so counting works.
-# * **Longer character histories help a little.** The smoothed backoff model reaches
-#   52.1% at n = 5 and 54.4% at n = 7, with a perplexity of about 5.4: in effect a
-#   choice among five characters. That n = 7 is the best of four orders compared on
-#   test, so it is a little optimistic.
+# * **Longer character histories help a little.** Of four orders compared on the
+#   validation lines, the smoothed backoff model with n = 7 guesses best. On the test
+#   lines it is right 54.4% of the time, against 51.4% for the plain counts of five
+#   characters. Its test perplexity is about 5.4: in effect a choice among five
+#   characters.
 # * **Greedy generation shows the limits.** The models write short phrases that sound
 #   right ("to be so much a stranger"), then loop on the most common ending. They know
 #   spelling and common phrases, not meaning.

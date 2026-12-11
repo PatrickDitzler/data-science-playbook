@@ -105,9 +105,6 @@ from dskit.tabular.thresholds import (
 )
 
 df = load_table(CONFIG["DATA"])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
@@ -116,6 +113,9 @@ ordinal_columns = list(CONFIG["ORDINAL"])
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
 X = df[features]
 y = to_binary(df[CONFIG["TARGET"]], CONFIG["POSITIVE_LABEL"])
+if y.min() == y.max():  # a wrong POSITIVE_LABEL makes every row "no"
+    answers = df[CONFIG["TARGET"]].unique()[:10].tolist()
+    raise ValueError(f"Every row has the same answer. Set POSITIVE_LABEL to one of {answers}.")
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=CONFIG["TEST_SIZE"], stratify=y, random_state=settings.SEED
 )
@@ -161,7 +161,13 @@ comparison
 # the share of real "no" cases wrongly flagged "yes".
 
 # %%
-best_name = next(name for name in comparison.index if name != "dummy")
+real_models = [name for name in comparison.index if name != "dummy"]
+if not real_models:
+    raise ValueError(
+        "MODELS holds only the dummy, so there is no model to choose. "
+        "Add a real model to MODELS, such as 'logistic'."
+    )
+best_name = real_models[0]  # the comparison lists the best model first
 pipeline = make_pipeline(preprocessor, models[best_name])
 out_of_fold = cross_val_predict(
     pipeline, X_train, y_train, cv=settings.CV_FOLDS, method="predict_proba"
@@ -171,8 +177,13 @@ sweep = threshold_table(y_train, out_of_fold)
 rule, recall_target = CONFIG["THRESHOLD_RULE"]
 if rule == "f1":
     chosen = best_threshold(sweep, "f1")
-else:
+elif rule == "recall" and recall_target is not None:
     chosen = threshold_for_recall(sweep, recall_target)
+else:
+    raise ValueError(
+        f"THRESHOLD_RULE is {CONFIG['THRESHOLD_RULE']!r}, which is not a rule this template knows. "
+        "Use ('f1', None), or ('recall', 0.8) with the recall you need."
+    )
 threshold = float(chosen["threshold"])
 print(f"model: {best_name}; chosen threshold {threshold:.2f} by rule {rule!r}")
 
@@ -191,14 +202,17 @@ sweep.set_index("threshold")[["precision", "recall", "f1", "fpr", "accuracy"]].r
 # across all recall levels in one number (the middle chart below). Guessing scores the
 # share of "yes" cases (`positive_rate`), and perfect scores 1. The
 # [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories) counts
-# right and wrong answers of each kind.
+# right and wrong answers of each kind. The first row of the table is the baseline: the
+# dummy, which gives every row the most common answer.
 
 # %%
 pipeline.fit(X_train, y_train)
 test_probabilities = pipeline.predict_proba(X_test)[:, 1]
+dummy = make_pipeline(preprocessor, classifiers(["dummy"])["dummy"]).fit(X_train, y_train)
 
 test_scores = pd.DataFrame(
     {
+        "dummy (most common answer)": classification_summary(y_test, dummy.predict(X_test)),
         "t = 0.50": classification_summary(y_test, apply_threshold(test_probabilities, 0.5)),
         f"t = {threshold:.2f} (chosen)": classification_summary(
             y_test, apply_threshold(test_probabilities, threshold)

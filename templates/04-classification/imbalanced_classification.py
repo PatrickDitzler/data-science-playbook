@@ -77,12 +77,13 @@ CONFIG = {
     # The models to compare. They must support class weights, so choose from:
     # logistic, tree, svc, random_forest, hist_gb, lightgbm. Each one adds four fits.
     "MODELS": ["logistic", "hist_gb"],
-    # The (model, fix) pair to check on the test set at the end. Run once, read the
-    # validation table, then set this to the row that suits your costs and run again.
-    # Choose from the validation table only. A test score you saw before changing this
+    # What to check on the test set at the end. None checks the "lower threshold" fix
+    # on the model with the best validation AP, so one run chooses and then uses the
+    # test set once. To choose by hand, set a (model, fix) pair before your first run,
+    # such as ("logistic", "class weights"). A test score you saw before changing this
     # no longer counts as a clean test.
     # The fix is one of: "none", "lower threshold", "oversample", or "class weights".
-    "FINAL": ("logistic", "lower threshold"),
+    "FINAL": None,
     # Big tables are cut to a random sample of this many rows, so the run stays short.
     # Set to None to use every row.
     "MAX_ROWS": 20_000,
@@ -110,9 +111,6 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 from dskit.tabular.thresholds import roc_plot, upsample_minority
 
 df = load_table(CONFIG["DATA"])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
@@ -121,6 +119,9 @@ ordinal_columns = list(CONFIG["ORDINAL"])
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
 X = df[features]
 y = pd.Series(to_binary(df[CONFIG["TARGET"]], CONFIG["POSITIVE_LABEL"]), index=df.index)
+if y.min() == y.max():  # a wrong POSITIVE_LABEL makes every row "no"
+    answers = df[CONFIG["TARGET"]].unique()[:10].tolist()
+    raise ValueError(f"Every row has the same answer. Set POSITIVE_LABEL to one of {answers}.")
 
 X_train, X_hold, y_train, y_hold = train_test_split(
     X, y, test_size=0.4, stratify=y, random_state=settings.SEED
@@ -166,13 +167,14 @@ def fit_strategy(model, strategy):
 
 
 strategies = ["none", "lower threshold", "oversample", "class weights"]
-fitted, validation_scores, val_curves = {}, {}, {}
+fitted, validation_scores, val_curves, validation_ap = {}, {}, {}, {}
 for model_name, model in classifiers(CONFIG["MODELS"]).items():
     for strategy in strategies:
         pipeline, threshold = fit_strategy(model, strategy)
         fitted[model_name, strategy] = (pipeline, threshold)
         probabilities = pipeline.predict_proba(X_val)[:, 1]
         val_curves[f"{model_name}, {strategy}"] = probabilities
+        validation_ap[model_name, strategy] = average_precision_score(y_val, probabilities)
         validation_scores[f"{model_name}, {strategy} (t = {threshold:.2f})"] = {
             **classification_summary(y_val, apply_threshold(probabilities, threshold)),
             "AUC": roc_auc_score(y_val, probabilities),
@@ -195,19 +197,38 @@ plt.show()
 #
 # The [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories) counts
 # each kind of answer: "yes" cases found and missed, and "no" cases left alone and
-# wrongly flagged.
+# wrongly flagged. The first row of the table is the baseline, which never says "yes".
+#
+# With `FINAL` left at `None`, the check uses the lowered threshold, for the reason
+# given at the top, on the model whose validation AP is highest.
 
 # %%
-pipeline, threshold = fitted[CONFIG["FINAL"]]
+final = CONFIG["FINAL"]
+if final is None:
+    best_model = max(CONFIG["MODELS"], key=lambda name: validation_ap[name, "lower threshold"])
+    final = (best_model, "lower threshold")
+if final not in fitted:
+    raise ValueError(
+        f"FINAL is {final!r}, which is not a (model, fix) pair from the validation table. "
+        f"Use None, or a model from MODELS with one of {strategies}."
+    )
+pipeline, threshold = fitted[final]
 test_probabilities = pipeline.predict_proba(X_test)[:, 1]
 test_predicted = apply_threshold(test_probabilities, threshold)
 confusion_heatmap(confusion_array(y_test, test_predicted), labels=["negative", "positive"],
-                  title=f"Test: {', '.join(CONFIG['FINAL'])}")  # fmt: skip
+                  title=f"Test: {', '.join(final)}")  # fmt: skip
 plt.show()
-pd.Series(
+pd.DataFrame(
     {
-        **classification_summary(y_test, test_predicted),
-        "AUC": roc_auc_score(y_test, test_probabilities),
-        "AP": average_precision_score(y_test, test_probabilities),
+        "always negative": {
+            **classification_summary(y_test, np.zeros(len(y_test), dtype=int)),
+            "AUC": 0.5,
+            "AP": float(y_test.mean()),
+        },
+        f"{', '.join(final)} (t = {threshold:.2f})": {
+            **classification_summary(y_test, test_predicted),
+            "AUC": roc_auc_score(y_test, test_probabilities),
+            "AP": average_precision_score(y_test, test_probabilities),
+        },
     }
-).to_frame("test").T
+).T

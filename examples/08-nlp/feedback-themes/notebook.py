@@ -343,7 +343,8 @@ plt.show()
 shares.round(1)
 
 # %%
-window = 3 if by_month else 1
+# With fewer than six months, three-month windows would overlap, so compare single months.
+window = 3 if by_month and len(shares) >= 6 else 1
 growth = themes.growth_table(shares, first=window, last=window)
 if by_month:
     # The last month can hold a one-off jump. Show the change without it too.

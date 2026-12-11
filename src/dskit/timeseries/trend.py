@@ -75,6 +75,43 @@ def future_index(index, steps: int) -> pd.Index:
     return pd.Index(values[-1] + step * np.arange(1, steps + 1), name=index.name)
 
 
+def check_periods(series: pd.Series, need_every_period: bool = True) -> None:
+    """Raise a plain ``ValueError`` when the periods of ``series`` cannot be forecast from.
+
+    A period that appears twice always raises. With ``need_every_period``, a missing
+    value or unevenly spaced periods raise too, because a smoother or a trend line cannot
+    skip a gap.
+    """
+    index = series.index
+    if index.has_duplicates:
+        repeated = index[index.duplicated()]
+        raise ValueError(
+            f"{repeated.nunique()} period(s) appear more than once, the first being "
+            f"{repeated[0]}. A forecast needs one row per period. Add up, average, or "
+            "remove the repeated rows first."
+        )
+    if not need_every_period:
+        return
+    if series.isna().any():
+        raise ValueError(
+            f"{int(series.isna().sum())} value(s) are missing, the first at "
+            f"{series.index[series.isna()][0]}. These methods cannot skip a gap. Fill the "
+            "missing values, or start the series after the last gap."
+        )
+    if isinstance(index, pd.DatetimeIndex):
+        even = len(index) < 3 or pd.DatetimeIndex(index, freq="infer").freq is not None
+    elif pd.api.types.is_numeric_dtype(index):
+        steps = np.diff(np.asarray(index, dtype=float))
+        even = len(steps) < 2 or bool(np.allclose(steps, steps[0]))
+    else:
+        even = True
+    if not even:
+        raise ValueError(
+            "The periods are not evenly spaced, so the next period cannot be worked out. "
+            "A period may be missing. Add a row for every period, in order, with no gaps."
+        )
+
+
 def trend_design(
     time: np.ndarray,
     kind: str,
@@ -135,9 +172,10 @@ class TrendModel:
         index = future_index(self.index, steps)
         seasons = None
         if self.kind == "seasonal":
-            if isinstance(index, pd.DatetimeIndex):
+            if isinstance(index, pd.DatetimeIndex) and self.period in (4, 12):
                 seasons = season_positions(index, self.period)
             else:
+                # Any other season counts from the first training row, so keep counting.
                 seasons = (time - 1) % self.period + 1
         X = trend_design(time, self.kind, seasons=seasons, period=self.period,
                          reference=self.reference)  # fmt: skip
@@ -158,6 +196,11 @@ def fit_trend(
     for the season with the largest average.
     """
     series = series.astype(float)
+    if series.isna().any():
+        raise ValueError(
+            f"The series has {int(series.isna().sum())} missing value(s), so no trend can be "
+            "fitted. Fill or remove them first, and keep the periods evenly spaced."
+        )
     time = np.arange(1, len(series) + 1)
     seasons = reference_season = None
     if kind == "seasonal":
@@ -172,6 +215,11 @@ def fit_trend(
             reference_season = int(series.groupby(seasons).mean().idxmax())
         else:
             reference_season = int(reference)
+            if not 1 <= reference_season <= period:
+                raise ValueError(
+                    f"reference is {reference}, but the seasons are numbered 1 to {period}. "
+                    'Pass a season number in that range, or "highest".'
+                )
     X = trend_design(time, kind, seasons=seasons, period=period, reference=reference_season)
     results = sm.OLS(series.to_numpy(), X).fit()
     return TrendModel(
