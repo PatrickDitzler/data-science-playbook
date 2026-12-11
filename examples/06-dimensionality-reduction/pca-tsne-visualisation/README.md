@@ -15,7 +15,7 @@ The [notebook](notebook.ipynb) has the detail.
 On the four body measurements, t-SNE draws the clearest picture, with a species silhouette of 0.64.
 The same species score only 0.44 in the four columns it starts from, so the extra separation is in the drawing, not the data.
 PCA keeps almost all of the real separation (0.43).
-On all six columns, whether PCA or t-SNE scores higher depends on the perplexity setting.
+On all six columns, the t-SNE picture scores between 0.26 and 0.35, depending on the perplexity setting, and the PCA picture scores 0.37.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

@@ -41,6 +41,7 @@ from sklearn.manifold import TSNE
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
+from dskit import settings
 from dskit.data import load_dataset
 from dskit.reduce.pca import cumulative_variance_plot, embedding_scatter, scree_plot
 
@@ -62,19 +63,18 @@ penguins["species"].value_counts()
 
 # %% [markdown]
 # Keep the species names aside to color the plots. The reductions never see them.
-# Island and sex are text, so turn each into whole-number codes (alphabetical order).
-# These codes add an order that is not there: Torgersen (2) sits twice as far from
-# Biscoe (0) as Dream (1) does. The template avoids this with one 0/1 column per value.
+# Island and sex are text, so turn them into 0/1 columns. Sex has two values, so one
+# column is enough. Island has three, so it gets one 0/1 column per island. Numbering
+# the islands 0, 1, and 2 would add an order that is not there: the third island would
+# sit twice as far from the first as the second does.
 
 # %%
 true_species = penguins["species"].rename("species")
 features = penguins.drop(columns=["species"])
-codes = {}
-for column in ["island", "sex"]:
-    as_category = features[column].astype("category")
-    codes[column] = list(as_category.cat.categories)
-    features[column] = as_category.cat.codes
-print(codes)
+sex_values = sorted(features["sex"].unique())
+print(f"sex: 0 is {sex_values[0]}, 1 is {sex_values[1]}")
+features["sex"] = (features["sex"] == sex_values[1]).astype(int)
+features = pd.get_dummies(features, columns=["island"], dtype=int)
 features.describe().T[["mean", "std", "min", "max"]]
 
 # %% [markdown]
@@ -92,7 +92,7 @@ features.describe().T[["mean", "std", "min", "max"]]
 # much a column counts in a component, from -1 to 1.
 
 # %%
-pca_raw = PCA(n_components=2, random_state=42).fit(features)
+pca_raw = PCA(n_components=2, random_state=settings.SEED).fit(features)
 pd.DataFrame(
     pca_raw.components_.T, index=features.columns, columns=["PC1 (raw)", "PC2 (raw)"]
 ).round(3)
@@ -107,7 +107,7 @@ features_scaled = StandardScaler().fit_transform(features)
 # The scree plot shows those shares, largest first. The cumulative plot adds them up.
 
 # %%
-pca = PCA(n_components=2, random_state=42)
+pca = PCA(n_components=2, random_state=settings.SEED)
 pca_xy = pca.fit_transform(features_scaled)
 
 variance_share = pca.explained_variance_ratio_
@@ -115,7 +115,7 @@ print("explained variance ratio:", variance_share.round(3), f"(total {variance_s
 print(f"raw columns, PC1 alone: {pca_raw.explained_variance_ratio_[0]:.2%}")
 
 # %%
-pca_all = PCA(random_state=42).fit(features_scaled)
+pca_all = PCA(random_state=settings.SEED).fit(features_scaled)
 fig, axes = plt.subplots(1, 2, figsize=(12, 4))
 scree_plot(pca_all.explained_variance_ratio_, ax=axes[0])
 cumulative_variance_plot(pca_all.explained_variance_ratio_, ax=axes[1])
@@ -128,28 +128,28 @@ pd.DataFrame(pca.components_.T, index=features.columns, columns=["PC1", "PC2"]).
 # %% [markdown]
 # ## t-SNE
 #
-# t-SNE places points so that close neighbors in the six-column data stay close in two
+# t-SNE places points so that close neighbors in the scaled columns stay close in two
 # dimensions. It often draws separate islands of points. The islands, and the gaps
 # between them, carry no meaning on their own. Nor does the size of each island. t-SNE
 # can split one smooth group into islands, or push two similar groups far apart. Use it
 # to see structure, not to measure it.
 
 # %%
-tsne = TSNE(n_components=2, random_state=42)
+tsne = TSNE(n_components=2, random_state=settings.SEED)
 tsne_xy = tsne.fit_transform(features_scaled)
 
 # %% [markdown]
 # ## A second look: measurements only
 #
-# Island and sex are codes with only two or three values. After scaling, they count as
-# much as any body measurement. They can split each species into separate clumps of
-# points. So you repeat both methods on the four body measurements alone. That shows how
-# much of the pattern comes from island and sex.
+# Island and sex are 0/1 columns. After scaling, each one counts as much as a body
+# measurement, and island has three of them. They can split each species into separate
+# clumps of points. So you repeat both methods on the four body measurements alone. That
+# shows how much of the pattern comes from island and sex.
 
 # %%
 measurements = ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"]
 measurements_scaled = StandardScaler().fit_transform(features[measurements])
-pca_measurements = PCA(n_components=2, random_state=42).fit(measurements_scaled)
+pca_measurements = PCA(n_components=2, random_state=settings.SEED).fit(measurements_scaled)
 print("explained variance ratio, measurements only:",
       pca_measurements.explained_variance_ratio_.round(3))  # fmt: skip
 pca_xy_measures = pca_measurements.transform(measurements_scaled)
@@ -237,7 +237,7 @@ species_silhouette
 # %%
 perplexity_rows = {}
 for perplexity in [5, 15, 30, 50]:
-    coords = TSNE(n_components=2, perplexity=perplexity, random_state=42).fit_transform(
+    coords = TSNE(n_components=2, perplexity=perplexity, random_state=settings.SEED).fit_transform(
         features_scaled
     )
     perplexity_rows[perplexity] = {
@@ -248,7 +248,7 @@ pd.DataFrame(perplexity_rows).T.rename_axis("perplexity")
 
 # %% [markdown]
 # Within a species, the six-column t-SNE picture shows several clumps. Island and sex
-# are the two coded columns, so both are suspects. First check which species live where.
+# are the 0/1 columns, so both are suspects. First check which species live where.
 
 # %%
 sex, island = penguins["sex"], penguins["island"]
@@ -287,9 +287,9 @@ pd.DataFrame(
 #
 # * **You must scale the columns first.** On the raw columns, PC1 is body mass alone
 #   (loading 1.000) and holds 99.99% of the variance, because grams dwarf millimeters.
-#   That picture has the lowest species silhouette of all (0.15, against 0.27 for PCA on
+#   That picture has the lowest species silhouette of all (0.15, against 0.37 for PCA on
 #   the scaled columns), so the species overlap heavily in it. After standardizing, two
-#   components keep 79.4% of the variance of all six columns.
+#   components keep 68.2% of the variance of all six columns.
 # * **Gentoo penguins stand apart under every scaled method.** Only Adelie and Chinstrap
 #   overlap, so the notebook also scores that pair alone.
 # * **Adelie and Chinstrap only look clearly separated in t-SNE on the four
@@ -297,24 +297,26 @@ pd.DataFrame(
 #   of the same columns and 0.37 in those columns before any drawing. So the extra gap
 #   is in the drawing, not in the data.
 # * **With all six columns, the Adelie and Chinstrap pair overlaps more.** It scores
-#   0.21 before drawing, 0.11 in PCA, and 0.15 in t-SNE. All three are close to 0, which
-#   means overlapping.
-# * **Sex splits each species into clumps.** In the six-column t-SNE picture, species
-#   and sex together score 0.70, against 0.25 for species alone. Species and island
-#   score 0.24, about the same as species alone. Island adds little because it nearly
-#   encodes species: all Chinstrap are on Dream and all Gentoo on Biscoe.
+#   0.21 before drawing, 0.22 in PCA, and 0.25 in t-SNE. The four measurements alone
+#   score 0.37 before drawing.
+# * **Island and sex together split each species into clumps.** In the six-column t-SNE
+#   picture, species, island, and sex together score 0.81, against 0.30 for species
+#   alone. Species with sex scores 0.42 and species with island 0.38, so each explains
+#   part of the clumps. Only Adelie penguins live on more than one island: all Chinstrap
+#   are on Dream and all Gentoo on Biscoe.
 # * **The four body measurements separate the species best.** Measured in the original
-#   columns, their species silhouette is 0.44, against 0.32 for all six scaled columns.
+#   columns, their species silhouette is 0.44, against 0.34 for all six scaled columns.
 #   PCA to two dimensions keeps almost all of it (0.43).
 # * **t-SNE looks clearest only on the four measurements, and only in the drawing.** Its
 #   picture of the four measurements scores 0.64, but the same species score 0.44 in the
 #   columns t-SNE started from. t-SNE pulls neighbors together, so the gap is in the
 #   drawing, not the data.
-# * **On the six scaled columns, the winner depends on the perplexity.** PCA scores
-#   0.27. t-SNE scores 0.25 at the default perplexity of 30, and from 0.21 to 0.31 at
-#   perplexities from 5 to 50.
+# * **On the six scaled columns, the t-SNE score moves with the perplexity.** t-SNE
+#   scores 0.30 at the default perplexity of 30, and from 0.26 to 0.35 at perplexities
+#   from 5 to 50. PCA has no such setting and scores 0.37. These scores say how
+#   separated each picture looks, not which method is better.
 # * **Decide which columns describe what you want to see before you reduce.** Take care
-#   with categories coded as numbers. Scaling gives a two-value code as much weight as a
+#   with categories turned into 0/1 columns. Scaling gives each one as much weight as a
 #   real measurement.
 #
 # ## Reuse
