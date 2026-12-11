@@ -91,7 +91,7 @@ target_attribute = students[target_col].copy()
 potential_features = students.drop([target_col], axis=1)
 
 X_train, X_test, y_train, y_test = train_test_split(
-    potential_features, target_attribute, test_size=0.2, random_state=42
+    potential_features, target_attribute, test_size=0.2, random_state=settings.SEED
 )
 train = X_train.join(y_train)
 print(f"train: {len(X_train)} students, test: {len(X_test)} students")
@@ -269,7 +269,11 @@ models = {
     "SVR": SVR(),
     "Lasso": Lasso(),
     "Gradient boosting": HistGradientBoostingRegressor(
-        max_depth=3, min_samples_leaf=20, learning_rate=0.05, max_iter=100, random_state=42
+        max_depth=3,
+        min_samples_leaf=20,
+        learning_rate=0.05,
+        max_iter=100,
+        random_state=settings.SEED,
     ),
 }
 
@@ -496,16 +500,19 @@ print(f"additivity check, largest gap: {additivity_gap(shap_result):.1e} (about 
 # ### Which inputs matter most, by two methods
 #
 # SHAP's ranking is the mean size of each input's contribution. Permutation importance
-# shuffles one input among the test students and measures how much RMSE grows. Where
-# the two disagree, trust neither alone.
+# shuffles one input among the test students and measures how much RMSE grows. Each
+# shuffle is random, so `rmse_rise_sd` gives the spread of the rise from shuffle to
+# shuffle. Do not rank inputs whose rises differ by less than that spread. Where the
+# two methods disagree, trust neither alone.
 
 # %%
 shap_rank = shap_importance(shap_result)
 permutation = permutation_importance(tree_model, X_explain, y_test, scoring="neg_root_mean_squared_error",
                               n_repeats=settings.pick(3, 20), random_state=settings.SEED)  # fmt: skip
 perm_rank = pd.DataFrame(
-    {"feature": explain_columns, "rmse_rise": permutation.importances_mean}
-).sort_values("rmse_rise", ascending=False, ignore_index=True)
+    {"feature": explain_columns, "rmse_rise": permutation.importances_mean,
+     "rmse_rise_sd": permutation.importances_std}
+).sort_values("rmse_rise", ascending=False, ignore_index=True)  # fmt: skip
 ranks = shap_rank.assign(shap_rank=shap_rank.index + 1).merge(
     perm_rank.assign(perm_rank=perm_rank.index + 1), on="feature"
 )
@@ -633,9 +640,10 @@ plt.show()
 #   after term 1 (test RMSE 2.70; cross-validation 2.75 against 2.77 for linear
 #   regression), SHAP gives `G1` 69% of all credit. On average `G1` moves a prediction
 #   by 3.27 grade points, and past failures come second (0.46). Permutation importance
-#   agrees on the top two, but below them the rankings disagree.
+#   agrees on `G1`, the only input whose rise stands clear of the shuffle spread. The
+#   other inputs are too close to rank.
 # * **The other inputs barely matter to the tree model.** Shuffling any input other than
-#   the top two raises test RMSE by under 0.08 points. Flipping `school` changes no
+#   `G1` raises test RMSE by under 0.08 points. Flipping `school` changes no
 #   prediction (0.00 points), so any `school` weight from LIME is sampling noise.
 # * **For one student, SHAP and LIME agree only on the two largest inputs.** The model
 #   predicts 9.82, slightly under the pass mark, and the final grade was 6. A `G1` of 8

@@ -66,7 +66,7 @@ from dskit.eda.plots import confusion_heatmap
 from dskit.tabular.thresholds import threshold_table
 
 pd.set_option("display.precision", 3)
-set_seed(42)
+set_seed(settings.SEED)
 
 # %% [markdown]
 # ## Load the data
@@ -84,21 +84,50 @@ print("empty cells:", int(mushrooms_data.isnull().sum().sum()))
 print("stalk_root recorded as '?':", int((mushrooms_data["stalk_root"] == "?").sum()))
 
 # %% [markdown]
-# ## Explore
+# ## Split
+#
+# Split before looking at how any attribute relates to the answer, so the test rows
+# shape no choice. Both sets keep the same edible/poisonous mix. This is called a
+# stratified split.
+#
+# Then carve a [validation set](../../../docs/glossary.md#splitting-and-validation) out of the training rows.
+# You make every choice on it: the threshold, one-hot or PCA, and the checks on why the score is so high.
+# The test set is scored once, at the end, for the one network you pick.
+
+# %%
+X = mushrooms_data.drop("class", axis=1)
+
+y = mushrooms_data["class"]
+
+# 80% train, 20% test. stratify keeps the class mix the same in both sets.
+X_train_full, X_test, y_train_full, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=settings.SEED, stratify=y
+)
+# Then 20% of the training rows become the validation set, for every choice below.
+X_train, X_val, y_train, y_val = train_test_split(
+    X_train_full, y_train_full, test_size=0.2, random_state=settings.SEED, stratify=y_train_full
+)
+
+X_train_feature_count_before_encoding = X_train.shape[1]
+print(f"train: {len(X_train):,} mushrooms, validation: {len(X_val):,}, test: {len(X_test):,}")
+print(f"Features before encoding: {X_train_feature_count_before_encoding}")
+
+# %% [markdown]
+# ## Explore the training rows
 #
 # The two classes are close to equal in size. So [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share
 # of right answers, is a fair headline number. But the number that matters is how many poisonous
 # mushrooms get called edible.
 
 # %%
-mushrooms_data["class"].value_counts().rename(index={"e": "edible", "p": "poisonous"})
+y_train.value_counts().rename(index={"e": "edible", "p": "poisonous"})
 
 # %%
-# Share of poisonous mushrooms for each odor and each spore-print color
+# Share of poisonous training mushrooms for each odor and each spore-print color
 fig, axes = plt.subplots(1, 2, figsize=(13, 4))
 for ax, column in zip(axes, ["odor", "spore_print_color"], strict=True):
     share = (
-        mushrooms_data.assign(poisonous=mushrooms_data["class"].eq("p"))
+        X_train.assign(poisonous=y_train.eq("p"))
         .groupby(column)["poisonous"]
         .agg(["mean", "size"])
         .sort_values("mean")
@@ -113,19 +142,12 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# Odor alone almost splits the two classes. Every mushroom with a creosote, fishy,
-# foul, musty, pungent, or spicy smell is poisonous. Every almond or anise one is edible.
-# Only the odorless group is mixed.
+# Odor alone almost splits the two classes. Every training mushroom with a creosote,
+# fishy, foul, musty, pungent, or spicy smell is poisonous. Every almond or anise one is
+# edible. Only the odorless group is mixed.
 
 # %% [markdown]
-# ## Split and encode
-#
-# Split the data so both sets keep the same edible/poisonous mix. This is called a
-# stratified split.
-#
-# Then carve a [validation set](../../../docs/glossary.md#splitting-and-validation) out of the training rows.
-# You make every choice on it: the threshold, one-hot or PCA, and the checks on why the score is so high.
-# The test set is scored once, at the end, for the one network you pick.
+# ## Encode
 #
 # [One-hot encoding](../../../docs/glossary.md#fitting) turns each category into its own 0/1 column. Fit the
 # encoder on
@@ -137,24 +159,6 @@ plt.show()
 # columns always add up to 1. The model then cannot tell their weights apart from its
 # constant term, so one level is dropped as a reference. A neural network does not need
 # that.
-
-# %%
-X = mushrooms_data.drop("class", axis=1)
-
-y = mushrooms_data["class"]
-
-# 80% train, 20% test. stratify keeps the class mix the same in both sets.
-X_train_full, X_test, y_train_full, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42, stratify=y
-)
-# Then 20% of the training rows become the validation set, for every choice below.
-X_train, X_val, y_train, y_val = train_test_split(
-    X_train_full, y_train_full, test_size=0.2, random_state=settings.SEED, stratify=y_train_full
-)
-
-X_train_feature_count_before_encoding = X_train.shape[1]
-print(f"train: {len(X_train):,} mushrooms, validation: {len(X_val):,}, test: {len(X_test):,}")
-print(f"Features before encoding: {X_train_feature_count_before_encoding}")
 
 # %%
 one_hot_encoder = OneHotEncoder(sparse_output=False, handle_unknown="ignore")
@@ -284,7 +288,7 @@ print(
 # weights per input column, so fewer inputs means fewer weights.
 
 # %%
-pca = PCA(n_components=0.95, random_state=42)
+pca = PCA(n_components=0.95, random_state=settings.SEED)
 
 # Fit on training data only, then apply the same projection to the other rows.
 X_train_pca = pca.fit_transform(X_train_encoded)
@@ -410,7 +414,7 @@ def one_attribute_accuracy(X_train, y_train, X_val, y_val):
 one_attribute_accuracy(X_train, y_train, X_val, y_val).head(6).to_frame()
 
 # %%
-tree = DecisionTreeClassifier(max_depth=3, random_state=42)
+tree = DecisionTreeClassifier(max_depth=3, random_state=settings.SEED)
 tree.fit(X_train_encoded, y_train_encoded)
 tree_pred = tree.predict(X_val_encoded)
 feature_names = one_hot_encoder.get_feature_names_out()

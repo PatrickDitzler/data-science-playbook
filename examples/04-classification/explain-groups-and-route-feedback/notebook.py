@@ -552,17 +552,20 @@ recall.round(2)
 # %% [markdown]
 # ### Choose the cut-off for the rare label
 #
-# A message goes to the rare label's team when its probability is at or above a
-# cut-off. A lower cut-off finds more of those messages but sends more of the others
-# there by mistake. The cut-off is chosen on the out-of-fold probabilities from the
-# older months, never on the newer ones. The stated cost: a missed feature request costs
+# A message goes to the rare label's team when its score is at or above a cut-off. The
+# score is the model's probability output, but the models were trained with balanced
+# weights, which count each rare message for more. So the score runs higher than the
+# real chance of the rare label: read it as a score, not as a chance. A lower cut-off
+# finds more of those messages but sends more of the others there by mistake. The
+# cut-off is chosen on the out-of-fold scores from the older months, never on the newer
+# ones. The stated cost: a missed feature request costs
 # 3, because it sits unseen with engineers. A bug sent to the product team costs 1,
 # because someone soon re-routes it. The cut-off with the lowest total cost wins.
 #
 # The table shows the cut-offs from 0.2 to 0.7 for the chosen model, logistic
 # regression. "Found" is the recall of the rare label. "Others sent there" is the share
-# of the other messages routed to it by mistake. The newer columns only check the
-# choice.
+# of the other messages routed to it by mistake. The table uses the older months only.
+# The newer months are scored once, at the chosen cut-off.
 
 # %%
 COST_MISSED, COST_WRONGLY_SENT = 3, 1
@@ -571,17 +574,12 @@ cv_proba = out_of_fold[best_setting[chosen_model]][:, rare_code]
 cv_table = thresholds.threshold_table(y_older, cv_proba, pos_label=rare_code)
 cv_table["cost"] = COST_MISSED * cv_table["fn"] + COST_WRONGLY_SENT * cv_table["fp"]
 cut_off = float(cv_table.loc[cv_table["cost"].idxmin(), "threshold"])
-newer_table = thresholds.threshold_table(
-    y_newer, newer_proba[chosen_model][:, rare_code], pos_label=rare_code
-)
 cut_offs = pd.DataFrame(
     {
         "threshold": cv_table["threshold"],
         "older (CV): found": cv_table["recall"],
         "older (CV): others sent there": cv_table["fpr"],
         "older (CV): cost": cv_table["cost"],
-        "newer: found": newer_table["recall"],
-        "newer: others sent there": newer_table["fpr"],
     }
 ).set_index("threshold")
 print(f"chosen cut-off for {rare}: {cut_off:.2f} (lowest cost on the older months)")
@@ -626,9 +624,10 @@ plt.show()
 # ### Which words pushed the routing? LIME on a few newer issues
 #
 # [LIME](../../../docs/glossary.md#fitting) explains one message at a time.
-# It drops words at random and watches how the chance of "feature request" moves. Then
-# it fits a small straight-line model to those changes. Its weights are in probability:
-# +0.05 means the word adds about 5 points to that chance.
+# It drops words at random and watches how the score for "feature request" moves. Then
+# it fits a small straight-line model to those changes. Its weights are on the score's
+# scale: +0.05 means the word adds about 0.05 to that score. The score comes from a
+# model trained with balanced weights, so it runs higher than the real chance.
 #
 # Three newer issues, each 60 words or fewer: the clearest feature request, the
 # clearest bug, and a feature request the router missed. Their text is not shown here.
@@ -711,7 +710,7 @@ for case, row in cases.items():
         {
             "issue": case,
             "true label": labels.classes_[y_newer[row]],
-            f"chance of {rare}": rare_proba[row],
+            f"score for {rare}": rare_proba[row],
             "LIME stability (top 5)": stability["agreement"].mean(),
             "lowest pair": stability["agreement"].min(),
             "same top word, all seeds": len(top_words) == 1,
@@ -741,7 +740,7 @@ for ax, (case, table) in zip(axes, lime_tables.items(), strict=True):
     ax.axvline(0, color="black", linewidth=0.8)
     ax.set_title(case, fontweight="bold")
     ax.invert_yaxis()
-    ax.set_xlabel(f"LIME weight (chance of {rare})")
+    ax.set_xlabel(f"LIME weight (score for {rare})")
 plt.tight_layout()
 plt.show()
 pd.concat(lime_tables, names=["issue", "rank"]).round(3)
@@ -820,11 +819,12 @@ pd.concat(lime_tables, names=["issue", "rank"]).round(3)
 #   request costing 3 and a misrouted bug 1, the cost is 404 at 0.55 and 407 at 0.50,
 #   nearly a tie. On the newer months 0.55 finds 54% of feature requests and 88% of
 #   bugs. It sends 12.1% of bugs to the product team, against 3.8% on the older months.
-# * **A lower cut-off trades misrouted bugs for found requests.** At 0.50 the router
-#   would find 77% of feature requests on the newer months, against 54% at 0.55. The
-#   price is misrouting 25.9% of bugs, against 12.1%.
+# * **A lower cut-off trades misrouted messages for found requests.** On the older
+#   months, out of fold, a cut-off of 0.50 finds 72.6% of feature requests, against
+#   52.3% at 0.55. The price is sending 12.4% of the other messages to the product
+#   team, against 3.8%. The newer months were not used to compare cut-offs.
 # * **LIME shows which words push three newer issues.** For the clearest feature
-#   request, "option" pushes most (+0.154 on the chance of a feature request), then
+#   request, "option" pushes most (+0.154 on the score for a feature request), then
 #   "Add" and "setting". For the clearest bug, "Error", "failed", and "request" push
 #   toward bug. The missed feature request is pushed to bug by "error" (-0.068).
 # * **The top word is firm, and the next four are a set, not a ranking.** All five seeds

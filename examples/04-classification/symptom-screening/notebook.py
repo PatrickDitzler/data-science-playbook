@@ -22,6 +22,7 @@
 # The tests span seven weeks in spring 2020. A screen is built on past tests and used on
 # future ones. So you train on the earlier weeks and test on the last ones. The data
 # changed a lot over those weeks, and you will see what that does to the numbers.
+# This is a teaching example on tests from spring 2020, not a medical tool.
 #
 # Terms you will see throughout:
 #
@@ -82,7 +83,7 @@ from dskit.eda.plots import confusion_heatmap
 from dskit.tabular.thresholds import threshold_table
 
 pd.set_option("display.precision", 4)
-set_seed(42)
+set_seed(settings.SEED)
 
 # %% [markdown]
 # ## Load and clean
@@ -104,7 +105,9 @@ for column in covid.iloc[:, 2:].columns:
 # %% [markdown]
 # Drop the few tests whose result is `other` (neither positive nor negative). Then look
 # at how the tests change from week to week: how many there are, the positive share,
-# what is missing, and how often positives report any symptom.
+# what is missing, and how often positives report any symptom. This table covers every
+# week, the last ones included, because it is the reason to split by date. No model
+# setting is chosen from it.
 
 # %%
 covid = covid[covid["Corona"] != "other"].copy()
@@ -181,52 +184,6 @@ covid["Sex"] = covid["Sex"].fillna(0.0)
 print(f"{len(covid):,} tests after cleaning")
 
 # %% [markdown]
-# ## Explore
-
-# %%
-covid["Corona"].value_counts().rename(index={0.0: "negative", 1.0: "positive"})
-
-# %%
-# Positive rate among people with and without each feature
-features = symptom_cols + ["Sex", "Sex_unknown", "Known_contact"]
-rates = pd.DataFrame(
-    {
-        "share of tests with it": covid[features].mean(),
-        "positive rate if present": [
-            covid.loc[covid[feature] == 1, "Corona"].mean() for feature in features
-        ],
-        "positive rate if absent": [
-            covid.loc[covid[feature] == 0, "Corona"].mean() for feature in features
-        ],
-    }
-)
-rates
-
-# %%
-ax = rates[["positive rate if present", "positive rate if absent"]].plot.barh(
-    figsize=(8, 5), color=sns.color_palette("colorblind")[:2]
-)
-ax.axvline(covid["Corona"].mean(), color="black", linestyle="--", linewidth=1)
-ax.set_xlabel("Share of tests that were positive (dashed line: overall)")
-ax.set_title("Positive rate by feature", fontsize=13, fontweight="bold")
-plt.tight_layout()
-plt.show()
-
-# %%
-n_distinct = len(covid[features].drop_duplicates())
-print(f"distinct combinations of the {len(features)} features: {n_distinct}")
-
-# %% [markdown]
-# Sore throat, shortness of breath, and headache are rare (under 1% of tests). But when
-# they appear, the result is almost always positive. Be careful with that. Symptoms may
-# have been recorded more fully for confirmed cases, which would produce the same
-# pattern. Fever and a known exposure are far more common. They go with a positive rate
-# several times higher. The strongest signals are rare, so no single feature works as a
-# screen on its own.
-#
-# Every feature is 0 or 1, so only a few hundred distinct inputs exist. A model can do
-# little more than give each combination its own positive rate.
-#
 # ## Split by date
 #
 # Sort the tests by date. Train on the earliest 60% of tests. Use the next 20% as a
@@ -237,6 +194,7 @@ print(f"distinct combinations of the {len(features)} features: {n_distinct}")
 # Only the last section scores a model on the test weeks, once, for the chosen screen.
 
 # %%
+features = symptom_cols + ["Sex", "Sex_unknown", "Known_contact"]
 validation_start = covid["Test_date"].quantile(0.6)
 test_start = covid["Test_date"].quantile(0.8)
 covid["period"] = np.select(
@@ -269,6 +227,51 @@ pd.DataFrame(
 # The validation and test weeks have a lower positive share than the training weeks.
 # Fewer of their positives report any symptom. A model learns from the training weeks,
 # so expect it to do worse on later weeks than a random split would suggest.
+
+# %% [markdown]
+# ## Explore the training weeks
+#
+# Everything in this section uses the training weeks only, so the later weeks shape no
+# choice.
+
+# %%
+parts["train"]["Corona"].value_counts().rename(index={0.0: "negative", 1.0: "positive"})
+
+# %%
+# Positive rate among people with and without each feature, in the training weeks
+rates = pd.DataFrame(
+    {
+        "share of tests with it": x_train.mean(),
+        "positive rate if present": [y_train[x_train[feature] == 1].mean() for feature in features],
+        "positive rate if absent": [y_train[x_train[feature] == 0].mean() for feature in features],
+    }
+)
+rates
+
+# %%
+ax = rates[["positive rate if present", "positive rate if absent"]].plot.barh(
+    figsize=(8, 5), color=sns.color_palette("colorblind")[:2]
+)
+ax.axvline(y_train.mean(), color="black", linestyle="--", linewidth=1)
+ax.set_xlabel("Share of training tests that were positive (dashed line: overall)")
+ax.set_title("Positive rate by feature", fontsize=13, fontweight="bold")
+plt.tight_layout()
+plt.show()
+
+# %%
+n_distinct = len(x_train.drop_duplicates())
+print(f"distinct combinations of the {len(features)} features: {n_distinct}")
+
+# %% [markdown]
+# Sore throat, shortness of breath, and headache are rare (under 1% of training tests). But when
+# they appear, the result is almost always positive. Be careful with that. Symptoms may
+# have been recorded more fully for confirmed cases, which would produce the same
+# pattern. Fever and a known exposure are far more common. They go with a positive rate
+# several times higher. The strongest signals are rare, so no single feature works as a
+# screen on its own.
+#
+# Every feature is 0 or 1, so only a few hundred distinct inputs exist. A model can do
+# little more than give each combination its own positive rate.
 #
 # ## A plain network
 #
@@ -343,7 +346,9 @@ assert class_weights == balanced_class_weights(y_train.astype(int))
 # epochs in batches of 64. [Early stopping](../../../docs/glossary.md#fitting) watches the validation loss, the
 # error score on the validation weeks. It stops when that stops improving, then
 # restores the weights from the best epoch. That guards against [overfitting](../../../docs/glossary.md#fitting):
-# learning the training weeks by heart and doing worse on new tests.
+# learning the training weeks by heart and doing worse on new tests. The plain network
+# ran 10 epochs in batches of 100 with no early stopping, so the two networks differ in
+# more than the weights.
 
 # %%
 callback = early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)
@@ -392,12 +397,16 @@ print(f"missed positives with no known exposure:   {(missed['Known_contact'] == 
 
 # %%
 x_rest, x_test_random, y_rest, y_test_random = train_test_split(
-    covid[features], covid["Corona"], test_size=0.2, stratify=covid["Corona"], random_state=42
+    covid[features],
+    covid["Corona"],
+    test_size=0.2,
+    stratify=covid["Corona"],
+    random_state=settings.SEED,
 )
 x_train_random, x_val_random, y_train_random, y_val_random = train_test_split(
-    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=42
+    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=settings.SEED
 )
-set_seed(42)
+set_seed(settings.SEED)
 random_model = build_dense_classifier(num_features, hidden=(128,), name="random_split")
 random_model.fit(
     x_train_random, y_train_random,

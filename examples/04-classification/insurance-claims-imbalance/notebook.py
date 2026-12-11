@@ -37,6 +37,7 @@ import statsmodels.formula.api as smf
 from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.model_selection import train_test_split
 
+from dskit import settings
 from dskit.data import load_dataset
 from dskit.eda.plots import box_by_group, confusion_heatmap
 from dskit.tabular.metrics import apply_threshold, classification_summary, confusion_array
@@ -77,8 +78,8 @@ print(f"{len(insurance_df):,} customers, {claim_rate:.2%} filed a recent claim")
 # %%
 predictors = [column for column in insurance_df.columns if column != "CLAIM"]
 
-Train, holdout = train_test_split(insurance_df, test_size=0.4, random_state=42)
-Validate, Test = train_test_split(holdout, test_size=0.5, random_state=42)
+Train, holdout = train_test_split(insurance_df, test_size=0.4, random_state=settings.SEED)
+Validate, Test = train_test_split(holdout, test_size=0.5, random_state=settings.SEED)
 
 pd.DataFrame(
     {
@@ -212,7 +213,9 @@ print(f"AUC: {auc_value:.2f}")
 # Leave the validation and test sets alone. They must reflect the real mix of customers.
 
 # %%
-oversample_X, oversample_y = upsample_minority(Train[predictors], Train["CLAIM"], random_state=42)
+oversample_X, oversample_y = upsample_minority(
+    Train[predictors], Train["CLAIM"], random_state=settings.SEED
+)
 oversample = oversample_X.assign(CLAIM=oversample_y)
 
 oversample["CLAIM"].value_counts().rename("rows").to_frame()
