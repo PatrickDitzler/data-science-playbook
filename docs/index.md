@@ -111,7 +111,7 @@ Key functions: `dskit.timeseries.smoothing`, `dskit.timeseries.trend`, `dskit.ti
 | `08-nlp/feedback_themes` | themes in unlabeled messages, and their trends |
 
 Examples: `examples/08-nlp/movie-review-sentiment`, `examples/08-nlp/ngram-language-models` (optional deep dive), `examples/08-nlp/hmm-pos-tagging` (optional deep dive), `examples/08-nlp/feedback-themes`, `examples/08-nlp/llm-eval-first`, `examples/08-nlp/feedback-tagging`.
-Key functions: `dskit.nlp.themes`, `dskit.nlp.text`, `dskit.nlp.classify`, `dskit.nlp.ngram`, `dskit.nlp.hmm`, `dskit.nlp.transformer`, `dskit.nlp.tagging`, `dskit.llm`.
+Key functions: `dskit.nlp.themes`, `dskit.nlp.text`, `dskit.nlp.classify`, `dskit.nlp.ngram`, `dskit.nlp.hmm`, `dskit.nlp.transformer`, `dskit.nlp.tagging`, `dskit.llm`, `dskit.decisions`.
 
 ## 09 Deep learning: "images, and networks from the inside"
 | Template | Use it for |

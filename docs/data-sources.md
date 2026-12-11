@@ -132,3 +132,14 @@ The Keras code itself is Apache-2.0.
 The weights were trained on ImageNet, whose images have their own research-only terms.
 
 The transfer-learning example (`09-deep-learning/transfer-learning`) trains its own small network on CIFAR-10 and downloads no pretrained weights.
+
+## Hosted services
+
+No hosted service is needed to build or test this repo.
+One example can call one when you set a key.
+
+* **OpenRouter Decisions API, with JEV (`typesafe/jev-1.13`, from TypeSafe AI):** used by `dskit.decisions` in the feedback-tagging example, only when `DSKIT_DECISIONS_API_KEY` is set.
+  It has not been run here.
+  It receives the masked excerpts of the 100 eval items.
+  The API is marked alpha, at `https://openrouter.ai/api/alpha/decisions`, and listed JEV at $0.042 per million input tokens (checked December 2026).
+  Its pages state no limits on text length, option count, or request rate.

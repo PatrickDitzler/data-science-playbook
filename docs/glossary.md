@@ -165,6 +165,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Error analysis:** reading every miss by hand and sorting the misses into a few plain groups. The biggest group tells you which fix to try first.
 - **Taxonomy:** a fixed list of themes and subcategories, each with a one-line definition, that every item is sorted into. An "other" row catches items that fit nowhere, and a growing "other" share means the list needs a new entry.
 - **Format failure:** an answer a program cannot read because it is not in the required shape, such as a sentence where one word was asked for. Count it apart from wrong answers.
+- **Decisions model:** a model that writes no text. It reads an item and a question with fixed options, and returns a probability for each option, so a program never has to parse its answer.
 
 ## Tools and set-up
 - **Terminal:** the window where you type commands, such as PowerShell on Windows or Terminal on a Mac.
