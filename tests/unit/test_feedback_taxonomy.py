@@ -75,7 +75,7 @@ def test_node_ids_survive_a_rerun(world):
 def test_a_version_is_stored_and_read_back(world, saved):
     _, _, found, _, _ = world
     path, tree = saved
-    assert store.schema_version(path) == 4
+    assert store.schema_version(path) == 5
     back = taxonomy.load(path, tree.version, found)
     assert back.paths() == tree.paths()
     assert len(back.nodes) == len(tree.nodes)

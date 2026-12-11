@@ -7,7 +7,7 @@
 # ---
 
 # %% [markdown]
-# # Feedback context pipeline, stages 1 to 4: invented feedback, read, cleaned, tagged, and flagged
+# # Feedback context pipeline, stages 1 to 5: invented feedback, read, cleaned, tagged, flagged, and packed
 #
 # This notebook is an experiment and a work in progress. Its code, file formats, and
 # store schema may change without notice, and every number in it comes from invented
@@ -23,10 +23,13 @@
 # hosted chat model, need keys and have not been run. A taxonomy found in the text by
 # clustering, with no labels; tagging against it; flags on wrong tags that win for
 # their items, retrain the tagger, and propose new versions of the taxonomy; and a
-# simulated person who flags, to measure how much the flags correct.
+# simulated person who flags, to measure how much the flags correct. Summary tables
+# and context packs within a token budget, read from the store, with a small phrase
+# parser from a question to filters, scored on questions with known answers.
 #
-# What is not built yet: small context packs for a language model, and a language
-# model channel for marking passages.
+# What is not built yet: a language model channel for marking passages, and a chat
+# model reading questions or naming nodes. The decisions model and a hosted chat model
+# have never been run.
 #
 # The aim of the whole experiment: take feedback from many tools, put it in one format,
 # tag it, and hand a language model a small, well-chosen pack of it, so a product team
@@ -35,7 +38,8 @@
 # passages worth tagging, with cue rules as the baseline for a small classifier. Stage 3
 # tags every passage through several channels, rolls the tags up to each item, and
 # compares the channels on accuracy, cost, and time. Stage 4 finds a taxonomy without
-# the generator's list, and measures how much flags on wrong tags correct.
+# the generator's list, and measures how much flags on wrong tags correct. Stage 5
+# answers questions with small summary tables and context packs that fit a budget.
 #
 # The steps:
 #
@@ -54,6 +58,9 @@
 #    keep every run in the store, and compare the channels on a test share.
 # 9. Find a taxonomy in the text with no labels, score it against the true one, tag
 #    against it, and measure how much flags on wrong tags correct the tags.
+# 10. Turn a question into filters, and answer it with summary tables and a context pack
+#     within a token budget, scored on questions with known answers against a pack of
+#     the most recent passages.
 
 # %%
 import hashlib
@@ -61,6 +68,7 @@ import json
 import random
 import shutil
 import time
+from functools import partial
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -69,7 +77,7 @@ from IPython.display import display
 
 from dskit import device as hardware
 from dskit import llm, settings
-from dskit.feedback import clean, readers, score, signal, store, synth, tag
+from dskit.feedback import clean, context, readers, score, signal, store, synth, tag
 from dskit.feedback import flags as flagging
 from dskit.feedback import taxonomy as taxonomies
 
@@ -978,6 +986,152 @@ pd.DataFrame(after).set_index("applied").round(3) if after else print("no propos
 print(f"stage 4 ran in {time.perf_counter() - stage_4_started:.0f} seconds")
 
 # %% [markdown]
+# ## Step 10: context packs, small enough for a person or a language model
+#
+# Stage 5 serves what the store knows in a bounded form. It builds on the stage 3 tags,
+# the supplied taxonomy and the n-gram channel trained on every label. The taxonomy
+# found in stage 4 is too weak to answer questions with. `context.load` takes
+# the tagging run and its taxonomy as arguments, so a better found taxonomy can be
+# swapped in later.
+#
+# The stage 3 run tagged the validation and test shares. Running the same channel again
+# resumes that run and tags the training half too, so every item has tags. Training
+# items were labeled for the channel, so their tags are likely better than the rest.
+# The store also gets the product's releases, for questions such as "since the last
+# release", and the cue rules' marks on the `rules` passages, so a pack can prefer
+# passages that state something.
+
+# %%
+stage_5_started = time.perf_counter()
+store.add_releases(STORE, readers.read_releases(made["exports"]))
+store.add_marks(STORE, signal.RULES_NAME, signal.RULES_VERSION,
+                dict(zip([p["id"] for p in rules_passages], cue_marks, strict=True)))  # fmt: skip
+every_item = sorted({doc["id"] for doc in documents})
+run_all, all_tags, newly = tag.run(STORE, ngram["channel"], rules_passages, taxonomy, "rules")
+all_items = tag.roll_up(rules_passages, all_tags, every_item, ngram["thresholds"])
+item_run = tag.save_roll_up(STORE, run_all, all_items, ngram["thresholds"], taxonomy, "rules")
+print(f"stage 3 run {run_all}: {newly:,} more passages tagged; item run {item_run}")
+known = context.load(STORE, item_run, taxonomy)
+topics = context.topic_index(known)
+print(f"{len(known.items):,} items, {len(known.passages):,} passages, "
+      f"{len(known.releases)} releases")  # fmt: skip
+
+# %% [markdown]
+# ### Summary tables
+#
+# `context.summarize` returns small tables for any filters: counts by node and their
+# change from the period before, counts by source type and customer segment, and help
+# desk measures from the tickets' own fields. Here, support tickets:
+
+# %%
+tables = context.summarize(known, context.Filters(source_types=("support ticket",)))
+for name, table in tables.items():
+    print(name)
+    display(table.head(6))
+
+# %% [markdown]
+# ### From a question to a pack
+#
+# `context.parse` reads a question with a few fixed phrases ("since the last release",
+# "sales demos", "slow to resolve", "enterprise customers", "problems", "requests")
+# and picks a topic from the words left over: a node whose name they cover, or the node
+# most like them by TF-IDF over names, definitions, and passages. It says which words it
+# ignored. No chat model is used; `context_pack` takes the parser as its `reader`
+# argument, the place for a chat model to do this step later.
+#
+# The pack states the question, how it was read, the filters, how many items matched,
+# and what it leaves out. Then come the top nodes with counts and their split between
+# the first and second half of the period, each with a few cleaned passages. Passages
+# marked as signal come first, near duplicates are dropped, and quotes rotate across
+# sources and customers. Contact details in quotes are masked.
+
+# %%
+reader = partial(context.parse, index=topics)
+example = context.context_pack(known, score.QUESTIONS[0][0], 600, reader=reader)
+print(example.text)
+print(f"\n{example.tokens} rough tokens, budget {example.budget}")
+
+# %% [markdown]
+# ### What a question costs
+#
+# The same question costs far more as raw documents or as every cleaned passage of the
+# matching items. Rough tokens are about four characters each, as stored on passages.
+
+# %%
+BUDGETS = (300, 600, 1_200)
+token_rows = []
+for question, _ in score.QUESTIONS[:4]:
+    reading = reader(question, known)
+    matched = context.apply(known, reading.filters).index
+    row = {"question": question, "items matched": len(matched),
+           **context.costs(known, STORE, matched)}  # fmt: skip
+    for budget in BUDGETS:
+        row[f"pack, budget {budget:,}"] = context.context_pack(known, question, budget,
+                                                               reader=reader).tokens  # fmt: skip
+    token_rows.append(row)
+token_costs = pd.DataFrame(token_rows).set_index("question")
+token_costs
+
+# %% [markdown]
+# ### Questions with known answers
+#
+# Each question below comes with the scorer's own reading of it in the truth's terms;
+# the parser never sees that reading. For each, the scorer takes the three true
+# subcategories most often raised by the items the question is about. A pack scores
+# the number of those it lists among its top nodes. The baseline is a pack of the most
+# recent passages, cut to the same budget, whose nodes are the tags of the items it
+# quotes. A second baseline ignores the question: it lists the nodes most common over
+# all items, as many as the pack lists. The last question cannot be read on purpose: the pack should say it ignored
+# the words, and it has no right answer.
+
+# %%
+answers = {question: score.expected_nodes(reading, truth, documents,
+                                          readers.read_releases(made["exports"]))
+           for question, reading in score.QUESTIONS}  # fmt: skip
+overall = list(context.node_counts(known.items).index)
+question_rows = []
+for budget in BUDGETS:
+    baseline = context.recent_pack(known, budget)
+    for question, _ in score.QUESTIONS:
+        pack = context.context_pack(known, question, budget, reader=reader)
+        mine = score.pack_scores(pack.nodes, answers[question], pack.tokens, budget)
+        theirs = score.pack_scores(baseline.nodes, answers[question], baseline.tokens, budget)
+        common = score.pack_scores(overall[: len(pack.nodes)], answers[question], 0, budget)
+        question_rows.append({
+            "budget": budget, "question": question, "expected": len(answers[question]),
+            "pack found": mine["expected found"], "baseline found": theirs["expected found"],
+            "most common found": common["expected found"],
+            "pack first found": mine["first found"],
+            "baseline first found": theirs["first found"],
+            "pack within budget": mine["within budget"],
+            "baseline within budget": theirs["within budget"],
+            "ignored": ", ".join(pack.reading.ignored), "pack nodes": ", ".join(pack.nodes),
+            "answer": ", ".join(answers[question]),
+        })  # fmt: skip
+question_scores = pd.DataFrame(question_rows)
+by_budget = question_scores.groupby("budget")[
+    ["expected", "pack found", "baseline found", "most common found", "pack first found",
+     "baseline first found", "pack within budget", "baseline within budget"]
+].sum()  # fmt: skip
+by_budget
+
+# %%
+at_600 = question_scores[question_scores["budget"] == 600].set_index("question")
+at_600[["answer", "pack nodes", "pack found", "baseline found", "most common found", "ignored"]]
+
+# %% [markdown]
+# The misses at the middle budget, read one by one:
+
+# %%
+for question, row in at_600.iterrows():
+    if row["expected"] and row["pack found"] < row["expected"]:
+        missing = set(row["answer"].split(", ")) - set(row["pack nodes"].split(", "))
+        print(f"{question}\n  missed: {', '.join(sorted(missing))}")
+    if row["ignored"]:
+        print(f"{question}\n  ignored: {row['ignored']}")
+print(f"\nstage 5 ran in {time.perf_counter() - stage_5_started:.0f} seconds")
+
+# %% [markdown]
 # ## Findings
 #
 # The numbers below come from the full run, the executed notebook in this folder, which
@@ -1092,6 +1246,26 @@ print(f"stage 4 ran in {time.perf_counter() - stage_4_started:.0f} seconds")
 #   unsure items to the local model lowers path accuracy on the sample from 0.933 to
 #   0.833 when 0.133 of items are sent, and to 0.233 when all are. A cascade is worth
 #   testing again with a keyed channel.
+# * **Packs list most expected nodes, in a world where most questions share an answer.**
+#   At a budget of 600 rough tokens, the packs list 44 of the 45 expected nodes for the
+#   15 readable questions, and the most common one for all 15. A pack of the most
+#   recent passages lists 16, and the nodes most common over all items, which ignore
+#   the question, list 38. Charts, data loss, and invoice details are the answer to 10
+#   of the 15 questions; the questions whose topic narrows the items, billing on the
+#   free plan, exports, and dashboards, are where the packs and the most common nodes
+#   differ most. At 300 tokens the packs list 26, at 1,200 they list 44, and every
+#   pack stays within its budget.
+# * **The one miss and the ignored words.** For requests in sales demos the pack lists
+#   PDF export and rate limits but not data loss. The parser ignored "feature", "cut",
+#   and "volume" in the question about repeated support issues, "team" in internal
+#   chat, and "raise" for phone tickets, and the packs say so. The question about the
+#   weather in Lisbon cannot be read: its pack says it ignored both words and shows
+#   every item.
+# * **Packs are small next to the text they stand for.** For the pain points since the
+#   last release, 343 items match: 48,380 rough tokens as raw documents and 22,689 as
+#   cleaned passages, against 453 for the pack at a budget of 600. For the support
+#   tickets handled repeatedly, 4,500 items match: 449,535 tokens raw and 197,680
+#   cleaned, against 559 for the pack.
 #
 # **Limits:** the text comes from phrase banks and templates. It is harder than before,
 # but still more regular than what people write. A hosted language model could rewrite
@@ -1107,14 +1281,26 @@ print(f"stage 4 ran in {time.perf_counter() - stage_4_started:.0f} seconds")
 # simulated person reads the truth and is right nine times in ten, which real people
 # may not be; their corrections are scored by a scorer that names each found node by
 # its most common true node, which flatters a node that mixes several. The sizes of
-# the tree come from a fixed rule, and other sizes or methods were not tried here.
+# the tree come from a fixed rule, and other sizes or methods were not tried here. In
+# stage 5, half the items were labeled to train the tagger, so their tags are likely
+# better than real tags would be; the questions were written by the same hand as the
+# parser's phrases, so the parser reads them better than it would read questions from
+# other people; and a pack is scored only on which nodes it lists, not on whether its
+# quotes are the best ones.
 #
 # ## What comes next
 #
-# None of these is built yet, and each will be its own stage:
+# The five planned stages are built. None of these is, and each would be worth adding
+# only when a need shows:
 #
-# 1. Context packs: a small, budgeted set of counts, trends, and quotes with links for a
-#    language model to read.
+# * Embeddings for topics, when questions use words the feedback does not, such as
+#   "flaky" for "keeps logging me out". The TF-IDF topic step cannot match those.
+# * A vector database, only once the store is too big to compare every passage in
+#   memory; tens of thousands of passages are not.
+# * A knowledge graph, if questions start to follow links between customers, tickets,
+#   and releases that filters cannot express.
+# * A chat model reading the question, through the `reader` argument, when the phrase
+#   rules ignore too much of what people ask.
 #
 # The found taxonomy needs better node names and a better top level; a chat model with a
 # key could write the names through the `namer` argument, which has not been tried.
@@ -1134,7 +1320,9 @@ print(f"stage 4 ran in {time.perf_counter() - stage_4_started:.0f} seconds")
 #   `ChatChannel`, `DecisionsChannel`, `run`, `roll_up`, `cascade`),
 #   `dskit.feedback.taxonomy` (`discover`, `save`, `load`, `versions`),
 #   `dskit.feedback.flags` (`flag`, `corrections`, `training_rows`, `queue_similar`,
-#   `propose`, `apply_proposals`), `dskit.feedback.browse`, and `dskit.feedback.score`.
+#   `propose`, `apply_proposals`), `dskit.feedback.browse`, `dskit.feedback.context`
+#   (`load`, `Filters`, `summarize`, `parse`, `context_pack`, `recent_pack`, `costs`),
+#   and `dskit.feedback.score`.
 # * App page: Feedback flags browses a small invented world and writes flags to its
 #   store.
 # * Expect all of them to change as the later stages are built.
