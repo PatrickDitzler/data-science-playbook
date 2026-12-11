@@ -5,7 +5,7 @@ You want to find natural groups in your data, with no target to predict.
 Example: "Are there distinct kinds of employees in our workforce data?"
 
 ## Your data needs
-- One row per case, and numeric columns that describe the cases; turn categories into numbers first.
+- One row per case, and numeric columns that describe the cases. Leave categories out, or use them afterward to describe the groups.
 - At least a few hundred rows, and a handful of meaningful features rather than dozens.
 - No target: if you have one, you probably want classification instead.
 

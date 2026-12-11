@@ -1,10 +1,11 @@
-"""Measure cleaning, splitting, and signal marking against the planted truth.
+"""Measure cleaning, splitting, signal marking, and tagging against the planted truth.
 
 Part of the feedback context experiment, a work in progress: the measures may change
 without notice, and every number comes from invented data.
 
-This is the only module that reads the truth folder. Cleaning, splitting, and marking
-never do; they are scored here afterward. Text is compared after the same contact
+This is the only module that reads the truth folder. Cleaning, splitting, marking, and
+tagging never do; they are scored here afterward. The labels a tagging channel trains
+on are handed to it from here, for the labeled share only. Text is compared after the same contact
 masking that cleaning applies, with case and spacing ignored.
 """
 
@@ -13,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -239,3 +240,152 @@ def subcategory_baseline(documents, passages, truth, labeled: set[str]) -> dict:
         ),
         "chance (most common subcategory)": float(common),
     }
+
+
+#: the shares of items for training, choosing thresholds, and the one final score
+SPLIT = {"train": 0.5, "validation": 0.1, "test": 0.4}
+GRID = tuple(round(0.1 * step, 1) for step in range(10))
+
+
+def split_items(documents: list[dict], seed: int = 42) -> dict[str, str]:
+    """Return each item's share, ``train``, ``validation``, or ``test``, picked by a hash."""
+
+    def draw(doc_id: str) -> float:
+        digest = hashlib.sha256(f"split {seed}:{doc_id}".encode()).hexdigest()
+        return int(digest[:8], 16) / 0xFFFFFFFF
+
+    out = {}
+    for doc in documents:
+        value, edge = draw(doc["id"]), 0.0
+        for name, share in SPLIT.items():
+            edge += share
+            if value < edge or name == "test":
+                out[doc["id"]] = name
+                break
+    return out
+
+
+def true_path(label: dict) -> tuple:
+    """Return the path the item's text supports: cut at its depth, or ("other",) if none."""
+    if not label["path"]:
+        return ("other",)
+    return tuple(label["path"][: label.get("depth") or 3])
+
+
+def passage_paths(passages: list[dict], truth: dict, items: set[str]) -> list[tuple]:
+    """Return (text, path, item) for each passage of the labeled ``items``, to train on.
+
+    A passage that holds a true signal sentence gets its item's path, cut at the item's
+    depth; any other passage gets ("other",). Items that raise two issues are left out,
+    because the truth does not say which sentence belongs to which issue.
+    """
+    chosen = [p for p in passages if p["document_id"] in items
+              and not truth[p["document_id"]]["second_path"]]  # fmt: skip
+    signal = labels(chosen, truth)
+    return [
+        (p["text"], true_path(truth[p["document_id"]]) if found else ("other",), p["document_id"])
+        for p, found in zip(chosen, signal, strict=True)
+    ]
+
+
+def _paths(item_tags: pd.DataFrame) -> dict[str, list[tuple]]:
+    out: dict[str, list[tuple]] = defaultdict(list)
+    for row in item_tags.sort_values(["target_id", "rank"]).itertuples(index=False):
+        path = tuple(
+            v for v in (row.theme, row.category, row.subcategory) if isinstance(v, str) and v
+        )
+        out[row.target_id].append(path)
+    return out
+
+
+def tagging(item_tags: pd.DataFrame, truth: dict, items, sources: dict | None = None) -> dict:
+    """Return the tagging measures for ``items``, from rolled-up item tags.
+
+    * theme, category, subcategory: the share right at that level, among items whose
+      text supports the level (a path that stops above it counts as wrong);
+    * path: the share whose main path equals the true path cut at the item's depth, so a
+      vague item is right only when the path stops at its depth;
+    * overreach: among vague items, the share whose main path goes deeper than the text;
+    * second issue found: among items with two issues, the share whose second true path
+      is one of the item's paths, to subcategory level;
+    * by source: path accuracy per source type, when ``sources`` is given.
+    """
+    found = _paths(item_tags)
+    rows = []
+    for item in items:
+        label, true = truth[item], true_path(truth[item])
+        said = found.get(item) or [()]
+        main = said[0]
+        second = tuple(label["second_path"]) if label["second_path"] else None
+        rows.append({
+            "source": (sources or {}).get(item, ""),
+            "theme": main[:1] == true[:1],
+            "category": main[:2] == true[:2] if len(true) >= 2 else None,
+            "subcategory": main == true if len(true) == 3 else None,
+            "path": main == true,
+            "overreach": len(main) > len(true) if label["path"] and len(true) < 3 else None,
+            "second issue found": second in said if second else None,
+        })  # fmt: skip
+    table = pd.DataFrame(rows)
+    measures = ["theme", "category", "subcategory", "path", "overreach", "second issue found"]
+    out = {"items": len(table)}
+    for name in measures:
+        values = table[name].dropna()
+        out[name] = float(values.astype(bool).mean()) if len(values) else None
+    if sources:
+        out["by source"] = table.groupby("source")["path"].mean().to_dict()
+    return out
+
+
+def majority(truth: dict, train, items) -> dict:
+    """Return the tagging measures of always answering the most common node in ``train``.
+
+    Each level uses its own most common node among the training items whose text reaches
+    that level, and is scored on the same items as :func:`tagging`.
+    """
+    paths = [true_path(truth[item]) for item in sorted(train)]  # ties break the same way
+    found = [true_path(truth[item]) for item in items]
+    out: dict = {"items": len(found)}
+    for depth, level in enumerate(("theme", "category", "subcategory")):
+        common = Counter(path[: depth + 1] for path in paths if len(path) > depth)
+        guess = common.most_common(1)[0][0]
+        known = [path for path in found if len(path) > depth]
+        out[level] = float(np.mean([path[: depth + 1] == guess for path in known]))
+    guess = Counter(paths).most_common(1)[0][0]
+    out["path"] = float(np.mean([path == guess for path in found]))
+    out["guess"] = " > ".join(guess)
+    return out
+
+
+def choose_thresholds(passages, tags, truth: dict, items, roll_up) -> dict[str, float]:
+    """Return the roll-up thresholds that score best on the validation ``items``.
+
+    The category and subcategory thresholds maximize path accuracy, with the subcategory
+    threshold at least the category one; then the secondary threshold maximizes the F1
+    of secondary paths on items with two issues. When no secondary path is ever right,
+    the threshold stays above 1, so no secondary path is given. ``roll_up``
+    is :func:`dskit.feedback.tag.roll_up`, passed in so this module needs no channel.
+    """
+    items = list(items)
+    best, chosen = -1.0, {"category": 0.0, "subcategory": 0.0, "second": 1.01}
+    for category in GRID:
+        for subcategory in GRID:
+            if subcategory < category:
+                continue
+            trial = {"category": category, "subcategory": subcategory, "second": 1.01}
+            right = tagging(roll_up(passages, tags, items, trial), truth, items)["path"]
+            if right > best:
+                best, chosen = right, trial
+    two = [item for item in items if truth[item]["second_path"]]
+    best = -1.0
+    for second in (1.01, *GRID):
+        trial = {**chosen, "second": second}
+        found = _paths(roll_up(passages, tags, items, trial))
+        said = sum(len(found.get(item, [])) - 1 for item in items)
+        right = sum(tuple(truth[i]["second_path"]) in found.get(i, [])[1:] for i in two)
+        precision = right / said if said else 0.0
+        recall = right / len(two) if two else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if right else 0.0
+        if f1 > best:
+            best, chosen = f1, trial
+    return chosen

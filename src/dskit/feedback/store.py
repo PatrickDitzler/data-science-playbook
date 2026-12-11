@@ -8,21 +8,27 @@ of this module can tell an old file apart and add to it.
 rewrites them: ``raw_text`` stays exactly as exported. Version 2 adds two tables that
 point at them by id. ``passages`` holds cleaned text, one set per cleaning channel and
 version, so cleaning can be rerun and compared. ``signal_marks`` holds each marker's
-score per passage. Later stages are meant to add their own tables the same way
-(taxonomy versions, tags, runs, and flags). ``fields`` and ``rules`` are JSON text.
+score per passage. Version 3 adds ``runs``, one row per tagging run (channel, model,
+taxonomy version, cleaning channel, and settings), and ``tags``, one row per path a run
+put on a passage or an item. A run with the same channel and settings is found again
+and resumed, and rows are only ever added, so no run overwrites another. Later stages
+are meant to add their own tables the same way (taxonomy versions and flags).
+``fields``, ``rules``, and ``settings`` are JSON text.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE documents (
     id             TEXT PRIMARY KEY,
@@ -71,6 +77,38 @@ CREATE TABLE IF NOT EXISTS signal_marks (
 );
 CREATE INDEX IF NOT EXISTS passages_by_channel ON passages (channel, channel_version);
 """
+#: what version 3 adds: tagging runs, and the tags each run put on passages and items
+SCHEMA_3 = """
+CREATE TABLE IF NOT EXISTS runs (
+    id               INTEGER PRIMARY KEY,
+    key              TEXT NOT NULL UNIQUE,
+    channel          TEXT NOT NULL,
+    model            TEXT NOT NULL,
+    taxonomy_version TEXT NOT NULL,
+    cleaning_channel TEXT NOT NULL,
+    settings         TEXT NOT NULL DEFAULT '{}',
+    started_at       TEXT NOT NULL,
+    finished_at      TEXT
+);
+CREATE TABLE IF NOT EXISTS tags (
+    run_id                 INTEGER NOT NULL REFERENCES runs (id),
+    target                 TEXT NOT NULL CHECK (target IN ('passage', 'item')),
+    target_id              TEXT NOT NULL,
+    rank                   INTEGER NOT NULL DEFAULT 0,
+    theme                  TEXT,
+    category               TEXT,
+    subcategory            TEXT,
+    confidence_theme       REAL,
+    confidence_category    REAL,
+    confidence_subcategory REAL,
+    cost                   REAL,
+    seconds                REAL,
+    PRIMARY KEY (run_id, target, target_id, rank)
+);
+"""
+TAG_COLUMNS = ("target", "target_id", "rank", "theme", "category", "subcategory",
+               "confidence_theme", "confidence_category", "confidence_subcategory", "cost",
+               "seconds")  # fmt: skip
 _PASSAGE_COLUMNS = ("id", "document_id", "channel", "channel_version", "position",
                     "first_segment", "last_segment", "speaker_role", "text", "tokens", "rules",
                     "duplicate_of")  # fmt: skip
@@ -92,7 +130,7 @@ def load(path: str | Path, documents: Iterable[dict], segments: Iterable[dict]) 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     with closing(connect(path)) as connection, connection:
-        connection.executescript(SCHEMA + SCHEMA_2)
+        connection.executescript(SCHEMA + SCHEMA_2 + SCHEMA_3)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.executemany(
             f"INSERT INTO documents VALUES ({', '.join('?' * len(_DOCUMENT_COLUMNS))})",
@@ -119,6 +157,8 @@ def upgrade(path: str | Path) -> int:
             raise ValueError(f"store version {found} is newer than this code ({SCHEMA_VERSION})")
         if found < 2:
             connection.executescript(SCHEMA_2)
+        if found < 3:
+            connection.executescript(SCHEMA_3)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return SCHEMA_VERSION
 
@@ -172,3 +212,75 @@ def schema_version(path: str | Path) -> int:
     """Return the schema version written in the store's ``user_version``."""
     with closing(sqlite3.connect(path)) as connection:
         return connection.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def start_run(
+    path: str | Path,
+    channel: str,
+    model: str,
+    taxonomy_version: str,
+    cleaning_channel: str,
+    settings: dict | None = None,
+) -> tuple[int, bool]:
+    """Return the run id for these settings, and True when the run already existed.
+
+    The same channel, model, taxonomy version, cleaning channel, and settings always
+    find the same run, so a stopped run can go on where it left off.
+    """
+    upgrade(path)
+    settings_text = json.dumps(settings or {}, sort_keys=True)
+    parts = [channel, model, taxonomy_version, cleaning_channel, settings_text]
+    key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+    with closing(connect(path)) as connection, connection:
+        found = connection.execute("SELECT id FROM runs WHERE key = ?", (key,)).fetchone()
+        if found:
+            return found[0], True
+        cursor = connection.execute(
+            "INSERT INTO runs (key, channel, model, taxonomy_version, cleaning_channel, "
+            "settings, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (key, *parts, _now()),
+        )
+        return cursor.lastrowid, False
+
+
+def tagged(path: str | Path, run_id: int, target: str = "passage") -> set[str]:
+    """Return the ids a run has already tagged."""
+    with closing(connect(path)) as connection:
+        rows = connection.execute(
+            "SELECT DISTINCT target_id FROM tags WHERE run_id = ? AND target = ?", (run_id, target)
+        )
+        return {row[0] for row in rows}
+
+
+def add_tags(path: str | Path, run_id: int, rows: Iterable[dict]) -> int:
+    """Add tag rows to a run and return how many were added. Rows already there stay."""
+    rows = list(rows)
+    with closing(connect(path)) as connection, connection:
+        before = connection.total_changes
+        connection.executemany(
+            f"INSERT OR IGNORE INTO tags (run_id, {', '.join(TAG_COLUMNS)}) "
+            f"VALUES (?, {', '.join('?' * len(TAG_COLUMNS))})",
+            ([run_id, *(row.get(column) for column in TAG_COLUMNS)] for row in rows),
+        )
+        return connection.total_changes - before
+
+
+def finish_run(path: str | Path, run_id: int) -> None:
+    """Record when a run last finished."""
+    with closing(connect(path)) as connection, connection:
+        connection.execute("UPDATE runs SET finished_at = ? WHERE id = ?", (_now(), run_id))
+
+
+def read_tags(path: str | Path, run_id: int, target: str = "passage") -> pd.DataFrame:
+    """Return a run's tags on passages or items, one row per tag; a missing value is None."""
+    tags = query(
+        path,
+        f"SELECT {', '.join(TAG_COLUMNS)} FROM tags WHERE run_id = ? AND target = ? "
+        "ORDER BY target_id, rank",
+        (run_id, target),
+    )
+    return tags.astype(object).where(tags.notna(), None)

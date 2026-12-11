@@ -6,10 +6,15 @@ and you edit it in one file.
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Every page imports this file, so each one can import dskit without an installed package.
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
 REPO_URL = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["urls"][
     "Repository"
 ]
@@ -162,7 +167,7 @@ SECTIONS = [
         "question": "How does a neural network learn, and when is it worth using?",
         "situation": "You want to recognize objects in photos, where simpler models struggle.",
         "after": (
-            "Watch one network learn step by step, reuse a trained network for new categories "
+            "Watch one network learn step by step, reuse a trained network for new categories, "
             "and use a known equation to predict past a few measurements."
         ),
         "page": "pages/8_Physics_informed_network.py",
@@ -199,6 +204,20 @@ SECTIONS = [
         "situation": "A team tried many settings and wants to ship the one with the best score.",
         "after": "Log every try, choose on validation data, and see how much the best score flatters it.",
         "url": example_url("11-experiments/experiment-log"),
+    },
+    {
+        "key": "12-anomaly-detection",
+        "family": "Find patterns",
+        "color": "green",
+        "icon": ":material/troubleshoot:",
+        "title": "Anomaly detection",
+        "question": "Which few rows look unlike the rest?",
+        "situation": "A forest survey has thousands of plots and wants the odd ones checked by hand.",
+        "after": (
+            "Score how unusual each row looks, flag as many as a person can check, and "
+            "compare methods on known cases. A flag says where to look, not what is wrong."
+        ),
+        "url": example_url("12-anomaly-detection/autoencoder-anomalies"),
     },
 ]
 
@@ -295,6 +314,11 @@ GOALS = {
     "Teach an open AI model my own labels": (
         "10-model-finetuning",
         "Fine-tuning adapts a free, open model to your task. It also shows if the effort pays off.",
+        None,
+    ),
+    "Find the rows that look unusual": (
+        "12-anomaly-detection",
+        "Anomaly detection scores how unlike the rest each row looks, with no labels needed.",
         None,
     ),
 }
@@ -475,7 +499,7 @@ PAGES = {
         "what": (
             "A few noisy measurements of a swing slowed by friction, like a pendulum. Three "
             "models predict what happens after the last one: a plain network, a curve fit "
-            "that knows the formula and a physics-informed network (PINN)."
+            "that knows the formula, and a physics-informed network (PINN)."
         ),
         "why": (
             "Measurements are often few and costly, but the physics behind them is known. A "
@@ -545,7 +569,7 @@ EXPLAIN = {
     "sentiment_why": {
         "what": (
             "LIME's view of why the model scored your review. It removes words at random, "
-            "rescores each copy and sees which words move the score. The second tab shows the "
+            "rescores each copy, and sees which words move the score. The second tab shows the "
             "model's own word weights for comparison."
         ),
         "why": (

@@ -109,7 +109,8 @@ pd.DataFrame(
 # find a match. A match rate of 1 means every row finds a partner.
 #
 # Then check that the key in the second table is unique. If it is not, the join copies
-# rows and your counts grow by mistake.
+# rows and your counts grow by mistake. `left_missing_keys` counts the rows of the first
+# table that have no key at all.
 
 # %%
 pd.DataFrame(
@@ -216,7 +217,11 @@ fig_reach
 
 # %%
 showcase_parts = parts_list(lego, showcase_set, showcase_version)
-print(f"{len(showcase_parts):,} part/color lines, {showcase_parts['quantity'].sum():,} pieces")
+spare_lines = showcase_parts["is_spare"].astype(str).str.lower().isin(["true", "t"])
+print(
+    f"{len(showcase_parts):,} part/color lines, {showcase_parts['quantity'].sum():,} pieces, "
+    f"{showcase_parts.loc[spare_lines, 'quantity'].sum():,} of them spares"
+)
 showcase_parts.groupby("color")["quantity"].sum().sort_values(ascending=False).head(8)
 
 # %% [markdown]
@@ -412,8 +417,9 @@ plt.show()
 #   wants a given figure usually has to buy one specific set. The most shared is a
 #   standard skeleton (41 sets), then a battle droid (37), and the classic red spaceman
 #   (35).
-# * **The 2017 Millennium Falcon has 7,541 parts.** Its four-table parts list has 726
-#   part/color lines and 7,649 pieces, and two thirds are in the two bluish grays. Its
+# * **The 2017 Millennium Falcon has 7,541 parts by the catalog's own count.** Its
+#   four-table parts list has 726 part/color lines and 7,649 pieces, 150 of them spares,
+#   so the two counts differ. Two thirds of the pieces are in the two bluish grays. Its
 #   Chewbacca minifigure appears in 21 sets, but the Porg appears in only this one.
 #
 # ## Reuse

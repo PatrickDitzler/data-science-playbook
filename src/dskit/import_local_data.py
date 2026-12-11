@@ -42,7 +42,7 @@ def find(folder: Path, name: str) -> Path | None:
     return None
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
@@ -50,7 +50,7 @@ def main() -> int:
         "--from", dest="folder", required=True, type=Path, help="folder holding your own copies"
     )
     parser.add_argument("--only", nargs="+", default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.folder.is_dir():
         parser.error(f"{args.folder} is not a folder")
 
@@ -58,6 +58,11 @@ def main() -> int:
     for name in args.only or registry.names():
         dataset = registry.get(name)
         if not dataset.local_file or name not in loaders.LOCAL_READERS:
+            if args.only:
+                print(
+                    f"skipped {name}: it is not read from your own files, so there is "
+                    f"nothing to import. To get it: {dataset.how_to_get()}"
+                )
             continue
         if dataset.kind != "local" and dataset.is_cached():
             print(f"cached {name} (downloaded copy already present)")
@@ -73,6 +78,13 @@ def main() -> int:
         data = loaders.LOCAL_READERS[name](path)
         loaders.cache_dataset(name, data)
         print(f"import {name:20s} <- {path.name}")
+        found = set(data) if isinstance(data, dict) else set(data.columns)
+        absent = sorted(expected_columns(name) - found)
+        if absent:
+            print(
+                f"       {path.name} has no {', '.join(absent)}, so a notebook that uses "
+                "one of them will stop. Compare the file with docs/data-sources.md."
+            )
         if dataset.commit_sample:
             loaders.write_sample(name, make_sample(name, data))
             print(f"       sample refreshed for {name}")

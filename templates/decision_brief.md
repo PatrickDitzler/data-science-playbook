@@ -29,7 +29,8 @@ The one number that says whether the analysis is good enough to act on.
 Give the bar it must clear and the baseline it must beat.
 Agree on both before anyone looks at the results.
 
-> Example: the model finds at least 6 in 10 of the customers who leave (recall 0.6), where sending no offers finds none.
+> Example: we can afford offers for 1,000 of our 10,000 customers.
+> The model's 1,000 picks include at least 6 in 10 of the customers who leave, where 1,000 picks at random include about 1 in 10.
 
 ## 5. What happens after each result
 

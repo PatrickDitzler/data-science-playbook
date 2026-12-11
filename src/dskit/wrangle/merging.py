@@ -190,6 +190,8 @@ def key_coverage(
 
     Returns the share of left rows that find a match, the number of left keys with no
     match, and whether the right key is unique. If it is not, the join can copy left rows.
+    ``left_missing_keys`` counts the left rows with a missing key. pandas joins a missing
+    key to a missing key, so these rows count as matched when the right table also has one.
     """
     right_on = left_on if right_on is None else right_on
     left_cols = [left_on] if isinstance(left_on, str) else list(left_on)
@@ -201,6 +203,7 @@ def key_coverage(
         "left_rows": len(left),
         "matched_share": float(matched.mean()) if len(left) else float("nan"),
         "unmatched_keys": int(left_keys[~matched].nunique()),
+        "left_missing_keys": int(left[left_cols].isna().any(axis=1).sum()),
         "right_key_unique": bool(right_keys.is_unique),
     }
 
@@ -215,10 +218,19 @@ def chain_merge(
     (right-hand columns to keep, key included), ``suffix``, and ``validate`` (for example
     ``"many_to_one"``, which stops with an error if the right key repeats; see
     ``pandas.merge``). The log holds row counts and matches after each step, so it
-    shows where rows are lost or copied.
+    shows where rows are lost or copied. ``left_missing_keys`` is the number of rows whose
+    key was missing going into that step.
     """
     frame = tables[start]
-    log = [{"step": start, "rows": len(frame), "matched_share": 1.0, "right_key_unique": True}]
+    log = [
+        {
+            "step": start,
+            "rows": len(frame),
+            "matched_share": 1.0,
+            "left_missing_keys": 0,
+            "right_key_unique": True,
+        }
+    ]
     for step in steps:
         right = tables[step["table"]]
         left_on = step["left_on"]
@@ -239,6 +251,7 @@ def chain_merge(
                 "step": step["table"],
                 "rows": len(frame),
                 "matched_share": coverage["matched_share"],
+                "left_missing_keys": coverage["left_missing_keys"],
                 "right_key_unique": coverage["right_key_unique"],
             }
         )
@@ -254,11 +267,14 @@ def normalize_name(name: str) -> str:
 
 
 def normalize_names(tables: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Return the tables with sheet and column names lower-cased, spaces as underscores."""
+    """Return the tables with sheet and column names trimmed, lower-cased, spaces as underscores.
+
+    A column name that is a number, such as the year 2020, becomes the text ``"2020"``.
+    """
     renamed = {}
     for name, df in tables.items():
         df = df.copy()
-        df.columns = df.columns.str.lower().str.replace(" ", "_")
+        df.columns = [normalize_name(column) for column in df.columns]
         renamed[normalize_name(name)] = df
     return renamed
 
@@ -282,6 +298,12 @@ def split_and_encode_letters(
     def split_and_encode(code):
         if pd.isnull(code):
             return [pd.NA] * len(names)
+        if len(code) != len(positives):
+            raise ValueError(
+                f"The code {code!r} has {len(code)} letters and positives has "
+                f"{len(positives)}, so the letters cannot be paired. Fix the code or set it "
+                "to missing."
+            )
         return [1 if code[i] == letter else 0 for i, letter in enumerate(positives)]
 
     encoded = codes.apply(split_and_encode)

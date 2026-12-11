@@ -7,7 +7,7 @@
 # ---
 
 # %% [markdown]
-# # Feedback context pipeline, stages 1 and 2: invented feedback, read, cleaned, and split
+# # Feedback context pipeline, stages 1 to 3: invented feedback, read, cleaned, and tagged
 #
 # This notebook is an experiment and a work in progress. Its code, file formats, and
 # store schema may change without notice, and every number in it comes from invented
@@ -17,18 +17,22 @@
 # with planted noise, text made hard on purpose, and a hidden truth file; one reader
 # per tool; one SQLite store; cleaning rules per source type; splitting into passages;
 # a cheap step that marks passages that state something; measures of all three against
-# the planted truth; and a check that the text stays hard for word counts.
+# the planted truth; a check that the text stays hard for word counts; and tagging
+# through one interface with four channels, rolled up to items, stored with cost and
+# time, and scored against the truth. Two of the channels, the decisions model and a
+# hosted chat model, need keys and have not been run.
 #
-# What is not built yet: tagging by several methods and comparing them, an automatic
-# taxonomy with flagging and correction, small context packs for a language model, and
-# a language model channel for marking passages.
+# What is not built yet: an automatic taxonomy with flagging and correction, small
+# context packs for a language model, and a language model channel for marking
+# passages.
 #
 # The aim of the whole experiment: take feedback from many tools, put it in one format,
 # tag it, and hand a language model a small, well-chosen pack of it, so a product team
 # gets the context it needs without filling the model's context window. Stage 1 makes
 # the data and loads it. Stage 2 cleans it, splits it into passages, and marks the
-# passages worth tagging, with cue rules as the baseline for a small classifier. Tagging
-# itself comes in a later stage.
+# passages worth tagging, with cue rules as the baseline for a small classifier. Stage 3
+# tags every passage through several channels, rolls the tags up to each item, and
+# compares the channels on accuracy, cost, and time.
 #
 # The steps:
 #
@@ -43,19 +47,24 @@
 #    breaks.
 # 7. Mark the passages that state a problem, a request, or a decision: cue rules, then a
 #    small TF-IDF classifier, scored on a held-out share.
+# 8. Tag every passage through each channel that can run, roll the tags up to items,
+#    keep every run in the store, and compare the channels on a test share.
 
 # %%
 import hashlib
 import json
+import random
 import shutil
 import time
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from IPython.display import display
 
-from dskit import settings
-from dskit.feedback import clean, readers, score, signal, store, synth
+from dskit import device as hardware
+from dskit import llm, settings
+from dskit.feedback import clean, readers, score, signal, store, synth, tag
 
 pd.set_option("display.max_colwidth", 100)
 
@@ -64,6 +73,7 @@ WORLD = OUT / "world"
 STORE = OUT / "store.sqlite"
 # FAST mode makes a few hundred items; the full build makes the default 10,000.
 N_ITEMS = settings.pick(300, 10_000)
+DEVICE = hardware.pick("auto", "torch")  # DSKIT_DEVICE overrides "auto"
 
 # %% [markdown]
 # ## Step 1: invent the world
@@ -504,6 +514,234 @@ for i in split[:6]:
           f"{marks['tf-idf logistic'][i]:.2f}] {texts[i][:160]!r}")  # fmt: skip
 
 # %% [markdown]
+# ## Step 8: a taxonomy file, and one interface for every tagging channel
+#
+# Stage 3 puts a label path on every item. The taxonomy for this stage is the invented
+# world's own: `tag.write_taxonomy` writes every theme, category, and subcategory to a
+# file with a short definition, as if a person who knows the product had supplied it.
+# Finding the taxonomy without that file comes in a later stage. The channels read this
+# file and the `rules` passages, and never the truth labels of the items they tag.
+#
+# Items are split by a hash of their id: half to train on, a tenth to choose thresholds
+# on, and the rest, the test share, scored once at the end.
+
+# %%
+stage_3_started = time.perf_counter()
+taxonomy = tag.load_taxonomy(tag.write_taxonomy(OUT / "taxonomy.csv"))
+print(f"taxonomy version {taxonomy.version}:",
+      taxonomy.table["level"].value_counts().reindex(tag.LEVELS).to_dict())  # fmt: skip
+display(taxonomy.table[taxonomy.table["level"] == "subcategory"].head(3))
+
+split = score.split_items(documents, seed=settings.SEED)
+shares = {name: sorted(item for item, found in split.items() if found == name)
+          for name in score.SPLIT}  # fmt: skip
+print({name: len(items) for name, items in shares.items()})
+found = passages["rules"]
+by_share = {name: [p for p in found if split[p["document_id"]] == name] for name in score.SPLIT}
+
+# %% [markdown]
+# Four channels share the interface in `dskit.feedback.tag`. Each takes passages and the
+# taxonomy, and returns per passage a path that may stop at theme or category level, a
+# confidence per level when it has one, and the cost and seconds spent:
+#
+# * **word and character n-grams**: TF-IDF on words and short character runs, and a
+#   logistic regression per level, trained on passages a person has labeled. Its cost
+#   is the labels, so it is scored at several numbers of labeled items.
+# * **local chat model**: the playbook's small open chat model, on the CPU, reading one
+#   passage and the whole taxonomy at a time. It is slow, so it runs on a small sample
+#   of test items.
+# * **decisions model**: theme, then category, then subcategory, each question limited
+#   to the children of the previous answer. It needs a key.
+# * **hosted chat model**: any OpenAI-compatible endpoint, through the three
+#   `DSKIT_LLM_*` settings, on the same sample as the local model.
+#
+# A channel that cannot run here says so in one line and adds no rows.
+
+# %%
+CHAT_MODEL = settings.pick(llm.FAST_MODEL, llm.LOCAL_MODEL)
+channels = {
+    "local chat model": tag.ChatChannel(CHAT_MODEL, device=DEVICE),
+    "decisions model": tag.DecisionsChannel(),
+    "hosted chat model": tag.ChatChannel(hosted=True),
+}
+for name, channel in channels.items():
+    missing = channel.missing()
+    print(f"{name}: " + (f"not run, because {missing}" if missing else f"runs ({channel.model})"))
+
+# %% [markdown]
+# ### The n-gram channel and the number of labels
+#
+# The labeled items are drawn in a fixed random order from the training half. A
+# passage that holds a true signal sentence is labeled with its item's path, cut at the
+# depth its item's text supports; any other passage is labeled "other". Items with two
+# issues are left out of training, because the truth does not say which sentence
+# belongs to which issue. For each number of labeled items, the roll-up thresholds are
+# chosen on the validation share, and the result is scored on the test share.
+
+# %%
+pool = list(shares["train"])
+random.Random(settings.SEED).shuffle(pool)
+labeled_rows = score.passage_paths(found, truth, set(pool))
+to_tag = by_share["validation"] + by_share["test"]
+SIZES = [size for size in (100, 300, 1_000, 3_000) if size < len(pool)] + [len(pool)]
+curve, ngram = [], {}
+for size in SIZES:
+    chosen = set(pool[:size])
+    rows = [row for row in labeled_rows if row[2] in chosen]
+    channel = tag.NgramChannel(seed=settings.SEED).fit(*zip(*rows, strict=True))
+    run_id, tags, _ = tag.run(STORE, channel, to_tag, taxonomy, "rules")
+    thresholds = score.choose_thresholds(by_share["validation"], tags, truth,
+                                         shares["validation"], tag.roll_up)  # fmt: skip
+    items = tag.roll_up(by_share["test"], tags, shares["test"], thresholds)
+    measures = score.tagging(items, truth, shares["test"], sources)
+    curve.append({"labeled items": size, "labeled passages": len(rows),
+                  "fit seconds": channel.fit_seconds,
+                  **{k: measures[k] for k in ("theme", "category", "subcategory", "path")}})  # fmt: skip
+    ngram = {"channel": channel, "run": run_id, "tags": tags, "items": items,
+             "thresholds": thresholds, "measures": measures}  # fmt: skip
+curve = pd.DataFrame(curve).set_index("labeled items")
+print("thresholds chosen on the validation share, with every label:", ngram["thresholds"])
+curve.round(3)
+
+# %%
+fig, ax = plt.subplots(figsize=(6, 3.5))
+for level in ("theme", "subcategory", "path"):
+    ax.plot(curve.index, curve[level], marker="o", label=level)
+ax.set_xscale("log")
+ax.set_xlabel("labeled items (log scale)")
+ax.set_ylabel("test accuracy")
+ax.set_ylim(0, 1)
+ax.set_title("n-gram channel: accuracy against labeled items")
+ax.legend()
+plt.show()
+
+# %% [markdown]
+# Every run and tag is in the store. Running the last channel again, with the same
+# settings, finds its run and tags nothing new:
+
+# %%
+_, _, new = tag.run(STORE, ngram["channel"], to_tag, taxonomy, "rules")
+print(f"passages tagged on the second run: {new}")
+ngram_rollup = tag.save_roll_up(STORE, ngram["run"], ngram["items"], ngram["thresholds"],
+                                taxonomy, "rules")  # fmt: skip
+store.query(STORE, "SELECT id, channel, cleaning_channel, settings FROM runs")
+
+# %% [markdown]
+# ### The local chat model, on a sample
+#
+# The local model reads the taxonomy as a list of theme, subcategory, and definition
+# lines, and answers in three lines; the prompt and the answer check are the ones in
+# `dskit.nlp.tagging`. It gives no confidence, so its paths are never cut. The sample
+# is drawn at random from the test share.
+
+# %%
+SAMPLE = sorted(random.Random(settings.SEED).sample(shares["test"], settings.pick(3, 30)))
+sample_passages = [p for p in by_share["test"] if p["document_id"] in set(SAMPLE)]
+no_cut = {"category": 0.0, "subcategory": 0.0, "second": 1.01}
+empty = len(set(SAMPLE) - {p["document_id"] for p in sample_passages})
+print(f"sample items that cleaning left with no passage: {empty}; every channel tags "
+      "them 'other', and is right when they raise no issue")  # fmt: skip
+chat = {}
+for name, channel in channels.items():
+    if channel.missing():
+        continue
+    started = time.perf_counter()
+    run_id, tags, _ = tag.run(STORE, channel, sample_passages, taxonomy, "rules", batch_size=8)
+    keep = no_cut  # no thresholds were chosen for these channels, so paths are not cut
+    chat[name] = {"run": run_id, "tags": tags,
+                  "items": tag.roll_up(sample_passages, tags, SAMPLE, keep),
+                  "seconds": time.perf_counter() - started}  # fmt: skip
+    tag.save_roll_up(STORE, run_id, chat[name]["items"], keep, taxonomy, "rules")
+    failures = tags["theme"].isna().sum()
+    print(f"{name}: {len(SAMPLE)} items, {len(tags)} passages, {failures} format failures, "
+          f"{chat[name]['seconds']:.0f} seconds")  # fmt: skip
+    if name == "local chat model":
+        said = tags.assign(path=tags["subcategory"].fillna("format failure"))
+        print("most common answers:", said["path"].value_counts().head(3).to_dict())
+
+# %% [markdown]
+# ### Accuracy next to cost
+#
+# Every channel that ran is scored on the test share, or on the sample for the chat
+# channels, next to the n-gram channel on the same sample. The majority row always
+# answers the most common node in the training half. Cost is in US dollars per 1,000
+# items, from what a service reports; the local channels spend no money, and the
+# n-gram channel's cost is its labeled items instead. Seconds per 1,000 items count
+# tagging only, not training.
+
+
+# %%
+def row(name, items, ids, labels=0):
+    found = score.tagging(items, truth, ids)
+    main = items[items["rank"] == 0]
+    cost = main["cost"].sum() / len(ids) * 1000 if main["cost"].notna().all() else None
+    seconds = main["seconds"].sum() / len(ids) * 1000
+    return {"channel": name, "items": found["items"], "labeled items": labels,
+            **{k: found[k] for k in ("theme", "category", "subcategory", "path", "overreach",
+                                     "second issue found")},
+            "$ per 1,000 items": cost, "seconds per 1,000 items": seconds}  # fmt: skip
+
+
+base = score.majority(truth, set(shares["train"]), shares["test"])
+table = [{"channel": f"majority ({base['guess']})", "items": base["items"],
+          **{k: base[k] for k in ("theme", "category", "subcategory", "path")}}]  # fmt: skip
+table.append(row("word and character n-grams", ngram["items"], shares["test"], len(pool)))
+in_sample = ngram["items"][ngram["items"]["target_id"].isin(SAMPLE)]
+table.append(row("word and character n-grams, sample", in_sample, SAMPLE, len(pool)))
+for name, found in chat.items():
+    table.append(row(f"{name}, sample", found["items"], SAMPLE))
+comparison = pd.DataFrame(table).set_index("channel")
+comparison.round(3)
+
+# %%
+by_source = pd.DataFrame({
+    "test items": pd.Series([sources[item] for item in shares["test"]]).value_counts(),
+    "path accuracy": pd.Series(ngram["measures"]["by source"]),
+})  # fmt: skip
+print("n-gram channel, on the test share by source type:")
+print(by_source.round(3).to_string())
+
+# %% [markdown]
+# ### A cascade from the n-gram channel to the chat model
+#
+# An item goes to the costlier channel when the n-gram channel's confidence in its main
+# subcategory is under a threshold. With no keys, the costlier channel is the local
+# chat model on the sample; the same `tag.cascade` call takes a keyed channel's roll-up
+# when one has run.
+
+# %%
+if "local chat model" in chat:
+    rows = []
+    for threshold in (0.0, 0.3, 0.5, 0.7, 0.9, 1.01):
+        mixed = tag.cascade(in_sample, chat["local chat model"]["items"], threshold)
+        sent = mixed.loc[mixed["rank"] == 0, "escalated"].mean()
+        rows.append({"threshold": threshold, "share escalated": sent,
+                     "path accuracy": score.tagging(mixed, truth, SAMPLE)["path"]})  # fmt: skip
+    display(pd.DataFrame(rows).set_index("threshold").round(3))
+else:
+    print("cascade not run, because the local chat model did not run")
+
+# %% [markdown]
+# ### The n-gram channel's worst confusions
+#
+# The most common pairs of true and tagged subcategory among test items whose text
+# names a subcategory, with every label:
+
+# %%
+main = ngram["items"][ngram["items"]["rank"] == 0].set_index("target_id")
+pairs = []
+for item in shares["test"]:
+    true = score.true_path(truth[item])
+    said = main.loc[item, "subcategory"]
+    if len(true) == 3 and isinstance(said, str) and said != true[2]:
+        pairs.append((true[1], true[2], said))
+confusions = pd.Series(pairs).value_counts().head(8)
+confusions.index = [f"{c}: {t} tagged as {s}" for c, t, s in confusions.index]
+print(f"wrong subcategories among test items: {len(pairs):,}")
+print(confusions.to_string())
+print(f"\nstage 3 ran in {time.perf_counter() - stage_3_started:.0f} seconds")
+
+# %% [markdown]
 # ## Findings
 #
 # The numbers below come from the full run, the executed notebook in this folder, which
@@ -557,6 +795,38 @@ for i in split[:6]:
 #   0.821 accuracy on the true subcategory, against 0.157 for always guessing the most
 #   common one. Category accuracy is 0.859 and theme accuracy 0.876. Another 300 items
 #   are true only at theme level and 715 only at category level.
+# * **Stage 3 ran two of its four channels.** The decisions model and the hosted chat
+#   model need keys, which this build did not have, so they have not been run and add
+#   no numbers. Their code is in place and passes tests against stand-in services, but
+#   it has not been run against a real one.
+# * **Word and character n-grams tag well when they have labels.** With every one of
+#   the 5,088 training items drawn for labels, the n-gram channel's main path is right at theme
+#   level for 0.950 of test items, at category level for 0.934, and at subcategory level
+#   for 0.935, against 0.242, 0.197, and 0.160 for always answering the most common
+#   node. The whole path, cut at the depth the text supports, is right for 0.913.
+# * **Its cost is the labels.** Path accuracy is 0.461 with 100 labeled items, 0.637
+#   with 300, 0.806 with 1,000, 0.897 with 3,000, and 0.913 with 5,088. These are items
+#   drawn for labels; those with two issues or no passage are left out of training, as
+#   the runs table shows. Tagging takes about two seconds per 1,000 items, and spends no
+#   money.
+# * **It goes too deep on vague items, and finds half the second issues.** Of the test
+#   items whose text supports only a theme or a category, 0.292 get a deeper path.
+#   Among items with two issues, the second one is among the paths for 0.513.
+# * **Sales calls are the hardest source.** Path accuracy is 0.633 on calls, 0.871 on
+#   tickets, and 0.982 on survey answers, in line with what cleaning loses from calls.
+# * **Its most common confusions are small.** Of 111 wrong subcategories, the most common
+#   wrong answer is charts: for time tracking 4 times, and for dashboard sharing, tool
+#   migration, and data loss twice each. Real-time updates are tagged as calendar sync 4
+#   times. The counts are small, so these are examples to read, not a pattern.
+# * **The small local chat model does badly, as expected.** On a sample of 30 test
+#   items, 34 of its 52 answers are not a pair from the taxonomy, and every other answer
+#   is card drag, the first subcategory in the list. It is right on 0.233 of the sample:
+#   the 7 of 30 items that cleaning left with no passage, which every channel tags
+#   "other". It takes several seconds per passage on a CPU.
+# * **The cascade to the local model only loses accuracy.** Sending the n-gram channel's
+#   unsure items to the local model lowers path accuracy on the sample from 0.933 to
+#   0.833 when 0.133 of items are sent, and to 0.233 when all are. A cascade is worth
+#   testing again with a keyed channel.
 #
 # **Limits:** the text comes from phrase banks and templates. It is harder than before,
 # but still more regular than what people write. A hosted language model could rewrite
@@ -564,17 +834,22 @@ for i in split[:6]:
 # earlier, easier exports and were not changed for this data, on purpose. The invented
 # data plants no decisions, so marking is scored on problems and requests only. The few
 # messages in other languages cannot be read by any method here, and their truth names
-# only a theme or a category.
+# only a theme or a category. The taxonomy given to the channels is the generator's
+# own, so stage 3 measures tagging with a perfect list of nodes; a list found from the
+# text would be harder. The n-gram channel learns from the same templates it is tested
+# on, which likely makes its scores higher than they would be on real feedback. The chat
+# sample is 30 items, so its numbers move a lot from sample to sample.
 #
 # ## What comes next
 #
 # None of these is built yet, and each will be its own stage:
 #
-# 1. Tagging by several methods, from word counts to language models, compared on cost,
-#    time, and accuracy against the truth.
-# 2. An automatic taxonomy, flagging of wrong tags, and correction.
-# 3. Context packs: a small, budgeted set of counts, trends, and quotes with links for a
+# 1. An automatic taxonomy, flagging of wrong tags, and correction.
+# 2. Context packs: a small, budgeted set of counts, trends, and quotes with links for a
 #    language model to read.
+#
+# Running the decisions model and a hosted chat model needs keys; the code for both is
+# in place.
 #
 # A language model channel for marking passages, and a meaning-based near-duplicate
 # check, are not built either; the store already has room for their results.
@@ -584,5 +859,7 @@ for i in split[:6]:
 # * Functions: `dskit.feedback.synth.generate`, `dskit.feedback.readers.read_all`,
 #   `dskit.feedback.store.load`, `add_passages`, `add_marks`, and `query`,
 #   `dskit.feedback.clean.passages`, `dskit.feedback.signal.rule_scores` and
-#   `TfidfMarker`, and `dskit.feedback.score`.
+#   `TfidfMarker`, `dskit.feedback.tag` (`write_taxonomy`, `NgramChannel`,
+#   `ChatChannel`, `DecisionsChannel`, `run`, `roll_up`, `cascade`), and
+#   `dskit.feedback.score`.
 # * Expect all of them to change as the later stages are built.

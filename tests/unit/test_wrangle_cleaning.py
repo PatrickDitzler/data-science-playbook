@@ -37,6 +37,22 @@ def test_dedupe_by_keys_removes_repeated_ids(candy):
     assert len(both) >= len(out)
 
 
+def test_dedupe_by_keys_keeps_rows_with_a_missing_key():
+    df = pd.DataFrame({"id": [1, 1, np.nan, np.nan, 2], "answer": list("abcde")})
+    out = cleaning.dedupe_by_keys(df, "id")
+    assert out["answer"].tolist() == ["a", "c", "d", "e"]
+
+
+def test_bin_with_unknown_puts_the_lowest_edge_in_the_first_range():
+    out = cleaning.bin_with_unknown(pd.Series([0, 5, 10, np.nan]), [0, 10, 20], ["low", "high"])
+    assert out.tolist() == ["low", "low", "low", "unknown"]
+
+
+def test_recode_accepts_a_convert_that_returns_an_array():
+    spec = {"ranges": [(1, 3, lambda codes: codes.to_numpy() * 10)]}
+    assert cleaning.recode(pd.Series([1, 2, 9]), spec).tolist()[:2] == [10.0, 20.0]
+
+
 def test_consolidate_categories(candy):
     groups = {"USA": {"usa", "united states", "us", "murica", "united states of america"},
               "CA": {"canada"}}  # fmt: skip

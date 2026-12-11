@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+
+import pytest
 
 from dskit import settings
 
@@ -35,3 +39,17 @@ def test_gpu_option_points_to_the_install_page_not_one_build():
         text = _read(name)
         assert "pytorch.org/get-started/locally" in text, name
         assert not re.search(r"download\.pytorch\.org/whl/\w+", text), name
+
+
+@pytest.mark.parametrize("script", ["setup.sh", "cloud/cluster-job.sh"])
+def test_shell_scripts_have_valid_syntax(script):
+    """bash -n reads a script and reports syntax errors without running it."""
+    bash = shutil.which("bash")
+    # On Windows a "bash" can be found that cannot run, so try it before relying on it.
+    probe = bash and subprocess.run([bash, "--version"], capture_output=True, check=False)
+    if not probe or probe.returncode != 0:
+        pytest.skip("bash is not installed, so the shell syntax check cannot run")
+    result = subprocess.run(
+        [bash, "-n", script], cwd=settings.ROOT, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr

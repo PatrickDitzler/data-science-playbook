@@ -69,14 +69,17 @@ def _show(path: Path) -> str:
 def new(template: str, dest: str) -> Path:
     """Copy a template and return the new folder. A plain name goes into ``projects/``.
 
-    A ``dest`` with a folder in it, such as ``work/my-project``, is used as given.
+    A ``dest`` with a folder in it, such as ``work/my-project`` or ``./my-project``, is
+    used as given.
     """
+    template = template.replace("\\", "/")  # so the README names the template one way
     source = templates_dir() / f"{template.removesuffix('.py')}.py"
     if not source.exists():
         raise SystemExit(
             f"No template {template!r} exists. Use one of these:\n  " + "\n  ".join(available())
         )
-    target = Path(dest) if len(Path(dest).parts) > 1 else projects_dir() / dest
+    # Look at the text, not Path(dest).parts: that drops the "./" from "./name".
+    target = Path(dest) if "/" in dest or "\\" in dest else projects_dir() / dest
     if target.exists() and any(target.iterdir()):
         raise SystemExit(
             f"{_show(target)} already exists and is not empty, so copying could overwrite "
@@ -135,8 +138,11 @@ def main(argv: list[str] | None = None) -> None:
     new_parser.add_argument("template", help="e.g. 04-classification/binary_classification")
     new_parser.add_argument("dest", help="project name, created as projects/<name>")
     commands.add_parser("list", help="list available templates")
-    commands.add_parser(
+    doctor_parser = commands.add_parser(
         "doctor", help="check the setup, the GPU, and the data (same as poe doctor)"
+    )
+    doctor_parser.add_argument(
+        "--datasets", action="store_true", help="list every dataset, not only a summary"
     )
     run_parser = commands.add_parser("run", help="run a notebook .py file and save it as .ipynb")
     run_parser.add_argument("file", help="e.g. projects/my-project/tabular_regression.py")
@@ -154,7 +160,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "doctor":
         from dskit import doctor
 
-        doctor.main([])
+        doctor.main(["--datasets"] if args.datasets else [])
     elif args.command == "list":
         print("\n".join(available()))
     elif args.command == "run":

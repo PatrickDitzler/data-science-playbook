@@ -15,6 +15,10 @@ FROM python:3.13-slim
 # uv, copied from its official image
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /uvx /bin/
 
+# LightGBM (in the boosting extra) needs this system library, and the slim image leaves it out.
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY . .
 

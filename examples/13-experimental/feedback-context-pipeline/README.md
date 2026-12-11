@@ -13,15 +13,21 @@ What works today:
 - A cheap step that marks the passages that state something: cue rules as the baseline, and a small TF-IDF classifier.
 - Measures of cleaning, splitting, and marking against the planted truth, by source type, including what cleaning breaks.
 - A check on how hard the text is: a plain TF-IDF model predicting the true subcategory, and a test that fails if the text becomes easy again.
+- Tagging through one interface with four channels: word and character n-grams, the small local chat model, a decisions model, and a hosted chat model.
+  Tags are rolled up to one main path per item, cut at the deepest confident level, plus up to two secondary paths.
+  Every run and tag is kept in the store, a rerun resumes, and the channels are scored against the truth with cost and time.
+  The decisions model and the hosted chat model need keys and have not been run.
 
 What is not built yet:
-- Tagging by several methods, and comparing them on cost, time, and accuracy.
+- Runs of the decisions model and a hosted chat model, which need keys.
 - An automatic taxonomy, flagging of wrong tags, and correction.
 - Small context packs that give a language model what a product team needs without filling its context window.
 - A language model channel for marking passages, and a near-duplicate check that compares meaning rather than words.
 
 The aim is to take feedback from many tools, put it in one format, tag it, and serve a small, well-chosen pack of it to a language model.
 The [notebook](notebook.ipynb) makes the data and loads it (stage 1), then cleans it, splits it into passages, marks the passages worth tagging, and scores each step against the truth (stage 2).
+It then tags every passage, rolls the tags up to items, and compares the tagging channels (stage 3).
+The taxonomy the channels read is the invented world's own, written to a file with a definition per node as if a person had supplied it; finding the taxonomy from the text comes in a later stage.
 The cleaning rules were written by reading these invented exports, so they fit these invented formats only; real exports need their own rules.
 
 ## What you'll learn
@@ -30,9 +36,12 @@ The cleaning rules were written by reading these invented exports, so they fit t
 - How to read every shape into the same two records, a document and its segments, and store them in one SQLite file with the standard library.
 - How to clean text with small rules chosen by source type, and split it into passages short enough for any tagging channel.
 - How to keep the truth apart from cleaning and marking, so only the scoring code reads it and a score cannot leak.
+- How to put several tagging channels behind one interface, roll passage tags up to items, and keep every run so a stopped run resumes.
+- How accuracy grows with the number of labeled items, and how to set a cost next to it.
 - How a cue-rule [baseline](../../../docs/glossary.md#splitting-and-validation) compares with a [TF-IDF](../../../docs/glossary.md#patterns-time-and-text) classifier tuned by [cross-validation](../../../docs/glossary.md#splitting-and-validation) and scored once on a [holdout](../../../docs/glossary.md#splitting-and-validation).
 
 ## Result
+### Stage 2: cleaning and marking
 **On text made hard on purpose, the unchanged stage 2 rules keep 92.3% of true signal sentences in tickets but only 74.6% in calls, and remove 83.6% of planted noise pieces from tickets but about half or less from the board, interviews, and survey answers.**
 The cleaning rules and the classifier were not changed for the harder text, so this shows where they fail.
 Signal spoken by staff is lost when their turns are dropped: all 190 lost sentences in calls, 255 of 270 in interviews, and 311 of 545 in tickets.
@@ -44,13 +53,32 @@ Its signal and noise still come from a few hundred templates, and it trains on a
 A plain TF-IDF model names the true subcategory with 0.821 accuracy, against 0.157 for always guessing the most common one.
 The invented text is still more regular than what people write, so these scores are likely higher than they would be on real feedback.
 
+### Stage 3: tagging
+**With all 5,088 training items drawn for labels, word and character n-grams tag the whole path right, cut at the depth the text supports, for 0.913 of test items, against 0.194 for always answering the most common path.**
+The decisions model and the hosted chat model need keys, which this build did not have, so they have not been run and add no numbers.
+
+| channel | items | theme | category | subcategory | path | labeled items | $ per 1,000 items |
+|---|---|---|---|---|---|---|---|
+| majority | 3,991 | 0.242 | 0.197 | 0.160 | 0.194 | | |
+| word and character n-grams | 3,991 | 0.950 | 0.934 | 0.935 | 0.913 | 5,088 | 0 |
+| word and character n-grams, sample | 30 | 1.000 | 0.957 | 0.900 | 0.933 | 5,088 | 0 |
+| local chat model, sample | 30 | 0.233 | 0 | 0 | 0.233 | 0 | 0 |
+
+Items with two issues or no passage are drawn but left out of training.
+The n-gram channel's path accuracy is 0.461 with 100 labeled items, 0.637 with 300, 0.806 with 1,000, and 0.897 with 3,000.
+It goes deeper than the text supports on 0.292 of vague items, and finds the second issue on 0.513 of items with two.
+The small local chat model answers outside the taxonomy for 34 of 52 passages and otherwise always picks the first subcategory in the list; its 0.233 comes from the 7 of 30 sample items that cleaning left with no passage, which every channel tags "other".
+A cascade that sends the n-gram channel's unsure items to the local model lowers path accuracy on the sample, from 0.933 to 0.833 when 0.133 of items are sent.
+
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
-- Code: `dskit.feedback`: `synth` makes the world, `readers` reads each tool, `store` keeps the records, `clean` cleans and splits, `signal` marks passages, and `score`, the only module that reads the truth, measures them.
+- Code: `dskit.feedback`: `synth` makes the world, `readers` reads each tool, `store` keeps the records, `clean` cleans and splits, `signal` marks passages, `tag` tags them, and `score`, the only module that reads the truth, measures them.
+  The chat channels reuse `dskit.nlp.tagging`, `dskit.llm`, and `dskit.decisions`.
 - Data: invented by `dskit.feedback.synth` with a fixed seed: Quillmere, a made-up company with a planning app, its customers, and its tools.
   No real company, product, tool, or person is named, and every address ends in `.example`.
   The exports, the truth file, and the store go to `data/outputs/feedback_context/`, which git ignores, so nothing generated is committed.
 - Size: the full build makes the default 10,000 items; FAST mode makes 300.
+  The local chat model runs on a sample of 30 test items in the full build and 3 in FAST mode, and only when it is already downloaded.
 - Text: phrase banks and templates, so an issue is not given away by one fixed sentence.
   Issues are stated directly or through a workaround, sarcasm, a comparison, a question, a competitor, or praise, and subcategories of one category often share a noun.
   Noise names features and past problems, signal hides in quotes, staff restatements, and late ticket touches, and a few messages are in other languages or mostly pasted logs.
