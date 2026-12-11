@@ -50,7 +50,6 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
-from statsmodels.stats.power import TTestIndPower
 
 from dskit import settings
 from dskit.data import load_dataset
@@ -132,6 +131,9 @@ print(tip_vs_15)
 #
 # The table runs the Shapiro-Wilk test, which asks whether the data could come from a
 # bell curve. As a rank-based check, run the Wilcoxon signed-rank test against 15.
+# That test assumes the tips spread evenly on both sides of 15, and the long tail of
+# generous tips breaks that. So also run the sign test, which assumes nothing about
+# the shape: it only counts how many tips are above 15 and how many are below.
 
 # %%
 normality_by_group(tips, None, "tip_pct")
@@ -145,6 +147,12 @@ plt.show()
 tip_vs_15_rank = wilcoxon_signed_rank(tips["tip_pct"], np.full(len(tips), 15.0),
                                       alpha=ALPHA, labels=("tip percentage", "15%"))  # fmt: skip
 print(tip_vs_15_rank)
+
+tips_above_15 = int((tips["tip_pct"] > 15).sum())
+tips_below_15 = int((tips["tip_pct"] < 15).sum())
+sign_test = stats.binomtest(tips_above_15, tips_above_15 + tips_below_15, 0.5)
+print(f"sign test: {tips_above_15} tips above 15% and {tips_below_15} below, "
+      f"p = {sign_test.pvalue:.3f}")  # fmt: skip
 
 # %% [markdown]
 # ## Do two independent groups differ? Welch's t-test and Mann-Whitney
@@ -174,17 +182,16 @@ print(smoker_rank)
 # detectable effect is the smallest gap this sample finds 80% of the time. That 80% is
 # called the power of the test.
 #
-# The gap is given as Cohen's d: the difference in averages divided by the standard
-# deviation (the typical spread). It lets you compare gaps measured in different units.
+# Welch's t-test lets each group keep its own spread, so the figure below does too. It
+# starts from the standard error of the gap, which is how far the gap between the two
+# averages moves from one sample to the next by chance. A gap of about 2.8 standard
+# errors is found 80% of the time at the 0.05 cut-off.
 
 # %%
-min_effect_d = TTestIndPower().solve_power(
-    nobs1=len(smokers), ratio=len(non_smokers) / len(smokers), alpha=ALPHA, power=0.8
-)
-min_effect_points = min_effect_d * tips["tip_pct"].std()
-print(
-    f"minimum detectable effect: d = {min_effect_d:.2f}, about {min_effect_points:.1f} percentage points"
-)
+gap_std_error = np.sqrt(smokers.var() / len(smokers) + non_smokers.var() / len(non_smokers))
+min_effect_points = (stats.norm.ppf(1 - ALPHA / 2) + stats.norm.ppf(0.8)) * gap_std_error
+print(f"standard error of the gap: {gap_std_error:.2f} percentage points")
+print(f"minimum detectable effect: about {min_effect_points:.1f} percentage points")
 
 # %% [markdown]
 # Here is a clearer case: the body mass of male and female Adelie penguins.
@@ -255,7 +262,7 @@ pd.DataFrame(
 ).set_index("top tips dropped")  # fmt: skip
 
 # %%
-rng = np.random.default_rng(0)
+rng = np.random.default_rng(settings.SEED)
 boot_means = [rng.choice(tips["tip_pct"].to_numpy(), len(tips)).mean() for _ in range(5000)]
 boot_low, boot_high = np.percentile(boot_means, [2.5, 97.5])
 print(f"95% bootstrap CI for the mean tip percentage: {boot_low:.1f}% to {boot_high:.1f}%")
@@ -337,8 +344,10 @@ print(day_anova)
 #
 # `compare_groups` checks for a bell curve and for equal spread. It then picks the
 # parametric or the rank-based test. A group of 30 or more rows with mild skew counts
-# as bell-shaped enough, the same judgment as for flipper length above. It returns
-# both tests, so you can check its choice. The checks it ran are in the result too.
+# as bell-shaped enough, the same judgment as for flipper length above. For
+# bell-shaped groups whose spreads differ, it picks Welch's ANOVA, which does not
+# assume equal spread. It returns both tests, so you can check its choice. The checks
+# it ran are in the result too.
 
 # %%
 bill_by_species = compare_groups(penguins, "species", "bill_length_mm", alpha=ALPHA)
@@ -351,9 +360,10 @@ print("alternative:", bill_by_species["alternative"])
 
 # %% [markdown]
 # Its `posthoc` table is always Tukey HSD, the parametric follow-up to ANOVA. When
-# Kruskal-Wallis is chosen, use a rank-based follow-up instead. Run Mann-Whitney on
-# each pair, then adjust the p-values with Holm's method. That keeps the overall
-# false-alarm rate at 5%, like Tukey does.
+# another test is chosen, the result also holds a `posthoc_note` that says to read
+# that table as rough. When Kruskal-Wallis is chosen, use a rank-based follow-up
+# instead. Run Mann-Whitney on each pair, then adjust the p-values with Holm's method.
+# That keeps the overall false-alarm rate at 5%, like Tukey does.
 
 # %%
 bill_groups = {
@@ -479,10 +489,15 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 # folder).
 #
 # * **This waiter's diners tip a little above 15% per party, but the gap is negligible.**
-#   The average tip is 16.1% of the bill (one-sample t p = 0.006, signed-rank p = 0.016),
-#   with a 95% bootstrap interval of 15.3% to 16.9%. The effect size is Cohen's d 0.18,
-#   the gap in standard deviations, and below 0.2 counts as negligible. In dollars
-#   against 15% of each bill, the average gap is $0.03 (paired t p = 0.665).
+#   The average tip is 16.1% of the bill (one-sample t p = 0.006), with a 95% bootstrap
+#   interval of 15.4% to 16.9%. The effect size is Cohen's d 0.18, the gap in standard
+#   deviations, and below 0.2 counts as negligible. In dollars against 15% of each bill,
+#   the average gap is $0.03 (paired t p = 0.665).
+# * **The two rank-based checks disagree on the 15% question.** The signed-rank test
+#   gives p = 0.016, but it assumes tips spread evenly on both sides of 15%, and the
+#   long tail of generous tips breaks that. The sign test, which only counts the 135
+#   tips above 15% and the 108 below, gives p = 0.095. So the evidence that a typical
+#   party tips above 15% is weak.
 # * **The percentage result sits in the small bills and is fragile.** Bills at or below
 #   the median ($17.80) average 17.7% (p < 0.001), and larger bills average 14.5%
 #   (p = 0.254). Dropping the 5 most generous tips moves p from 0.006 to 0.0497, only
@@ -490,8 +505,8 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 #   about tips elsewhere.
 # * **There is no evidence that smokers and non-smokers tip a different share.** They
 #   tip 16.3% and 15.9% of the bill (Welch p = 0.682, d = 0.06). This sample detects
-#   gaps of d = 0.37 or more, about 2.3 percentage points, 80% of the time. A smaller
-#   gap could go unseen.
+#   gaps of about 2.6 percentage points or more 80% of the time. A smaller gap could go
+#   unseen.
 # * **Smokers' tip percentages vary far more than non-smokers'.** Levene's test gives
 #   p < 0.001, and the variance ratio is 4.5. So one group's variance is 4.5 times the
 #   other's, which is why Welch's t-test is the right choice here.
