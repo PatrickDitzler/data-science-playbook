@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
 import tomllib
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from dskit import settings
+from dskit import extras, settings
 
 REGISTRY_FILE = Path(__file__).with_name("datasets.toml")
 KINDS = {"library", "url", "local"}
 RETURNS = {"frame", "tables", "arrays"}
+# Downloads that need a library the standard install leaves out: dataset -> (library, extra).
+FETCH_NEEDS = {"imdb_reviews": ("datasets", "transformers")}
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,11 @@ class Dataset:
                 f"its license does not allow sharing, so bring your own {self.local_file} with "
                 "the stand-in data's columns, then run uv run poe import-data --from <its folder>"
             )
-        return f"uv run poe fetch --only {self.name}"
+        command = f"uv run poe fetch --only {self.name}"
+        library, extra = FETCH_NEEDS.get(self.name, (None, None))
+        if library and importlib.util.find_spec(library) is None:
+            return f"{extras.install_command(extra)}, then {command}"
+        return command
 
 
 @cache

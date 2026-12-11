@@ -336,8 +336,9 @@ pd.DataFrame(test_results).T
 
 # %% [markdown]
 # The chart shows which ratings push the guess toward "male" or "female". Each
-# coefficient is the weight the model gives one answer. Only the largest in each
-# direction are shown.
+# coefficient is the weight the model gives one answer. Each weight is measured against
+# a DESPAIR answer for the same treat, so no DESPAIR answer appears in the chart. Only
+# the largest in each direction are shown.
 
 # %%
 logistic = models["Logistic regression"]

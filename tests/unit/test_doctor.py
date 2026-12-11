@@ -9,13 +9,19 @@ import pytest
 from dskit import doctor, extras
 
 
-def ran(stdout):
-    return lambda *args, **kwargs: SimpleNamespace(stdout=stdout)
+def ran(stdout, returncode=0):
+    return lambda *args, **kwargs: SimpleNamespace(stdout=stdout, returncode=returncode)
 
 
 def test_uv_ok():
     check = doctor.check_uv(which=lambda _: "uv", run=ran("uv 0.13.13\n"))
     assert check.ok and check.detail == "uv 0.13.13"
+
+
+def test_uv_that_does_not_run_is_not_ok():
+    check = doctor.check_uv(which=lambda _: "uv", run=ran("", returncode=1))
+    assert not check.ok and check.required
+    assert "astral.sh/uv/install" in check.fix
 
 
 @pytest.mark.parametrize("system", ["Windows", "Linux", "Darwin"])
@@ -99,6 +105,26 @@ def test_extras_used(tmp_path):
     assert extras.extras_used(source) == {"deep", "finetune"}
 
 
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("from dskit.deep import pinn\n", {"transformers"}),
+        ("from dskit.deep.autoencoder import build_autoencoder\n", {"deep"}),
+        ("import numpy, xgboost\n", {"boosting"}),
+        ('text = """\nimport torch\nfrom keras import layers\n"""\n', set()),
+        ("%matplotlib inline\nimport keras\n", {"deep"}),
+    ],
+)
+def test_extras_used_reads_import_statements(tmp_path, code, expected):
+    source = tmp_path / "nb.py"
+    source.write_text(code, encoding="utf-8")
+    assert extras.extras_used(source) == expected
+
+
+def test_the_pinn_notebooks_are_listed_under_their_extra():
+    assert "physics_informed_network" in extras.needed_by("transformers")
+
+
 def test_explain_check():
     assert doctor.check_explain().ok
     check = doctor.check_explain(find_spec=lambda name: None)
@@ -140,6 +166,12 @@ def test_gpu_library_lines(system):
 def test_tensorflow_on_windows_is_stated_plainly():
     check = doctor.check_gpu_library("keras", {}, nvidia=lambda: True, system="Windows")
     assert check.ok and "no GPU build for native Windows" in check.detail
+
+
+def test_keras_line_needs_tensorflow_installed(monkeypatch):
+    monkeypatch.setattr(doctor.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda name: None)
+    assert not any("Keras" in check.name for check in doctor.compute_checks())
 
 
 def test_device_setting_line(monkeypatch):

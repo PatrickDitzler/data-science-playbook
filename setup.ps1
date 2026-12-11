@@ -23,15 +23,16 @@ function Test-Tool($Name, $Purpose, $Install) {
     Write-Host "MISSING  $Name. $Purpose"
     Write-Host "         The official install command is: $Install"
     $answer = Read-Host "Install it now? (y/n)"
-    if ($answer -ne "y") { Write-Host "Install $Name, then run this script again."; exit 1 }
+    if ($answer -notin "y", "yes") { Write-Host "Install $Name, then run this script again."; exit 1 }
     Invoke-Expression $Install
-    $script:Installed = $true
     # The installer updates PATH only for new windows. Add its folder so this one finds the tool.
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-        Write-Host "$Name is installed. Open a new terminal and run this script again."
+        Write-Host "$Name is still not found. If the install printed an error above, fix that first."
+        Write-Host "Then open a new terminal and run this script again."
         exit 1
     }
+    $script:Installed = $true
 }
 
 Write-Host "Checking tools..."
@@ -49,13 +50,14 @@ if ($LASTEXITCODE -ne 0) { Write-Host "`nThe install failed. Read the message ab
 
 if ($Gpu) {
     # Each library's own install page says which GPU build fits your GPU and driver.
+    $venv = if ($env:UV_PROJECT_ENVIRONMENT) { $env:UV_PROJECT_ENVIRONMENT } else { ".venv" }
     $torchVersion = uv run --no-sync python -c "from importlib.metadata import version; print(version('torch').split('+')[0])"
     Write-Host @"
 
 Using a GPU on Windows. Everything already works on the CPU.
 * PyTorch: the installed build uses the CPU. Open https://pytorch.org/get-started/locally/,
   pick Pip, Windows, and your GPU. Copy the --index-url it shows, then run:
-    uv pip install --python .venv --reinstall-package torch torch==$torchVersion --index-url <that URL>
+    uv pip install --python $venv --reinstall-package torch torch==$torchVersion --index-url <that URL>
   Running this setup script again puts the CPU build back.
 * XGBoost: the installed build already uses an NVIDIA GPU when it finds one.
 * Keras: TensorFlow has no GPU build for native Windows, so Keras uses the CPU here.

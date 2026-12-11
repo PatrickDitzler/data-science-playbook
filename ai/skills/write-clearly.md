@@ -18,7 +18,7 @@ Write for them; an expert will not mind.
 - Active voice, and "you". Present tense.
 - One name per thing: "stand-in data", "FAST mode", "recall (also called sensitivity)", "template", "worked example".
 - US spelling in prose. Never rename files or folders to change spelling.
-- In markdown files, put one sentence per line. Tables and glossary bullets are exempt.
+- In markdown files, put one sentence per line. Tables, glossary bullets, and the numbered steps and bullets of `AGENTS.md` files and `ai/` files are exempt.
 - Use the Oxford comma: "A, B, and C".
 - Every line follows from the one before it. No dropped-in tips, reminders, or "see the glossary" lines.
 - Say a standalone fact once, in its own home, and link to it. FAST mode lives in `docs/commands.md`.
@@ -33,7 +33,7 @@ Write for them; an expert will not mind.
 
 ## Never
 - Dashes as punctuation, emoji, exclamation points.
-- These words: delve, leverage, utilize, robust, seamless, powerful, crucial, comprehensive, simply, just, easily, obviously, easy, quick, "of course".
+- These words: delve, leverage, utilize, robust, seamless, powerful, crucial, comprehensive, simply, easily, obviously, "of course", "best practices", "under the hood", "game-changer", "cutting-edge", "state-of-the-art", "it's worth noting", "it's important to note".
 - Hype, rhetorical questions, chatty asides, and closing summaries that repeat the section.
 - Invented numbers. Copy every number from the notebook output or the code. If you cannot check something, write `[check: what to verify]`.
 - Removing a warning or a limit to make text shorter.

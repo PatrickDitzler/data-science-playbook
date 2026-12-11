@@ -35,4 +35,4 @@ One to three concrete actions, each tied to a finding.
 
 ## Before handing over
 Re-read as someone who has never heard of a p-value or a confusion matrix.
-Every number must match the notebook exactly.
+Every figure you quote must match the notebook, and a plain version says "about".

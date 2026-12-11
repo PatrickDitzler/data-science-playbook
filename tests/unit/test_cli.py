@@ -71,7 +71,37 @@ def test_dskit_doctor_runs_the_doctor(monkeypatch):
     called = []
     monkeypatch.setattr(doctor, "main", lambda argv=None: called.append(argv))
     cli.main(["doctor"])
-    assert called == [[]]
+    cli.main(["doctor", "--datasets"])
+    assert called == [[], ["--datasets"]]
+
+
+def test_new_uses_a_dot_slash_name_as_given(tmp_path, monkeypatch):
+    templates = tmp_path / "templates" / "00-demo"
+    templates.mkdir(parents=True)
+    (templates / "demo.py").write_text("# %%\nCONFIG = {}\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "templates_dir", lambda: tmp_path / "templates")
+    monkeypatch.setattr(cli, "projects_dir", lambda: tmp_path / "projects")
+    monkeypatch.chdir(tmp_path)
+    cli.new("00-demo/demo", "./here")
+    assert (tmp_path / "here" / "demo.py").exists()
+    assert not (tmp_path / "projects").exists()
+
+
+def test_new_writes_the_template_name_with_forward_slashes(tmp_path, monkeypatch):
+    templates = tmp_path / "templates" / "00-demo"
+    templates.mkdir(parents=True)
+    (templates / "demo.py").write_text("# %%\nCONFIG = {}\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "templates_dir", lambda: tmp_path / "templates")
+    target = cli.new("00-demo\\demo", str(tmp_path / "proj"))
+    readme = (target / "README.md").read_text(encoding="utf-8")
+    assert "00-demo/demo" in readme and "\\" not in readme
+
+
+def test_build_with_no_matching_notebook_fails(capsys):
+    from dskit import build_notebooks
+
+    assert build_notebooks.main(["--only", "zzz-no-such-notebook"]) == 1
+    assert "nothing was built" in capsys.readouterr().out
 
 
 def test_new_copies_the_decision_brief(tmp_path):

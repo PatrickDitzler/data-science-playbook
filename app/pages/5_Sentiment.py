@@ -64,7 +64,8 @@ with controls():
     data_note(
         data_source("imdb_reviews")
         + f" The model learns from {model.n_reviews_:,} reviews. On {model.n_test_:,} "
-        f"held-out reviews it is right {model.test_accuracy_:.0%} of the time."
+        f"held-out reviews it is right {model.test_accuracy_:.0%} of the time. Always "
+        f"guessing the more common label would be right {model.baseline_accuracy_:.0%} of the time."
     )
 
 if not text.strip():

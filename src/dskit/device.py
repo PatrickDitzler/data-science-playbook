@@ -132,6 +132,10 @@ def resolve_device(value: str = "auto", library: str = "torch") -> tuple[str, st
 
 def _hide_gpus_from_tensorflow() -> None:
     """Keep TensorFlow on the CPU. Works best before TensorFlow is first imported."""
+    if platform.system() == "Windows":
+        # TensorFlow has no GPU build for Windows, and the setting below would also hide
+        # the GPU from PyTorch and XGBoost in the same process.
+        return
     if "tensorflow" not in sys.modules:
         os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
         return

@@ -35,6 +35,9 @@ models/
 *.weights.h5
 *.safetensors
 *.bin
+*.pt
+*.pth
+*.ckpt
 
 # documents
 *.pdf

@@ -128,8 +128,10 @@ mapping = {code: number for number, code in enumerate(sorted_codes, start=1)}
 as_integer = codes.map(mapping).fillna(len(mapping) + 1).astype(int)
 
 # 2. One 0/1 column per code (one-hot). The first code is dropped and becomes the
-# reference that the others are compared with.
-as_dummies = pd.get_dummies(codes, prefix=code_spec["column"], dtype=int).iloc[:, 1:]
+# reference that the others are compared with. A missing code gets its own column, so
+# it is not mistaken for the reference.
+as_dummies = pd.get_dummies(codes, prefix=code_spec["column"], dtype=int, dummy_na=True)
+as_dummies = as_dummies.iloc[:, 1:]
 
 # 3. One 0/1 column per letter position. A missing code stays missing (<NA>).
 as_components = split_and_encode_letters(
