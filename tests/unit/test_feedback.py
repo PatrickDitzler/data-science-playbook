@@ -57,7 +57,10 @@ def test_generate_refuses_a_used_folder_and_too_few_items(tmp_path, world):
 
 def test_every_item_has_a_label_and_the_taxonomy_is_three_levels(world):
     made, labels = world
-    assert len(labels) == N_ITEMS == sum(made["by_tool"].values())
+    # a chat reply posted outside its thread is an item of its own, so there can be a few more
+    assert len(labels) == made["items"] == sum(made["by_tool"].values())
+    assert N_ITEMS <= made["items"] <= N_ITEMS * 1.05
+    assert all(label["depth"] in (1, 2, 3) for label in labels if label["path"])
     known = {(s["theme"], s["category"], s["subcategory"]) for s in synth.taxonomy()}
     paths = [tuple(label["path"]) for label in labels if label["path"]]
     assert paths and set(paths) <= known
