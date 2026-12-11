@@ -723,8 +723,11 @@ name = "dskit"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "ipykernel" },
+    { name = "jupytext" },
     { name = "lime" },
     { name = "matplotlib" },
+    { name = "nbclient" },
     { name = "numpy" },
     { name = "openpyxl" },
     { name = "pandas" },
@@ -768,9 +771,6 @@ transformers = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "ipykernel" },
-    { name = "jupytext" },
-    { name = "nbclient" },
     { name = "poethepoet" },
     { name = "pytest" },
     { name = "pytest-xdist" },
@@ -783,10 +783,13 @@ requires-dist = [
     { name = "datasets", marker = "extra == 'finetune'" },
     { name = "datasets", marker = "extra == 'transformers'" },
     { name = "evaluate", marker = "extra == 'finetune'" },
+    { name = "ipykernel" },
+    { name = "jupytext" },
     { name = "keras", marker = "extra == 'deep'" },
     { name = "lightgbm", marker = "extra == 'boosting'" },
     { name = "lime" },
     { name = "matplotlib" },
+    { name = "nbclient" },
     { name = "nltk", marker = "extra == 'nlp'" },
     { name = "numpy" },
     { name = "openpyxl" },
@@ -811,9 +814,6 @@ provides-extras = ["boosting", "nlp", "deep", "transformers", "app", "finetune"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ipykernel" },
-    { name = "jupytext" },
-    { name = "nbclient" },
     { name = "poethepoet" },
     { name = "pytest" },
     { name = "pytest-xdist" },
