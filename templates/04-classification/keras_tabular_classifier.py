@@ -25,8 +25,9 @@
 # columns. Then run every cell from the top. The demo predicts which Titanic passengers
 # survived, the same data as `binary_classification`. So you can compare the two
 # templates' test [ROC AUC](../../docs/glossary.md#scores-for-predicting-categories)
-# directly. That comparison is your
-# [baseline](../../docs/glossary.md#splitting-and-validation).
+# directly. The test table also shows the
+# [baseline](../../docs/glossary.md#splitting-and-validation): a dummy that gives every
+# row the most common answer.
 #
 # The steps:
 # 1. Split the rows into
@@ -84,11 +85,12 @@ CONFIG = {
     # Set to "balanced" to make the rarer answer count for more. Use it when "yes" is
     # rare.
     "CLASS_WEIGHTS": None,
-    # The model says "yes" when its probability is at least this. Lower it to catch more
-    # "yes" cases, at the cost of more false alarms. Set it from the validation table,
-    # never from the test score. A test score you saw before changing this no longer
-    # counts as a clean test.
-    "THRESHOLD": 0.5,
+    # The model says "yes" when its probability is at least this. None picks the
+    # threshold with the best F1 on the validation rows, so one run chooses it and then
+    # uses the test set once. To choose by hand, set a number such as 0.3 before your
+    # first run: lower catches more "yes" cases, at the cost of more false alarms. A
+    # test score you saw before changing this no longer counts as a clean test.
+    "THRESHOLD": None,
     # The most passes over the training data (epochs). Early stopping can end sooner.
     "EPOCHS": 50,
     # How many rows the network sees before each update. 32 is a common default.
@@ -112,7 +114,10 @@ from dskit import device
 DEVICE = device.pick(CONFIG["DEVICE"], "keras")  # before TensorFlow loads
 
 import matplotlib.pyplot as plt
+import pandas as pd
+from IPython.display import display
 from sklearn.decomposition import PCA
+from sklearn.dummy import DummyClassifier
 from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
@@ -134,14 +139,12 @@ from dskit.deep.training import (
     set_seed,
 )
 from dskit.eda.plots import confusion_heatmap
+from dskit.tabular.metrics import classification_summary
 from dskit.tabular.pipelines import build_preprocessor
-from dskit.tabular.thresholds import threshold_table
+from dskit.tabular.thresholds import best_threshold, threshold_table
 
 set_seed(settings.SEED)
 df = load_table(CONFIG["DATA"])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.dropna(subset=[CONFIG["TARGET"]])
@@ -149,6 +152,9 @@ df = df.dropna(subset=[CONFIG["TARGET"]])
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
 X = df[features]
 y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
+if y.min() == y.max():  # a wrong POSITIVE_LABEL makes every row "no"
+    answers = df[CONFIG["TARGET"]].unique()[:10].tolist()
+    raise ValueError(f"Every row has the same answer. Set POSITIVE_LABEL to one of {answers}.")
 
 X_rest, X_test, y_rest, y_test = train_test_split(
     X, y, test_size=CONFIG["TEST_SIZE"], stratify=y, random_state=settings.SEED
@@ -211,10 +217,15 @@ plt.show()
 # ## Choose a threshold on the validation rows
 #
 # This table shows how the two kinds of error change with the threshold. It uses the
-# validation rows, so the test rows stay unseen. Set `THRESHOLD` in `CONFIG` from it.
+# validation rows, so the test rows stay unseen. With `THRESHOLD` left at `None`, the
+# template takes the threshold with the best F1 on these rows.
 
 # %%
 val_probabilities = predict_proba(model, val_inputs)
+threshold = CONFIG["THRESHOLD"]
+if threshold is None:
+    threshold = float(best_threshold(threshold_table(y_val, val_probabilities), "f1")["threshold"])
+print(f"threshold for the test set: {threshold:.2f}")
 sweep = threshold_table(y_val, val_probabilities, [0.1, 0.3, 0.5, 0.7, 0.9])
 sweep[["threshold", "fn", "fp", "precision", "recall"]].rename(
     columns={"fn": "missed class 1", "fp": "false alarms"}
@@ -223,18 +234,34 @@ sweep[["threshold", "fn", "fp", "precision", "recall"]].rename(
 # %% [markdown]
 # ## Evaluate on the test set
 #
-# Score the test rows once, with the threshold you chose above. ROC AUC says how well
+# Score the test rows once, with the threshold chosen above. ROC AUC says how well
 # the scores rank "yes" above "no": 0.5 is guessing, 1 is perfect. In the report, recall
 # is the share of real cases found. Precision is the share of flags that are right. F1
-# balances the two.
+# balances the two. The first row of the table is the baseline, and its recall is in
+# the `sensitivity` column.
 
 # %%
 test_probabilities = predict_proba(model, test_inputs)
-y_pred = (test_probabilities >= CONFIG["THRESHOLD"]).astype(int)
+y_pred = (test_probabilities >= threshold).astype(int)
 labels = [f"not {CONFIG['POSITIVE_LABEL']}", str(CONFIG["POSITIVE_LABEL"])]
-print(
-    f"ROC AUC: {roc_auc_score(y_test, test_probabilities):.4f}  (threshold {CONFIG['THRESHOLD']})"
+# The baseline: always give the most common answer in the training rows.
+dummy = DummyClassifier(strategy="prior").fit(train_inputs, y_train)
+dummy_probabilities = dummy.predict_proba(test_inputs)[:, 1]
+display(
+    pd.DataFrame(
+        {
+            "dummy (most common answer)": {
+                **classification_summary(y_test, dummy.predict(test_inputs)),
+                "ROC AUC": roc_auc_score(y_test, dummy_probabilities),
+            },
+            f"network (t = {threshold:.2f})": {
+                **classification_summary(y_test, y_pred),
+                "ROC AUC": roc_auc_score(y_test, test_probabilities),
+            },
+        }
+    ).T.round(4)
 )
+print(f"ROC AUC: {roc_auc_score(y_test, test_probabilities):.4f}  (threshold {threshold:.2f})")
 print(classification_report(y_test, y_pred, target_names=labels, digits=4, zero_division=0))
 confusion_heatmap(confusion_matrix(y_test, y_pred), labels, title="Test set")
 plt.show()

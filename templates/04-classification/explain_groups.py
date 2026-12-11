@@ -83,9 +83,29 @@ from dskit.nlp import themes
 
 DEVICE = device.pick(CONFIG["DEVICE"], "xgboost")
 
-required_columns = [CONFIG["TEXT_COLUMN"]] if CONFIG["TEXT_COLUMN"] else CONFIG["FEATURES"]
-df = load_table(CONFIG["DATA"]).dropna(subset=required_columns).reset_index(drop=True)
-train_rows, new_rows = train_test_split(df, test_size=0.2, random_state=settings.SEED)
+required_columns = [CONFIG["TEXT_COLUMN"]] if CONFIG["TEXT_COLUMN"] else list(CONFIG["FEATURES"])
+if CONFIG["GROUP_COLUMN"]:
+    # A row with no group can neither teach the model nor check it.
+    required_columns.append(CONFIG["GROUP_COLUMN"])
+df = load_table(CONFIG["DATA"])
+n_loaded = len(df)
+df = df.dropna(subset=required_columns).reset_index(drop=True)
+print(f"{n_loaded - len(df):,} of {n_loaded:,} rows dropped for a gap in {required_columns}")
+
+group_labels = None
+if CONFIG["GROUP_COLUMN"]:
+    group_labels = df[CONFIG["GROUP_COLUMN"]].astype(str)
+    sizes = group_labels.value_counts()
+    if sizes.min() < 2:
+        raise ValueError(
+            f"These groups have one row each: {sizes[sizes < 2].index.tolist()}. "
+            "A group needs at least 2 rows, one to learn from and one to check. "
+            "Merge each into another group, or remove its row."
+        )
+# With a group column, each group keeps its share in both parts of the split.
+train_rows, new_rows = train_test_split(
+    df, test_size=0.2, stratify=group_labels, random_state=settings.SEED
+)
 
 if CONFIG["TEXT_COLUMN"]:
     x_train, vectorizer = themes.tfidf_features(train_rows[CONFIG["TEXT_COLUMN"]].astype(str))
@@ -103,10 +123,15 @@ if CONFIG["GROUP_COLUMN"]:
     groups = list(encoder.classes_)
 else:
     # Groups are learned on the training rows only, so the new rows stay unseen.
-    scaler = StandardScaler().fit(x_train)
+    if CONFIG["TEXT_COLUMN"]:
+        # Text features are already on one scale, and a sparse table cannot be centered.
+        cluster_train, cluster_new = x_train, x_new
+    else:
+        scaler = StandardScaler().fit(x_train)
+        cluster_train, cluster_new = scaler.transform(x_train), scaler.transform(x_new)
     kmeans = KMeans(n_clusters=CONFIG["N_GROUPS"], n_init=20, random_state=settings.SEED)
-    y_train = kmeans.fit_predict(scaler.transform(x_train))
-    y_new = kmeans.predict(scaler.transform(x_new))
+    y_train = kmeans.fit_predict(cluster_train)
+    y_new = kmeans.predict(cluster_new)
     groups = [f"group {i + 1}" for i in range(CONFIG["N_GROUPS"])]
 print(f"{len(train_rows):,} rows to learn from, {len(new_rows):,} new rows, {len(groups)} groups")
 

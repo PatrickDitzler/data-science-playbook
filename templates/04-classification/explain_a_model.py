@@ -96,9 +96,6 @@ from dskit.tabular.thresholds import ranking_scores
 plain_progress_bars()
 
 df = load_table(CONFIG["DATA"])
-# pandas "string" columns mark gaps with pd.NA, which scikit-learn cannot handle.
-text_columns = df.select_dtypes("string").columns
-df[text_columns] = df[text_columns].astype("str")
 df = df.dropna(subset=[CONFIG["TARGET"]])
 
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
@@ -129,7 +126,14 @@ display(compare_models(models, X_train, y_train, preprocessor, scoring="roc_auc"
 
 pipeline = make_pipeline(preprocessor, models[CONFIG["MODEL"]]).fit(X_train, y_train)
 test_scores = ranking_scores(y_test, pipeline.predict_proba(X_test)[:, 1])
-print(f"test ROC AUC {test_scores['roc_auc']:.3f}")
+dummy = make_pipeline(preprocessor, models["dummy"]).fit(X_train, y_train)
+dummy_scores = ranking_scores(y_test, dummy.predict_proba(X_test)[:, 1])
+print("test set, with the baseline first:")
+display(
+    pd.DataFrame({"dummy": dummy_scores, CONFIG["MODEL"]: test_scores})
+    .T[["roc_auc", "average_precision"]]
+    .round(3)
+)
 
 # %% [markdown]
 # ## Which inputs matter most overall (SHAP)
@@ -223,7 +227,9 @@ for i, first in enumerate(features):
             link = abs(X_train[first].corr(X_train[second], method="spearman"))
         else:
             method = "Cramer's V"
-            link = cramers_v(pd.crosstab(binned[first], binned[second]))
+            counts = pd.crosstab(binned[first], binned[second])
+            # A column left with one value cannot move with another, so its link is 0.
+            link = cramers_v(counts) if min(counts.shape) > 1 else 0.0
         pair_links.append({"pair": f"{first} and {second}", "method": method, "link": link})
 
 links = pd.DataFrame(pair_links, columns=["pair", "method", "link"])  # empty with one input

@@ -30,7 +30,8 @@
 #    guesses the average. It is the
 #    [baseline](../../docs/glossary.md#splitting-and-validation) every real model must
 #    beat.
-# 5. [Tune](../../docs/glossary.md#fitting) one model by trying a grid of settings.
+# 5. [Tune](../../docs/glossary.md#fitting) the model with the best cross-validated
+#    score by trying a grid of settings.
 # 6. Score the tuned model once on the test set and plot its errors
 #    ([residuals](../../docs/glossary.md#scores-for-predicting-numbers)).
 # 7. Optional: explain the tuned model with [SHAP](../../docs/glossary.md#fitting),
@@ -50,7 +51,7 @@ CONFIG = {
     "DATA": "diamonds",
     # The number column to predict.
     "TARGET": "price",
-    # Number columns to use as inputs.
+    # Number columns to use as inputs. Use [] if you have none.
     "NUMERIC": ["carat", "depth", "table", "x", "y", "z"],
     # Text columns whose values have no order, such as color or country.
     "CATEGORICAL": ["color"],
@@ -64,11 +65,20 @@ CONFIG = {
     # Drop slow ones (svr, random_forest) if a run takes too long. ridge and lasso use a
     # default strength (alpha), so tune it before you judge them.
     "MODELS": ["dummy", "linear", "random_forest", "hist_gb"],
-    # The model to tune, and the settings to try. Each key is a setting name of that
-    # model, and each list holds the values to try. Pick the model with the best
-    # cross-validated score in the comparison, not the best test score. A test score
+    # The model to tune. None tunes the model with the best cross-validated score in
+    # the comparison, so one run chooses the model and then uses the test set once.
+    # To choose by hand, name one of MODELS here before your first run. A test score
     # you saw before changing this no longer counts as a clean test.
-    "TUNE": ("hist_gb", {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31]}),
+    "TUNE": None,
+    # The settings to try for each model you might tune. Each key is a setting name of
+    # that model, and each list holds the values to try. A model with no entry here is
+    # fitted with its default settings.
+    "TUNE_GRIDS": {
+        "hist_gb": {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31]},
+        "random_forest": {"min_samples_leaf": [1, 5]},
+        "ridge": {"alpha": [0.1, 1.0, 10.0]},
+        "lasso": {"alpha": [0.1, 1.0, 10.0]},
+    },
     # The share of rows kept aside for the final test (0.2 = 20%). Raise it to 0.3 if
     # you have only a few hundred rows, so the test score is steadier.
     "TEST_SIZE": 0.2,
@@ -120,7 +130,8 @@ correlation_heatmap(train_rows[CONFIG["NUMERIC"] + [CONFIG["TARGET"]]])
 plt.show()
 
 # %%
-target_vs_feature_grid(CONFIG["TARGET"], train_rows, CONFIG["NUMERIC"], "numeric", num_cols=3)
+if CONFIG["NUMERIC"]:
+    target_vs_feature_grid(CONFIG["TARGET"], train_rows, CONFIG["NUMERIC"], "numeric", num_cols=3)
 text_columns = CONFIG["CATEGORICAL"] + ordinal_columns
 if text_columns:
     target_vs_feature_grid(CONFIG["TARGET"], train_rows, text_columns, "categorical", num_cols=3)
@@ -150,6 +161,10 @@ comparison
 # %% [markdown]
 # ## Tune one model and evaluate on the test set
 #
+# The model to tune is the real model with the best cross-validated score above, unless
+# you named one in `TUNE`. The test table puts the dummy first, so you can see how much
+# the tuned model gains on rows neither has seen.
+#
 # [MAE](../../docs/glossary.md#scores-for-predicting-numbers) (mean absolute error) is
 # the average miss, in the target's units. RMSE weighs big misses more.
 # [R²](../../docs/glossary.md#scores-for-predicting-numbers) is the share of the
@@ -158,7 +173,16 @@ comparison
 # funnel means the model misses a pattern.
 
 # %%
-model_name, search_space = CONFIG["TUNE"]
+real_models = [name for name in comparison.index if name != "dummy"]
+if not real_models:
+    raise ValueError(
+        "MODELS holds only the dummy, so there is no model to tune. "
+        "Add a real model to MODELS, such as 'linear'."
+    )
+# The comparison lists the best model first.
+model_name = CONFIG["TUNE"] or real_models[0]
+search_space = CONFIG["TUNE_GRIDS"].get(model_name, {})
+print("model to tune:", model_name)
 # The pipeline names its model step "model". FAST mode tries only the first value.
 grid = {}
 for setting, values in search_space.items():
@@ -169,7 +193,14 @@ search = tune(pipeline, grid, X_train, y_train)
 print("best parameters:", search.best_params_)
 
 y_pred = search.best_estimator_.predict(X_test)
-pd.DataFrame({"test": regression_report(y_test, y_pred)}).T
+# The baseline: always guess the training average.
+dummy = make_pipeline(preprocessor, regressors(["dummy"])["dummy"]).fit(X_train, y_train)
+pd.DataFrame(
+    {
+        "dummy (the average)": regression_report(y_test, dummy.predict(X_test)),
+        f"tuned {model_name}": regression_report(y_test, y_pred),
+    }
+).T
 
 # %%
 residual_plot(y_test, y_pred, title=f"Residuals: tuned {model_name}")
