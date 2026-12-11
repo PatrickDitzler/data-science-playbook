@@ -502,10 +502,10 @@ print(f"largest prediction difference after reload: {max_difference:.2e}")
 #   That cuts the network from 15,233 to 5,377 parameters, and on validation the PCA network is as safe and as accurate as the one-hot one.
 #   So the rule fixed in advance picks the smaller PCA network.
 # * **PCA saves little training time at this size.**
-#   Per epoch, the PCA network is a little faster (0.151 s against 0.163 s).
+#   Per epoch, the PCA network is a little faster (0.152 s against 0.168 s).
 #   With networks this small, much of the time goes on fixed overhead per batch, and the
 #   PCA network needs more epochs before early stopping (26 against 19).
-#   So in this run its total training time is longer (3.9 s against 3.1 s), though timings from a single run vary.
+#   So in this run its total training time is longer (4.0 s against 3.2 s), though timings from a single run vary.
 # * **Odor carries the answer.**
 #   A rule using odor alone is right on 98.5% of validation mushrooms, and a depth-3 decision
 #   tree reaches 98.7%.
