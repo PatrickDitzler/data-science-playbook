@@ -162,3 +162,7 @@ Each one says in its first sentence what it does and what it does not do.
 
 Examples: `examples/13-experimental/self-improving-loop`: a loop that proposes a change to a model's settings, keeps it if the validation score improves, and reports the gain on untouched test data.
 It is an automated search over settings, not a system that makes itself smarter.
+
+`examples/13-experimental/feedback-context-pipeline`: the feedback context pipeline is an experiment and a work in progress; its code and file formats may change without notice, and its results come from invented data.
+So far it invents feedback from six made-up tools, reads each tool's export into common records, and stores them in one SQLite file.
+Key functions: `dskit.feedback` (`synth`, `readers`, `store`).

@@ -122,4 +122,4 @@ Both the `.py` source and the finished `.ipynb` are in the repo.
 | 10 Model fine-tuning | [sentiment fine-tune](../examples/10-model-finetuning/sentiment-finetune), [LoRA instruction tuning](../examples/10-model-finetuning/lora-instruction-tuning) |
 | 11 Experiments | [experiment log](../examples/11-experiments/experiment-log) |
 | 12 Anomaly detection | [autoencoder anomalies](../examples/12-anomaly-detection/autoencoder-anomalies) |
-| 13 Experimental | [self-improving loop](../examples/13-experimental/self-improving-loop) |
+| 13 Experimental | [self-improving loop](../examples/13-experimental/self-improving-loop), [feedback context pipeline](../examples/13-experimental/feedback-context-pipeline) (an experiment and a work in progress on invented data; it may change without notice) |
