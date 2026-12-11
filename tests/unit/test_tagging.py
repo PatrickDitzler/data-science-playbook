@@ -76,6 +76,15 @@ def test_tag_saves_answers_and_reuses_them(tmp_path, taxonomy_path, monkeypatch)
     pd.testing.assert_frame_equal(first, again)
     tagging.tag(texts[:1], taxonomy_path, answers, "another model", ask=fake_ask)
     assert calls == [2, 1, 1]  # a new model does not reuse old answers
+    tagging.tag(texts[:1], taxonomy_path, answers, "m", ask=fake_ask, max_new_tokens=99)
+    assert calls == [2, 1, 1, 1]  # nor does a longer answer limit
+    tagging.tag(texts[:1], taxonomy_path, answers, "m", ask=fake_ask, device="cpu")
+    assert calls == [2, 1, 1, 1]  # the device does not change the answer
+    monkeypatch.setenv("DSKIT_LLM_BASE_URL", "http://localhost:8000/v1")
+    monkeypatch.setenv("DSKIT_LLM_MODEL", "m")
+    tagging.tag(texts[:1], taxonomy_path, answers, "m", ask=fake_ask)
+    assert calls == [2, 1, 1, 1, 1]  # nor does an endpoint
+    assert "localhost" not in answers.read_text(encoding="utf-8")
 
 
 def test_summarize_counts_format_failures_apart():

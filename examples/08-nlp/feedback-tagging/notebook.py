@@ -231,7 +231,7 @@ predicted_theme = {
 # not in the eval set, counting only how many answers could be read, with no labels.
 # This prompt gave 5 readable answers of 30. One format gave 23, but only because the
 # model copied its example answer word for word, and the other two gave 1 and 0. So the
-# first prompt stayed.
+# first prompt stayed. Those checks were run by hand and are not part of this notebook.
 #
 # Before any text goes into a prompt, `tagging.build_prompt` masks email addresses,
 # links, and phone numbers. With a hosted model set (see "Use another model"), that
@@ -347,7 +347,9 @@ example_misses.assign(text=example_misses["text"].map(lambda text: tagging.excer
 # Both models tag the sample. The word-count model now learns from all 100 labeled
 # items. The counts, the monthly shares, and the examples then come from whichever
 # model had the higher subcategory accuracy in Step 6. Its tags carry its errors, so
-# read them next to its scores.
+# read them next to its scores. In Step 6 the word-count model was no better than
+# always guessing the most common theme, so its theme counts and monthly theme shares
+# say little.
 
 # %%
 per_month = settings.pick(5, 40)
@@ -380,6 +382,8 @@ chosen = word_tags if winner == "TF-IDF + logistic regression" else chat_tags
 tagged = pd.concat([sample, chosen[["theme", "subcategory"]]], axis=1)
 tagged["month"] = tagged["created_at"].dt.to_period("M")
 print(f"counts below come from: {winner}")
+theme_share = 100 * tagged["theme"].value_counts(normalize=True)
+print("share of the sample in each theme (%):", theme_share.round(1).to_dict())
 tagging.summarize(tagged)
 
 # %%
@@ -429,14 +433,15 @@ examples.assign(text=examples["text"].map(lambda text: tagging.excerpt(text, 120
 # masked. Its answers are saved under its own model name, so they never mix with the
 # local model's. Keep the eval set, the metric, and the bar as they are, and read the
 # new misses. The committed results come from the local model only, and the metrics
-# file is only written for it.
+# file is only written for it. The notebook still needs the optional `finetune` group
+# installed, because its first cells check for it and pick a device.
 
 # %% [markdown]
 # ## Save the metrics
 
 # %%
 metrics = {
-    "model": MODEL,
+    "model": MODEL if llm.endpoint() is None else llm.describe(MODEL),
     "items": len(eval_set),
     **{
         name.split(" ")[0].lower().replace("tf-idf", "tfidf"): {
@@ -469,8 +474,8 @@ print(json.dumps(metrics, indent=2))
 #   failures. It gets the theme right for 7 items (95% interval 3.4% to 13.7%) and the
 #   subcategory for 4 (1.6% to 9.8%). Always guessing the most common theme gets 64.
 # * **Most answers copy the prompt back.** Of the chat model's 96 misses, 78 repeat the
-#   list of themes, 3 repeat the feedback or the answer template, and 2 use names that
-#   are not in the list. Its 17 readable answers all say "chat views and sessions", so
+#   list of themes, 3 repeat the feedback or the answer template, 2 use names that are
+#   not in the list, and 13 are readable but name the wrong subcategory. Its 17 readable answers all say "chat views and sessions", so
 #   even its well-formed answers do not follow the feedback (theme right for 41.2% of
 #   them).
 # * **The word-count model wins, but only on subcategories.** TF-IDF plus logistic
@@ -481,9 +486,10 @@ print(json.dumps(metrics, indent=2))
 #   alone (McNemar p = 1.5e-11 and 1.4e-17).
 # * **Its counts are not fit to plan with yet.** On the sample of 480 issues, it puts
 #   46.2% in agent tools, 39.2% in chat views and sessions, 9.2% in models and access,
-#   and 3.5% in chat answers, and almost nothing elsewhere. In the eval set, the AI
-#   theme holds 64 of 100 items. So the model mostly predicts the largest subcategories,
-#   and the counts overstate them. The "other" share is 1.0%, too small to judge.
+#   and 3.5% in chat answers, and almost nothing elsewhere. That is 98.1% in the AI
+#   theme, against 64 of 100 items in the eval set, and chat answers holds 10 of those
+#   100. So the counts overstate the AI theme as a whole and misjudge the split inside
+#   it. The "other" share is 1.0%, too small to judge.
 # * **The chat model fails the same way on the sample.** 409 of its 480 answers (85.2%)
 #   are format failures.
 #

@@ -13,7 +13,7 @@ Hosted models are not yet tested: the code can call one with three settings, but
 - How to ask a chat model for an answer a program can read, and count format failures apart from wrong answers.
 - How to score theme and subcategory accuracy with intervals, against a majority-class baseline and a cross-validated TF-IDF model.
 - How to save every answer under a hash of the text, the taxonomy, and the model name, so a long run can stop and resume.
-- How to turn tags into counts by theme, by source, and by month, with example quotes and links.
+- How to turn tags into counts by theme, by source, and by month, with example excerpts and links.
 
 ## Result
 **The small chat model cannot do this task: 83 of its 100 answers are format failures, and it gets 7 themes and 4 subcategories right.**

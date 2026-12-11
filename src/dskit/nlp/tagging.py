@@ -115,12 +115,19 @@ def tag(
     """Return one row per text: the raw answer, the parsed tags, and ``format_failure``.
 
     Answers already in ``answers_path`` are reused. New ones are added to it after every
-    batch, so a stopped run loses at most one batch. The key includes the model name
-    that :func:`dskit.llm.describe` reports, so a hosted model never reuses local answers.
+    batch, so a stopped run loses at most one batch. The key also holds the model name
+    that :func:`dskit.llm.describe` reports, a hash of the endpoint address if one is set,
+    and the answer options other than ``device``. So a hosted model, another endpoint, or
+    a longer answer limit never reuses old answers.
     """
     taxonomy = load_taxonomy(taxonomy_path)
     answers_path = Path(answers_path)
     name = llm.describe(model)
+    found = llm.endpoint()
+    if found:  # the address can name a private server, so only its hash is kept
+        name += " at " + hashlib.sha256(found["base_url"].encode()).hexdigest()[:8]
+    options = sorted((key, value) for key, value in ask_options.items() if key != "device")
+    name += f" {options}" if options else ""
     prompts = [build_prompt(text, taxonomy, max_chars) for text in texts]
     keys = [answer_key(prompt, taxonomy_path, name) for prompt in prompts]
     saved = {}
