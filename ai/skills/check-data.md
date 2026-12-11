@@ -18,6 +18,8 @@ Its numbers mean nothing.
 ## Checks
 Ask the user for the target column if it is not obvious.
 Do not guess.
+If a model will be trained, set the test rows aside first.
+Run checks 2, 6, 7, and 9 on the training rows only.
 1. Size: rows and columns (`data_quality(df)`), and rows per class of the target.
 2. Missing values: `missing_table(df)`. Flag columns over 30% missing, and the target if any of it is missing.
 3. Duplicates: exact duplicate rows, and duplicate IDs (`df[id].duplicated().sum()`).
@@ -34,7 +36,7 @@ A short table, then a verdict:
 | Check | Result | Status |
 |---|---|---|
 | Size | 1,470 rows, 35 columns | OK |
-| Missing values | `income` 12% missing | Fix first |
+| Missing values | `income` 42% missing | Fix first |
 
 **Verdict: GO** or **FIX FIRST**.
 List the fixes, most important first.

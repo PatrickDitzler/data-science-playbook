@@ -9,8 +9,11 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "ipykernel",
+    "jupytext",
     "lime",
     "matplotlib",
+    "nbclient",
     "numpy",
     "openpyxl",
     "pandas",
@@ -43,9 +46,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "ipykernel",
-    "jupytext",
-    "nbclient",
     "poethepoet",
     "pytest",
     "pytest-xdist",

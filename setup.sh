@@ -24,14 +24,19 @@ check_tool() {
     echo "MISSING  $name. $purpose"
     echo "         The official install command is: $install"
     read -r -p "Install it now? (y/n) " answer
-    if [ "$answer" != "y" ]; then echo "Install $name, then run this script again."; exit 1; fi
+    case "$answer" in
+        y|Y|yes) ;;
+        *) echo "Install $name, then run this script again."; exit 1 ;;
+    esac
     sh -c "$install"
-    installed=1
     # The uv installer updates PATH only for new terminals. Add its folder here so this one finds uv.
     export PATH="$HOME/.local/bin:$PATH"
     if ! command -v "$name" >/dev/null 2>&1; then
-        echo "$name is installed. Open a new terminal and run this script again."; exit 1
+        # The install command can fail without an error code, for example when curl is missing.
+        echo "$name is still not found. If the install printed an error above, fix that first"
+        echo "(the command needs curl). Then open a new terminal and run this script again."; exit 1
     fi
+    installed=1
 }
 
 installed=0
@@ -56,6 +61,7 @@ if ! uv sync --inexact --locked "${extras[@]}"; then
 fi
 
 if [ "$gpu" = 1 ]; then
+    venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
     echo
     if [ "$(uname)" = "Darwin" ]; then
         echo "GPU on a Mac: PyTorch already uses the Mac's GPU (MPS)."
@@ -63,17 +69,16 @@ if [ "$gpu" = 1 ]; then
     elif ! command -v nvidia-smi >/dev/null 2>&1; then
         echo "No NVIDIA GPU found, so everything runs on the CPU. That always works."
         echo "Another GPU (AMD, Intel)? Open https://pytorch.org/get-started/locally/, pick Pip,"
-        echo "Linux and your GPU, and run its command as: uv pip install --python .venv ..."
+        echo "Linux, and your GPU, and run its command as: uv pip install --python $venv ..."
         echo "Running this setup script again puts the standard build back."
     else
         # On Linux the locked PyTorch and XGBoost already include NVIDIA GPU support.
         # TensorFlow adds its GPU libraries with the [and-cuda] extra (tensorflow.org/install/pip).
-        venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
         tf_version=$(uv run --no-sync python -c "from importlib.metadata import version; print(version('tensorflow'))")
         echo "Adding the GPU libraries for TensorFlow $tf_version..."
         if uv pip install --python "$venv" "tensorflow[and-cuda]==$tf_version"; then
             echo "GPU builds installed. uv.lock does not list these extra GPU libraries."
-            echo "To go back to the CPU setup, delete the .venv folder and run this script again."
+            echo "To go back to the CPU setup, delete the $venv folder and run this script again."
         else
             echo "The GPU install failed. The CPU setup still works. Read the message above."
         fi

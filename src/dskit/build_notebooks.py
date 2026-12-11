@@ -40,7 +40,7 @@ def scrub_metadata(notebook) -> None:
             output.get("metadata", {}).pop("execution", None)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
@@ -50,14 +50,16 @@ def main() -> int:
     parser.add_argument(
         "--fast", action="store_true", help="build in FAST mode (DSKIT_FAST=1) to check it runs"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     os.environ["DSKIT_BUILD"] = "1"  # the kernels inherit it; see the module docstring
     problems = []
+    matched = 0
     for source in nbrun.notebook_sources():
         relative = source.relative_to(settings.ROOT).as_posix()
         if args.only not in relative:
             continue
+        matched += 1
         missing = nbrun.missing_optional(source)
         if missing:
             problems.append(f"{relative}: extra not installed {missing}")
@@ -74,6 +76,11 @@ def main() -> int:
         target = source.with_suffix(".ipynb")
         target.write_text(text, encoding="utf-8", newline="\n")
         print(f"  wrote {target.relative_to(settings.ROOT).as_posix()} in {result.seconds:.0f}s")
+    if not matched:
+        problems.append(
+            f"no notebook path contains {args.only!r}, so nothing was built. Check the "
+            "spelling against the folder names in templates/ and examples/."
+        )
     for problem in problems:
         print("PROBLEM", problem)
     return 1 if problems else 0

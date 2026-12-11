@@ -9,7 +9,7 @@ The table says what each stage is for, and where this playbook helps with it.
 |---|---|---|
 | 1. Frame | Agree on the decision, its owner, the metric, and the bar, before any data. | [Decision brief](../templates/decision_brief.md), [A/B test plan](../templates/02-statistics/ab_test.py) (sample size before the test starts) |
 | 2. Get data | Find and load the data, check what it covers, and keep personal data safe. | [Bring your own data](templates.md#bring-your-own-data), [data sources](data-sources.md), [responsible data](responsible-data.md) |
-| 3. Explore | Clean, join, summarize, and plot, check whether a difference is real, and find odd rows. | Sections 01, 02, and 12 below |
+| 3. Explore | Clean, join, summarize, and plot, check whether a difference is real, and find odd rows. For a model, set the test rows aside first. | Sections 01, 02, and 12 below |
 | 4. Model | Fit a model and beat a simple baseline, one change at a time. | Sections 03 to 11 below |
 | 5. Evaluate | Score once on held-out data, with an interval, and read the misses. | Section 11 below, [pitfalls](pitfalls.md), [explaining models](explaining-models.md), [LLM eval first](../examples/08-nlp/llm-eval-first/README.md), [A/B test planning](../examples/02-statistics/hypothesis-testing-cookbook/README.md) |
 | 6. Ship | Hand the model over with a model card and an owner. | [After the notebook](after-the-notebook.md#hand-it-over), [model card](../templates/model_card.md) |
@@ -166,4 +166,5 @@ It is an automated search over settings, not a system that makes itself smarter.
 `examples/13-experimental/feedback-context-pipeline`: the feedback context pipeline is an experiment and a work in progress; its code and file formats may change without notice, and its results come from invented data.
 So far it invents feedback from six made-up tools, with text made hard on purpose, reads each tool's export into common records, and stores them in one SQLite file.
 It then cleans the records by source type, splits them into passages, marks the passages that state something, and measures each step against the planted truth.
+It tags every passage through several channels, from word counts to chat models, rolls the tags up to items, and compares the channels on accuracy, cost, and time; the channels that need keys have not been run.
 Key functions: `dskit.feedback` (`synth`, `readers`, `store`, `clean`, `signal`, `score`).

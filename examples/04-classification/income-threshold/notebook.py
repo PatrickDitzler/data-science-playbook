@@ -95,7 +95,7 @@ adults.info()
 
 # %%
 X_train, X_test, y_train, y_test = train_test_split(
-    adults.drop(columns="class"), adults["class"], test_size=0.20, random_state=42
+    adults.drop(columns="class"), adults["class"], test_size=0.20, random_state=settings.SEED
 )
 train = X_train.join(y_train)
 print(f"train: {len(X_train):,} people, test: {len(X_test):,} people")
@@ -165,8 +165,14 @@ pd.DataFrame(
 # %% [markdown]
 # ## Prepare features
 #
-# Capital gains and capital losses are two sides of the same thing. So a custom step
-# replaces them with one net figure, `capital_net = capital_gain - capital_loss`.
+# A custom step shows how to add a feature of your own. It replaces capital gains and
+# capital losses with one net figure, `capital_net = capital_gain - capital_loss`.
+#
+# Netting looks natural, but it has a cost here. In the table above, people with a
+# capital loss are high earners about twice as often as people in general. So a loss
+# marks a wealthier person, as a gain does. A net figure makes a straight-line model
+# treat a loss as the opposite of a gain. The model comparison below measures what that
+# costs.
 #
 # A plain function does this. The imputer hands it a table with column names, so it
 # picks the two columns by name.
@@ -226,13 +232,16 @@ print("prepared training matrix:", preprocessing.fit_transform(X_train).shape)
 cv_folds = settings.pick(2, 3)
 models = {
     "Majority class": DummyClassifier(),
-    "Logistic regression": LogisticRegression(random_state=42, max_iter=1000),
-    "SGD classifier": SGDClassifier(random_state=42),
+    "Logistic regression": LogisticRegression(random_state=settings.SEED, max_iter=1000),
+    "SGD classifier": SGDClassifier(random_state=settings.SEED),
     # Leaves of at least 20 people stop the forest memorizing the training rows
     "Random forest": RandomForestClassifier(
-        n_estimators=settings.pick(50, 100), min_samples_leaf=20, random_state=42, n_jobs=4
+        n_estimators=settings.pick(50, 100),
+        min_samples_leaf=20,
+        random_state=settings.SEED,
+        n_jobs=4,
     ),
-    "Gradient boosting": HistGradientBoostingClassifier(random_state=42),
+    "Gradient boosting": HistGradientBoostingClassifier(random_state=settings.SEED),
 }
 
 cv_accuracy = compare_models(models, X_train, y_train, preprocessing, cv=cv_folds,
@@ -251,6 +260,44 @@ pd.DataFrame(
 ).sort_values("CV ROC AUC", ascending=False)
 
 # %% [markdown]
+# ### What netting costs
+#
+# The same logistic regression, with capital gain and capital loss kept as two columns,
+# is cross-validated on the same folds.
+
+# %%
+preprocessing_apart = ColumnTransformer(
+    [
+        ("numbers", make_pipeline(SimpleImputer(strategy="mean"), StandardScaler()), number_cols),
+        ("text", make_pipeline(
+            SimpleImputer(strategy="most_frequent"),
+            OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+        ), text_cols),
+    ]
+)  # fmt: skip
+apart_name = "Logistic regression, gain and loss kept apart"
+apart_models = {apart_name: LogisticRegression(random_state=settings.SEED, max_iter=1000)}
+cv_auc_apart = compare_models(apart_models, X_train, y_train, preprocessing_apart, cv=cv_folds,
+                              scoring="roc_auc")  # fmt: skip
+netting = pd.concat(
+    [
+        cv_auc.loc[["Logistic regression"]].rename(
+            index={"Logistic regression": "Logistic regression, netted"}
+        ),
+        cv_auc_apart,
+    ]
+)
+netting_cost = cv_auc_apart.loc[apart_name, "mean"] - cv_auc.loc["Logistic regression", "mean"]
+print(f"ROC AUC lost by netting: {netting_cost:.4f}")
+netting
+
+# %% [markdown]
+# Kept apart, the logistic regression scores about 0.904, against 0.898 netted. Netting
+# costs about 0.006 ROC AUC, a gap of about two fold standard deviations, because
+# people with losses also tend to earn more. The rest of the notebook keeps the netted
+# pipeline as its example of a custom step, so its logistic numbers sit a little below
+# what the model could reach. The order of the models does not change.
+#
 # From here on you use the logistic regression, because each coefficient shows how one
 # input moves the prediction. Gradient boosting stays alongside as the strongest rival.
 #
@@ -259,8 +306,12 @@ pd.DataFrame(
 # validation set for choosing the threshold.
 
 # %%
-logistic_pipeline = make_pipeline(preprocessing, LogisticRegression(random_state=42, max_iter=1000))
-boosting_pipeline = make_pipeline(preprocessing, HistGradientBoostingClassifier(random_state=42))
+logistic_pipeline = make_pipeline(
+    preprocessing, LogisticRegression(random_state=settings.SEED, max_iter=1000)
+)
+boosting_pipeline = make_pipeline(
+    preprocessing, HistGradientBoostingClassifier(random_state=settings.SEED)
+)
 
 oof_labels = cross_val_predict(logistic_pipeline, X_train, y_train, cv=cv_folds)
 
@@ -525,7 +576,7 @@ def push_plot(table, value, label, title, ax):
 
 
 explain_columns = number_cols + text_cols
-explain_X = X_test[explain_columns].sample(n=settings.pick(40, 200), random_state=42)
+explain_X = X_test[explain_columns].sample(n=settings.pick(40, 200), random_state=settings.SEED)
 # One permutation per row keeps this to seconds. Seed 0 also picks the 100 background people.
 shap_result = shap_values_for(
     logistic_pipeline, explain_X, background=X_train[explain_columns], seed=0
@@ -582,7 +633,7 @@ print(f"base value over {len(runs)} seeds: {bases.min():.3f} to {bases.max():.3f
 
 permutation = permutation_importance(logistic_pipeline, X_test[explain_columns], y_test,
                                      scoring="roc_auc", n_repeats=settings.pick(2, 5),
-                                     random_state=42)  # fmt: skip
+                                     random_state=settings.SEED)  # fmt: skip
 perm_rank = pd.DataFrame(
     {
         "feature": explain_columns,
@@ -735,9 +786,14 @@ pd.DataFrame(summary).set_index("person").round(3)
 # * **SHAP gives relationship, sex, and age more weight than permutation does.** Each
 #   gets over twice the share of SHAP credit as of AUC drop. Sex, for example, gets
 #   0.0677 against 0.0260.
-# * **Shuffling capital loss alone barely matters.** It has a negative AUC drop
-#   (-0.0021) but SHAP credit 0.0045. The model only sees capital_net, so capital loss
-#   on its own carries little.
+# * **Netting capital gain and loss costs the logistic model about 0.006 ROC AUC.**
+#   Cross-validated, it scores 0.898 netted and 0.904 with the two kept apart, a gap of
+#   about two fold standard deviations. People with a capital loss tend to earn more,
+#   but the net figure counts a loss as the opposite of a gain.
+# * **The model's use of capital loss makes its ranking slightly worse.** Shuffling
+#   capital loss gives a negative AUC drop (-0.0021): the ranking improves a little
+#   when the column is scrambled. That is the cost of netting showing up on the test
+#   set, not a sign that capital loss carries little.
 # * **SHAP and LIME agree on direction, not on size.** They share two of their top three
 #   inputs (0.667) for two of the three people, and one (0.333) for the lowest score. On
 #   SHAP's top five inputs, LIME pushes the same way every time (sign agreement 1.0).

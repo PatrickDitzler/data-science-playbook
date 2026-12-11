@@ -29,9 +29,9 @@ from dskit.nlp.themes import mask_contact_details
 
 OTHER = "other"
 COLUMNS = ("theme", "subcategory", "definition")
-#: What the feedback is about, as the prompts say it. Pass ``subject`` for other feedback.
-SUBJECT = "a code editor"
-PROMPT = """Sort this feedback about {subject} into one theme and one subcategory.
+#: What the feedback is about, as the prompts say it. Pass ``about`` for other feedback.
+ABOUT = "a code editor"
+PROMPT = """Sort this feedback about {about} into one theme and one subcategory.
 
 Choose from this list. Each line is: theme | subcategory: what it covers.
 {options}
@@ -43,9 +43,9 @@ Theme: <theme>
 Subcategory: <subcategory>
 Quote: <a few words copied from the feedback>"""
 _LINE = re.compile(r"^\W*(theme|subcategory|quote)\W*:\s*(.*?)\s*$", re.IGNORECASE)
-THEME_QUESTION = "Which theme best describes this feedback about {subject}?"
+THEME_QUESTION = "Which theme best describes this feedback about {about}?"
 SUBCATEGORY_QUESTION = (
-    "Which subcategory of the theme '{theme}' best describes this feedback about {subject}?"
+    "Which subcategory of the theme '{theme}' best describes this feedback about {about}?"
 )
 
 
@@ -75,17 +75,17 @@ def excerpt(text: str, max_chars: int = 250) -> str:
 
 
 def build_prompt(
-    text: str, taxonomy: pd.DataFrame, max_chars: int = 250, subject: str = SUBJECT
+    text: str, taxonomy: pd.DataFrame, max_chars: int = 250, about: str = ABOUT
 ) -> str:
     """Return the prompt for one item: the list, the masked excerpt, and the answer format.
 
-    ``subject`` says what the feedback is about, such as ``"a bank's phone app"``.
+    ``about`` names what the feedback is about, as in "Sort this feedback about ...".
     """
     options = "\n".join(
         f"{row.theme} | {row.subcategory}: {row.definition}" for row in taxonomy.itertuples()
     )
     return PROMPT.format(
-        subject=subject, options=options, text=excerpt(mask_contact_details(text), max_chars)
+        about=about, options=options, text=excerpt(mask_contact_details(text), max_chars)
     )
 
 
@@ -132,7 +132,7 @@ def decide_pair(
     taxonomy: pd.DataFrame,
     decide: Callable[..., dict],
     *,
-    subject: str = SUBJECT,
+    about: str = ABOUT,
     **found,
 ) -> dict:
     """Ask a decisions model for the theme, then for a subcategory of that theme only.
@@ -140,13 +140,13 @@ def decide_pair(
     A theme's options are described by its subcategories' definitions. A theme with one
     subcategory, such as "other", needs no second question. ``cost`` and ``input_tokens``
     add up both questions, and are None when the service did not report them.
-    ``subject`` says what the feedback is about.
+    ``about`` says what the feedback is about.
     """
     themes = {
         theme: "; ".join(f"{row.subcategory}: {row.definition}" for row in rows.itertuples())
         for theme, rows in taxonomy.groupby("theme", sort=False)
     }
-    first = decide(text, THEME_QUESTION.format(subject=subject), themes, **found)
+    first = decide(text, THEME_QUESTION.format(about=about), themes, **found)
     result = {
         "theme": first["choice"],
         "subcategory": None,
@@ -164,7 +164,7 @@ def decide_pair(
         return {**result, "subcategory": only, "subcategory_probabilities": {only: 1.0}}
     second = decide(
         text,
-        SUBCATEGORY_QUESTION.format(theme=first["choice"], subject=subject),
+        SUBCATEGORY_QUESTION.format(theme=first["choice"], about=about),
         dict(zip(subs["subcategory"], subs["definition"], strict=True)),
         **found,
     )
@@ -205,7 +205,7 @@ def tag(
     backend: str = "chat",
     batch_size: int = 16,
     max_chars: int = 250,
-    subject: str = SUBJECT,
+    about: str = ABOUT,
     ask: Callable[..., list[str]] = llm.ask,
     decide: Callable[..., dict] = decisions.decide,
     **ask_options,
@@ -215,14 +215,14 @@ def tag(
     ``backend`` is ``"chat"`` (``model`` and ``ask_options`` go to ``ask``) or
     ``"decisions"`` (the settings in :mod:`dskit.decisions` choose the model). With
     ``"decisions"`` the rows also hold ``confidence`` and ``cost``, and the saved answer
-    is JSON that keeps both questions' probabilities and the cost. ``subject`` says what
+    is JSON that keeps both questions' probabilities and the cost. ``about`` says what
     the feedback is about. The default is a code editor, so pass your own for other feedback.
 
     Answers already in ``answers_path`` are reused. New ones are added to it after every
     batch, so a stopped run loses at most one batch. The key also holds the model name,
     a hash of the endpoint address if one is set, and the chat answer options other than
     ``device``. So another model, another endpoint, or a longer answer limit never reuses
-    old answers. The subject is part of every question, so another subject does not either.
+    old answers. ``about`` is part of every question, so another ``about`` does not either.
     The local chat model is loaded once for the whole run, and only if an answer is missing.
     """
     taxonomy = load_taxonomy(taxonomy_path)
@@ -234,7 +234,7 @@ def tag(
             name += " at " + _short_hash(found["base_url"])
         options = sorted((key, value) for key, value in ask_options.items() if key != "device")
         name += f" {options}" if options else ""
-        inputs = [build_prompt(text, taxonomy, max_chars, subject) for text in texts]
+        inputs = [build_prompt(text, taxonomy, max_chars, about) for text in texts]
         key_texts = inputs
         read = parse_answer
         # Without this, the default ``ask`` would load the local model again for every batch.
@@ -257,15 +257,15 @@ def tag(
         name = decisions.describe() + " at " + _short_hash(found["base_url"])
         inputs = [excerpt(mask_contact_details(text), max_chars) for text in texts]
         questions = [
-            THEME_QUESTION.format(subject=subject),
-            SUBCATEGORY_QUESTION.format(theme="{theme}", subject=subject),
+            THEME_QUESTION.format(about=about),
+            SUBCATEGORY_QUESTION.format(theme="{theme}", about=about),
         ]
         key_texts = [json.dumps([*questions, text]) for text in inputs]
         read = parse_decision
 
         def answer(batch: list[str]) -> list[str]:
             return [
-                json.dumps(decide_pair(text, taxonomy, decide, subject=subject, **found))
+                json.dumps(decide_pair(text, taxonomy, decide, about=about, **found))
                 for text in batch
             ]
 

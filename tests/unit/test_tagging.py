@@ -55,7 +55,7 @@ def test_the_subject_of_the_feedback_can_be_set(taxonomy_path):
         "Sort this feedback about a code editor into one theme and one subcategory."
     )
     assert "about a bank's phone app into" in tagging.build_prompt(
-        "slow", table, subject="a bank's phone app"
+        "slow", table, about="a bank's phone app"
     )
     asked = []
 
@@ -69,7 +69,7 @@ def test_the_subject_of_the_feedback_can_be_set(taxonomy_path):
         "Which subcategory of the theme 'Editor' best describes this feedback about a code editor?",
     ]
     asked.clear()
-    tagging.decide_pair("tabs close", table, spy, subject="a bank's phone app")
+    tagging.decide_pair("tabs close", table, spy, about="a bank's phone app")
     assert all(question.endswith("about a bank's phone app?") for question in asked)
 
 
@@ -97,7 +97,7 @@ def test_the_default_subject_keeps_the_saved_decisions_keys(tmp_path, taxonomy_p
     assert pd.read_csv(answers)["key"].tolist() == [old_key]
     tagging.tag(
         ["the shell hangs"], taxonomy_path, answers, backend="decisions", decide=fake_decide,
-        subject="a bank's phone app",
+        about="a bank's phone app",
     )  # fmt: skip
     assert len(pd.read_csv(answers)) == 2  # another subject is another question
 

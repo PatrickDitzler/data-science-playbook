@@ -17,12 +17,13 @@ Installing uv with pip first means the setup asks no questions, and every later 
 !git clone <repository-url> data-science-playbook
 %cd data-science-playbook
 !pip install -q uv
-!bash setup.sh --gpu
+!bash setup.sh
 !uv run dskit new 03-regression/tabular_regression my-project
 !uv run dskit run projects/my-project/tabular_regression.py
 ```
 
-Leave out `--gpu` if the machine has no GPU.
+This template uses scikit-learn, which runs on the CPU, so the standard setup is enough.
+For a template that trains a neural network on the machine's GPU, run `bash setup.sh --gpu` instead.
 
 **Getting results back.**
 The executed notebook is saved next to the `.py` file.

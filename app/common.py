@@ -7,6 +7,7 @@ PyTorch. Each one trains in seconds on first use, then Streamlit keeps it in mem
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -41,7 +42,8 @@ def data_source(name: str) -> str:
     if not settings.FAST and entry.is_cached() and not is_stand_in(frame):
         return f"Data: the full dataset, {rows:,} rows, saved on this computer in data/raw."
 
-    kind = "stand-in data with the same columns" if is_stand_in(frame) else "a small sample"
+    # The shared sample can be the whole dataset, so it is not called small here.
+    kind = "stand-in data with the same columns" if is_stand_in(frame) else "the shared sample"
     how_to_get = (
         "The full data may not be shared, so bring your own copy (see docs/data-sources.md)."
         if entry.kind == "local"
@@ -88,6 +90,10 @@ def train_survival_model():
     held_out_accuracy = cross_val_score(model, X, y, cv=5, scoring="accuracy").mean()
     model.fit(X, y)
     model.held_out_accuracy_ = held_out_accuracy
+    # The baseline: always guess the more common outcome.
+    survived_share = float(y.mean())
+    model.baseline_guess_ = "survived" if survived_share > 0.5 else "did not survive"
+    model.baseline_accuracy_ = max(survived_share, 1 - survived_share)
     return model
 
 
@@ -124,8 +130,12 @@ BACKGROUND_ROWS = 100
 
 @st.cache_data(show_spinner=False)
 def survival_background() -> pd.DataFrame:
-    """Return a fixed sample of passengers with a known age: SHAP's typical passengers."""
-    passengers = survival_inputs(dataset("titanic")).dropna()
+    """Return a fixed sample of passengers: SHAP's typical passengers.
+
+    Passengers with no recorded age stay in, because the model fills that gap itself.
+    Dropping them would move SHAP's average away from the model's average.
+    """
+    passengers = survival_inputs(dataset("titanic"))
     rows = min(len(passengers), BACKGROUND_ROWS)
     return passengers.sample(rows, random_state=settings.SEED).reset_index(drop=True)
 
@@ -204,6 +214,16 @@ def income_model():
 
 # Sentiment model
 
+LINE_BREAK_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
+
+
+def clean_review(text: str) -> str:
+    """Return a review in lower case, with HTML line-break tags replaced by a space.
+
+    Many reviews hold ``<br />`` tags. Left in, "br" becomes a word the model weighs.
+    """
+    return LINE_BREAK_TAG.sub(" ", text).lower()
+
 
 def train_sentiment_model():
     """Train and return TF-IDF plus logistic regression on movie reviews, a standard method.
@@ -223,7 +243,12 @@ def train_sentiment_model():
 
     model = Pipeline(
         [
-            ("tfidf", TfidfVectorizer(min_df=2, ngram_range=(1, 2), sublinear_tf=True)),
+            (
+                "tfidf",
+                TfidfVectorizer(
+                    preprocessor=clean_review, min_df=2, ngram_range=(1, 2), sublinear_tf=True
+                ),
+            ),
             ("model", LogisticRegression(max_iter=2000, C=4.0)),
         ]
     )
@@ -232,6 +257,9 @@ def train_sentiment_model():
     model.n_reviews_ = len(train)  # the page says how many reviews the model learned from
     model.n_test_ = len(test)
     model.test_accuracy_ = model.score(test["text"].astype(str), test["label"].astype(int))
+    # The baseline: always guess the label that is more common in the training reviews.
+    common_label = int(train["label"].astype(int).mean() > 0.5)
+    model.baseline_accuracy_ = float((test["label"].astype(int) == common_label).mean())
     return model
 
 

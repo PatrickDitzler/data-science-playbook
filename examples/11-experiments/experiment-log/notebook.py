@@ -205,14 +205,14 @@ print(f"best test accuracy of any try: {table['test accuracy'].max():.4f} "
 #
 # One validation set is one draw of luck. So draw 500 validation sets of 1,000 rows from
 # the pool, and for each one choose the best of n tries, picked at random from the log.
-# Then compare the chosen try's score on its 1,000 rows with its score on the whole pool
-# of 10,000 rows, a far steadier yardstick. The average gap is the optimism that
-# choosing adds. With 1 try there is no choice, so the gap should be about 0.
+# Then compare the chosen try's score on its 1,000 rows with its score on the other
+# 9,000 pool rows, a far steadier yardstick that shares no row with the draw. The
+# average gap is the optimism that choosing adds. With 1 try there is no choice, so the
+# gap should be about 0.
 
 # %%
 names = list(table.index)
 pool_correct = {name: pool_preds[name] == y_pool.to_numpy() for name in names}
-pool_accuracy = {name: correct.mean() for name, correct in pool_correct.items()}
 test_accuracy = table["test accuracy"]
 rows = []
 for n_tries in [1, 2, 5, 10, len(names)]:
@@ -222,7 +222,10 @@ for n_tries in [1, 2, 5, 10, len(names)]:
         candidates = rng.choice(names, size=n_tries, replace=False)
         scores = {name: pool_correct[name][draw_rows].mean() for name in candidates}
         pick = max(scores, key=scores.get)
-        gaps.append(scores[pick] - pool_accuracy[pick])
+        # Score the pick on the pool rows outside the draw, so the yardstick is independent.
+        outside = np.ones(len(X_pool), dtype=bool)
+        outside[draw_rows] = False
+        gaps.append(scores[pick] - pool_correct[pick][outside].mean())
         picked_test.append(test_accuracy[pick])
     rows.append({"tries to choose from": n_tries, "optimism (average)": np.mean(gaps),
                  "test accuracy of the pick (average)": np.mean(picked_test)})  # fmt: skip
@@ -261,7 +264,7 @@ best_of_many(chosen_test, n_val, tries=(1, 2, 5, 10, len(names))).round(4)
 #   whose scores differ by a few rows in 1,000, the order is mostly luck.
 # * **Choosing flatters the score, and the flattery grows with the number of tries.** Over
 #   500 fresh validation sets, choosing from 1 try flatters it by 0.0001 on average, and
-#   choosing from all 37 by 0.0061. Choosing still helps: the pick's test accuracy rises
+#   choosing from all 37 by 0.0068. Choosing still helps: the pick's test accuracy rises
 #   from 0.8525 with no choice to 0.8695.
 # * **Near-copies share their luck.** If 37 equally good tries had independent luck, the
 #   best would be flattered by 0.0221. The real tries flatter less, because many are

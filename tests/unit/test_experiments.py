@@ -48,3 +48,22 @@ def test_best_of_many_grows_with_tries():
     assert 0 < table.loc[10, "optimism"] < table.loc[100, "optimism"]
     with pytest.raises(ValueError, match="between 0 and 1"):
         best_of_many(1.5, 100)
+
+
+def test_best_skips_a_missing_score():
+    for higher_is_better, winner in [(True, "3"), (False, "1")]:
+        log = ExperimentLog("score", higher_is_better=higher_is_better)
+        log.add("1", "first", 0.80).add("2", "failed fit", float("nan")).add("3", "third", 0.92)
+        assert log.best().name == winner
+    empty = ExperimentLog("score").add("1", "failed fit", float("nan"))
+    with pytest.raises(ValueError, match="missing"):
+        empty.best()
+
+
+def test_timed_rejects_a_repeated_name_before_running_the_block():
+    log = ExperimentLog("accuracy").add("1", "first", 0.5)
+    ran = []
+    with pytest.raises(ValueError, match="already in the log"), log.timed("1", "again") as result:
+        ran.append(True)
+        result["score"] = 0.9
+    assert not ran

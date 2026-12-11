@@ -185,7 +185,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **Why it hurts:** if the assumptions fail, the [p-value](glossary.md#statistics) is unreliable.
 - **How to spot it:** no check for normal shape or equal spread.
   Small, lopsided samples.
-- **How to fix it:** use the rank-based or [Welch](glossary.md#statistics) version.
+- **How to fix it:** use the rank-based or [Welch](glossary.md#statistics) version, and for repeated or grouped rows, use a paired or grouped method.
 - **In this repo:** `dskit.stats.tests.normality_by_group` and `equal_variance` run the checks.
   `dskit.stats.tests.compare_groups` picks the test for you.
   The `stats-skeptic` reviewer checks for this.
@@ -226,6 +226,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **How to spot it:** a step that drops rows with gaps, or a fence, removes many rows.
   Count the removed rows in each outcome group.
 - **How to fix it:** keep the rows (fill gaps inside the pipeline), or show the result with and without the filter.
+  Filling does not fix gaps that depend on the outcome, so show both in that case.
 - **In this repo:** look for `dropna()`.
   The `stats-skeptic` reviewer checks for this.
 
@@ -264,7 +265,7 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **Example:** you rerun k-means with a different seed, and customers move between groups.
 - **Why it hurts:** groups that change between reruns are not real enough to act on.
 - **How to spot it:** one run, one seed, no agreement score between runs.
-- **How to fix it:** report [cluster stability](glossary.md#patterns-time-and-text), the [adjusted Rand index](glossary.md#patterns-time-and-text) (agreement between two groupings) across reruns.
+- **How to fix it:** report [cluster stability](glossary.md#patterns-time-and-text), the [adjusted Rand index](glossary.md#patterns-time-and-text) (agreement between two groupings) across reruns on a random 90% of the rows, each with a new seed.
   Stability below about 0.8 means the groups change too much between runs, so don't act on them.
   A score above 0.8 is not proof either.
   Shuffled columns with no real groups can also score high.

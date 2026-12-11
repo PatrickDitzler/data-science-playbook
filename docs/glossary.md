@@ -20,13 +20,14 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **FAST mode:** `DSKIT_FAST=1` runs every notebook on a small sample or on stand-in data. It checks that the code runs, and its numbers are not results.
 - **Decision brief:** a one-page note, written before you open the data, on the decision, its owner, success, the metric, and the action after each result.
 - **Template:** a notebook in `templates/` that you copy with `uv run dskit new` and point at your own data.
-- **Worked example:** a notebook in `examples/` that answers one real question with real data, from start to finish.
+- **Worked example:** a notebook in `examples/` that answers one real question from start to finish, most often with real data.
 - **CONFIG:** the settings dictionary at the top of each template. It should be the only cell you edit.
 - **Seed:** a fixed number that makes random steps repeat exactly (`dskit.settings.SEED`). It lets anyone rerun your work and get the same numbers.
 
 ## Splitting and validation
 - **Training set / validation set:** the rows the model learns from, and rows kept aside to compare models and choose settings.
 - **Test set / holdout:** rows locked away and used once at the end. They show how the final model does on data it has never seen.
+- **Stratified split:** a split that keeps the share of each class the same in every part. Use it when one class is rare.
 - **Cross-validation:** split the training rows into k parts (**folds**), train on all but one, score on that one, and repeat. It gives a steadier score than one split.
 - **Out-of-fold predictions:** each training row's prediction from the round where it was left out. They give a fair preview of new data.
 - **Pipeline:** a chain of steps (fill gaps, scale, encode, model) fitted together. Each step then learns only from training rows, so test scores stay honest.
@@ -68,7 +69,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Prediction interval:** the range expected to hold one new row's value. It is wider than the confidence interval for the average.
 - **MAE / RMSE:** mean absolute error and root mean squared error, the typical miss in the target's own units. RMSE punishes big misses more.
 - **MAPE:** mean absolute percentage error, the typical miss as a percentage. It breaks when true values are near zero.
-- **R²:** the share of the ups and downs in the target that the model explains. 0 is no better than the average, and 1 is perfect.
+- **R²:** the share of the ups and downs in the target that the model explains. 0 is no better than the average, and 1 is perfect. On held-out rows it can fall below 0, which is worse than the average.
 - **Multicollinearity / VIF:** features that carry nearly the same information. A VIF (variance inflation factor) above about 5 to 10 makes coefficients unreliable.
 
 ## Scores for predicting categories
@@ -85,10 +86,11 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Probability / score:** how sure the model is that a row is positive, from 0 to 1.
 - **Threshold:** the score at or above which a row is called positive. The default 0.5 is often wrong, so pick it from the cost of each mistake.
 - **ROC-AUC:** the chance the model scores a random positive above a random negative. 0.5 is guessing, and 1 is perfect.
-- **PR-AUC (average precision):** precision averaged across all levels of recall. It tells you more than ROC-AUC when positives are rare.
-- **Oversampling:** copying the rare cases so the model sees more of them in training. It helps when one outcome is much rarer than the other.
+- **PR-AUC (average precision):** precision averaged across all levels of recall. Guessing scores the share of positives, not 0.5. It tells you more than ROC-AUC when positives are rare.
+- **Oversampling:** copying the rare cases so the model sees more of them in training. It can help when one outcome is much rarer than the other. Copy training rows only.
 - **Class weights:** a setting that makes a mistake on the rare outcome cost more in training than a mistake on the common one.
-- **Odds ratio:** how many times larger the odds of an outcome are in one group than in another. 1 means no difference, and 0.5 means half the odds.
+- **Odds:** the chance that something happens divided by the chance that it does not. A chance of 0.2 gives odds of 0.25, or 1 to 4.
+- **Odds ratio:** how many times larger the odds of an outcome are in one group than in another. It is not the ratio of the two chances. 1 means no difference, and 0.5 means half the odds.
 - **Calibration:** whether predicted probabilities match real rates. Of rows scored 0.8, about 80 in 100 should be positive. Reweighting or resampling the classes shifts the probabilities, so check before you read a score as a chance.
 
 ## Statistics
@@ -96,7 +98,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **p-value:** how often a gap this big would appear by chance if there were no real difference. It is not the chance the finding is true.
 - **Significance level (alpha):** the p-value cut-off you pick in advance, usually 0.05. Picking it first stops you moving the goalposts.
 - **Effect size:** how big a difference is, in real units or in units of the data's spread (Cohen's d, Cramér's V). A tiny p-value can still mean a tiny effect.
-- **Eta squared / rank-biserial correlation:** two effect sizes. Eta squared is the share of the variation that the groups explain. Rank-biserial correlation, from -1 to 1, is how often one group's values rank above the other's.
+- **Eta squared / rank-biserial correlation:** two effect sizes. Eta squared is the share of the variation that the groups explain. Rank-biserial correlation, from -1 to 1, is how much more often one group's values rank above the other's than below.
 - **Standard deviation:** the typical distance of values from their average. It tells you whether a gap is large for this data.
 - **Interquartile range (IQR) / skew:** the IQR is the span of the middle half of the values. Skew is a long tail on one side. Both shape how you spot outliers.
 - **Outlier fence:** a cut-off for unusual values, often 1.5 IQRs below the lower quartile or above the upper one.
@@ -151,7 +153,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Transfer learning / feature extractor:** reuse a trained network's frozen layers to turn inputs into features for a new task.
 - **Anomaly detection / isolation forest:** finding rows unlike the rest, with no labels. An isolation forest splits rows at random again and again, and an unusual row ends up alone after few splits.
 - **Autoencoder / rebuild error:** a network that squeezes each row through a narrow middle layer and rebuilds it. The rebuild error is the gap between a row and its copy, and a large one marks a row that breaks the usual pattern.
-- **Transformer:** the network design behind most language models. It weighs which earlier tokens matter for each new one.
+- **Transformer:** the network design behind most language models. It weighs which other tokens matter for each one.
 - **Derivative / differential equation:** a derivative is a rate of change, such as speed for position. A differential equation links a quantity to its derivatives, as laws of motion do.
 - **Physics-informed neural network (PINN) / extrapolation:** a network whose loss also counts how far it is from obeying a known equation. That keeps it sensible in extrapolation: predicting beyond the range of the data.
 - **Model card:** a short note that travels with a model: what it is for, how well it does, and where not to use it.

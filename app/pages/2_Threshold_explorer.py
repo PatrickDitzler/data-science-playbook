@@ -23,7 +23,7 @@ with controls():
         max_value=0.95,
         value=0.50,
         step=0.01,
-        help="People with a score above this line are called high earners.",
+        help="People with a score at or above this line are called high earners.",
     )
     data_note(data_source("adult_income"))
 

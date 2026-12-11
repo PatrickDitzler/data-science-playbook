@@ -22,6 +22,7 @@ Example: "Do patients on the new diet have lower blood pressure than the others?
 5. Report the [effect size](../../docs/glossary.md#statistics) (how big the gap is: `cohens_d`, `cramers_v`) next to every [p-value](../../docs/glossary.md#statistics) (how surprising the gap would be if there were no real difference).
 6. More than two groups: `compare_groups` also returns Tukey pairs (`tukey_hsd`), which show which groups differ.
 7. Surveys: recode with `dskit.wrangle.cleaning.recode_with_codebook`. Report [weighted](../../docs/glossary.md#statistics) and unweighted results side by side: weighted results speak for the population, unweighted ones only for the people who answered.
+8. A/B test: set the sample size before the test starts (`dskit.stats.ab.sample_size`), and read the result once, at the planned size.
 
 ## A good result looks like
 - A sentence in real units: "the diet group's systolic pressure is 6 mmHg lower on average".
@@ -34,4 +35,5 @@ Example: "Do patients on the new diet have lower blood pressure than the others?
 - [Multiple comparisons](../../docs/pitfalls.md#multiple-comparisons)
 - [Effect too small to matter](../../docs/pitfalls.md#effect-too-small-to-matter)
 - [Correlation read as causation](../../docs/pitfalls.md#correlation-read-as-causation)
+- A/B test: checking the p-value as data arrives and stopping at the first small one makes false alarms far more common.
 - Run `stats-skeptic` before you report.

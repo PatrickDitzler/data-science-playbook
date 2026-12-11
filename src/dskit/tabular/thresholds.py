@@ -16,15 +16,20 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_curve,
+    roc_auc_score,
+    roc_curve,
+)
 from sklearn.utils import resample
 
+from dskit import settings
 from dskit.tabular.metrics import (
     apply_threshold,
     confusion_counts,
     f_score,
     precision_and_recall,
-    roc_points,
     to_binary,
 )
 
@@ -108,16 +113,16 @@ def roc_plot(curves: dict, *, y_true=None, pos_label=1, title: str = "ROC curve"
     """Draw ROC curves on one chart and return the axes.
 
     ``curves`` maps a label to an ``(fpr, tpr)`` pair or to probabilities. For
-    probabilities, pass ``y_true`` too. The curve is then worked out at 201 thresholds.
+    probabilities, pass ``y_true`` too. The curve then has a point at every distinct
+    probability, so it stays exact when the probabilities bunch near 0.
     """
     if ax is None:
         _, ax = plt.subplots(figsize=(6, 5.5))
-    grid = np.linspace(0, 1, 201)
     for label, value in curves.items():
         if isinstance(value, tuple):
             fpr, tpr = value
         else:
-            fpr, tpr = roc_points(to_binary(y_true, pos_label), value, grid)
+            fpr, tpr, _ = roc_curve(to_binary(y_true, pos_label), np.asarray(value))
         ax.plot(fpr, tpr, label=label, linewidth=2)
     ax.plot([0, 1], [0, 1], color="gray", linestyle="--", linewidth=1, label="chance")
     ax.set_xlabel("False-positive rate")
@@ -168,25 +173,30 @@ def sweep_plot(table: pd.DataFrame, metrics=("precision", "recall", "f1"), *, ma
     return ax
 
 
-def upsample_minority(X: pd.DataFrame, y: pd.Series, *, random_state: int = 42):
-    """Return X and y with random rows of each rarer class copied until all counts match.
+def upsample_minority(X: pd.DataFrame, y: pd.Series, *, random_state: int = settings.SEED):
+    """Return X and y with extra copies of random rows of each rarer class until counts match.
 
-    Returns ``(X_resampled, y_resampled)`` with a fresh index. Classes that already
-    have the largest count are kept as they are, so balanced input comes back
-    unchanged. Use it on training data only. Validation and test sets must keep the
-    real class balance.
+    Every original row is kept. A rarer class also gets copies of its own rows, drawn at
+    random, to reach the largest class's count. Returns ``(X_resampled, y_resampled)``
+    with a fresh index. Classes that already have the largest count are kept as they
+    are, so balanced input comes back unchanged. Use it on training data only.
+    Validation and test sets must keep the real class balance.
     """
     counts = y.value_counts()
     target = int(counts.max())
     X_parts, y_parts = [], []
-    for label, count in counts.items():
+    for i, (label, count) in enumerate(counts.items()):
         X_class, y_class = X[y == label], y[y == label]
-        if count < target:
-            X_class, y_class = resample(
-                X_class, y_class, replace=True, n_samples=target, random_state=random_state
-            )
         X_parts.append(X_class)
         y_parts.append(y_class)
+        if count < target:
+            # A different seed per class, so two classes do not copy the same row positions
+            X_extra, y_extra = resample(
+                X_class, y_class, replace=True, n_samples=target - count,
+                random_state=None if random_state is None else random_state + i,
+            )  # fmt: skip
+            X_parts.append(X_extra)
+            y_parts.append(y_extra)
     return pd.concat(X_parts, ignore_index=True), pd.concat(y_parts, ignore_index=True)
 
 

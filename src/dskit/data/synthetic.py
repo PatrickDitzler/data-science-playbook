@@ -1015,8 +1015,9 @@ def customer_feedback(n: int = 200, seed: int = 42) -> pd.DataFrame:
         rows.append(
             {
                 "text": " ".join(parts),
-                "category": team,
                 "date": pd.Timestamp("2023-01-01") + pd.Timedelta(days=int(day)),
+                "category": team,
+                "labels": team.lower(),
                 "period": "earlier" if day < 365 else "later",
             }
         )
@@ -1030,11 +1031,11 @@ def customer_feedback(n: int = 200, seed: int = 42) -> pd.DataFrame:
 def cifar10(n: int = 200, seed: int = 42) -> dict[str, np.ndarray]:
     """Return tiny 32x32 color images. Each class is a noisy blob in its own color."""
     rng = np.random.default_rng(seed)
+    palette = rng.uniform(40, 215, (10, 3))  # one color per class, shared by train and test
 
     def images(count):
         labels = rng.integers(0, 10, count)
         pixels = rng.normal(0, 25, (count, 32, 32, 3))
-        palette = rng.uniform(40, 215, (10, 3))
         pixels += palette[labels][:, None, None, :]
 
         # A bright stripe whose height and color channel depend on the class.
@@ -1054,7 +1055,8 @@ def covertype(n: int = 200, seed: int = 42) -> pd.DataFrame:
     cottonwood/willow (4), which sit lower and closer to water, on their own soils."""
     rng = np.random.default_rng(seed)
     cover = rng.choice([2, 1, 4], n, p=[0.79, 0.2, 0.01])
-    cover[: max(2, n // 100)] = 4  # always a few rare rows, even in a small sample
+    # Always a few rare rows, even in a small sample, spread through the table.
+    cover[rng.choice(n, max(2, n // 100), replace=False)] = 4
     rare = cover == 4
     elevation = np.where(
         rare, rng.normal(2200, 80, n), rng.normal(2900, 200, n) + 150 * (cover == 1)

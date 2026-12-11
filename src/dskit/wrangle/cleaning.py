@@ -37,8 +37,14 @@ def clean_column_names(
 
 
 def dedupe_by_keys(df: pd.DataFrame, keys: str | list[str], keep: str = "first") -> pd.DataFrame:
-    """Return ``df`` without rows that repeat the ID ``keys``, even if other columns differ."""
-    return df.drop_duplicates(subset=[keys] if isinstance(keys, str) else list(keys), keep=keep)
+    """Return ``df`` without rows that repeat the ID ``keys``, even if other columns differ.
+
+    A row with a missing key is always kept: two blank IDs are two unknown people, not
+    one person twice.
+    """
+    keys = [keys] if isinstance(keys, str) else list(keys)
+    no_key = df[keys].isna().any(axis=1)
+    return df[no_key | ~df.duplicated(subset=keys, keep=keep)]
 
 
 def consolidate_categories(
@@ -100,9 +106,10 @@ def bin_with_unknown(
     """Return numbers sorted into labeled ranges, with an ``unknown`` group for missing values.
 
     ``unknown`` comes last unless ``unknown_first=True``. Keeping it as a group means
-    counts never quietly drop the rows that had no usable value.
+    counts never quietly drop the rows that had no usable value. A value equal to the
+    lowest edge belongs to the first range.
     """
-    binned = pd.cut(series, bins=bins, labels=labels)
+    binned = pd.cut(series, bins=bins, labels=labels, include_lowest=True)
     binned = binned.cat.add_categories(unknown)
     order = [unknown, *labels] if unknown_first else [*labels, unknown]
     binned = binned.cat.reorder_categories(order)
@@ -139,7 +146,7 @@ def recode(series: pd.Series, spec: Mapping) -> pd.Series:
 
     * ``map``: exact code -> value (``{555: 0}``, ``{1: "Yes"}``);
     * ``ranges``: ``CodeRange(low, high, convert)`` or ``(low, high, convert)`` tuples.
-      ``convert`` gets the codes in that range as a Series;
+      ``convert`` gets the codes in that range as a Series and returns a Series or an array;
     * ``missing``: codes meaning "don't know" or "refused". They become NaN;
     * ``categories`` and ``ordered``: return categories in this order.
 
@@ -150,7 +157,7 @@ def recode(series: pd.Series, spec: Mapping) -> pd.Series:
     for code_range in spec["ranges"]:
         mask = series.between(code_range.low, code_range.high)
         if mask.any():
-            recoded[mask] = code_range.convert(series[mask]).to_numpy()
+            recoded[mask] = np.asarray(code_range.convert(series[mask]))
     for code, value in spec["map"].items():
         recoded[series == code] = value
     recoded[series.isin(spec["missing"])] = np.nan
