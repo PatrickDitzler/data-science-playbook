@@ -18,7 +18,7 @@ The [notebook](notebook.ipynb) has every test and the full findings.
 
 ## Result
 Diners at this waiter's tables tip a little more than the 15% rule of thumb, but the gap is too small to matter.
-The average tip is 16.1% of the bill (p = 0.006), with a 95% bootstrap interval of 15.3% to 16.9%.
+The average tip is 16.1% of the bill (p = 0.006), with a 95% bootstrap interval of 15.4% to 16.9%.
 The effect size (Cohen's d, the gap in standard deviations) is 0.18, and below 0.2 counts as negligible.
 The result is fragile: dropping the 5 most generous tips moves p to 0.0497, only slightly under the 0.05 cut-off.
 

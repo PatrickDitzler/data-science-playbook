@@ -509,6 +509,11 @@ print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * wei
 # Comparing on the test set would make the best of four scores look better than it is.
 # The test set then scores the full model once, as a check.
 #
+# The models above describe everyone who answered, so they use all rows on purpose.
+# The four formulas compared here were chosen after seeing all rows, test rows
+# included, so read the test score as a check on the comparison and not as a fresh
+# result.
+#
 # The score is ROC AUC (area under the receiver operating characteristic curve). It is
 # the chance the model ranks a random person with a diagnosis above one without. 0.5
 # is a coin flip and 1.0 is perfect.

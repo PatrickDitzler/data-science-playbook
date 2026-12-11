@@ -145,7 +145,7 @@ def test_effect_sizes_match_hand_worked_values():
     assert swapped.effect_size == pytest.approx(-1 / 3)
 
     # counts 30, 10, 10, 10 against 15 each: chi-square 20, n 60, so w = sqrt(1 / 3)
-    goodness = st.chi_square_gof(pd.Series([30, 10, 10, 10]))
+    goodness = st.chi_square_gof(pd.Series([30, 10, 10, 10], index=list("abcd")))
     assert goodness.effect_size == pytest.approx(np.sqrt(1 / 3))
 
     # groups of 3 and 5 (means 2 and 6, overall 4.5): between 30, total 42
@@ -156,3 +156,166 @@ def test_effect_sizes_match_hand_worked_values():
 
     # every value in a is above every value in b, so the rank-biserial r is 1
     assert st.mann_whitney([3, 4, 5], [1, 2]).effect_size == pytest.approx(1.0)
+
+
+def test_sentence_keeps_each_number_next_to_its_label():
+    rng = np.random.default_rng(0)
+    low, high = rng.normal(3, 1, 40), rng.normal(22, 1, 40)
+    t_test = st.two_sample_t(low, high, labels=("Control", "Treatment"))
+    assert t_test.conclusion.startswith("Treatment has a higher mean than Control")
+    assert f"({np.mean(high):,.3g} vs {np.mean(low):,.3g})" in t_test.conclusion
+    ranks = st.mann_whitney(low, high, labels=("Control", "Treatment"))
+    assert ranks.conclusion.startswith("Values in Treatment tend to be larger than in Control")
+    assert f"(medians {np.median(high):,.3g} vs {np.median(low):,.3g})" in ranks.conclusion
+
+
+def test_one_sided_test_says_so_in_the_sentence():
+    x = [4.5, 5.0, 5.2, 4.8, 5.1]
+    one_sided = st.one_sample_t(x, 6, alternative="greater")
+    assert "one-sided" in one_sided.conclusion and '"greater"' in one_sided.conclusion
+    assert "one-sided" not in st.one_sample_t(x, 6).conclusion
+    for result in (
+        st.two_sample_t(x, [6, 7, 8, 9], alternative="greater"),
+        st.paired_t(x, [6, 7, 8, 9, 11], alternative="less"),
+        st.mann_whitney(x, [6, 7, 8, 9], alternative="greater"),
+        st.wilcoxon_signed_rank(x, [6, 7, 8, 9, 11], alternative="less"),
+    ):
+        assert "one-sided" in result.conclusion
+
+
+def test_chi_square_gof_reads_plain_number_series_as_raw_values():
+    raw = st.chi_square_gof(pd.Series([1, 2, 3, 1, 2]))
+    assert raw.details["df"] == 2
+    assert raw.statistic == pytest.approx(st.chi_square_gof(list("abcab")).statistic)
+
+
+def test_chi_square_gof_expected_shares_as_a_list_or_with_an_unseen_category():
+    counts = pd.Series({"a": 50, "b": 30, "c": 20})
+    by_position = st.chi_square_gof(counts, [0.5, 0.3, 0.2])
+    assert by_position.statistic == pytest.approx(0.0) and by_position.p_value == pytest.approx(1)
+    with pytest.raises(ValueError, match="one share per category"):
+        st.chi_square_gof(counts, [0.5, 0.5])
+
+    # "c" was expected 20 times and never seen: chi-square of [50, 50, 0] against [40, 40, 20]
+    unseen = st.chi_square_gof(["a"] * 50 + ["b"] * 50, {"a": 0.4, "b": 0.4, "c": 0.2})
+    assert unseen.statistic == pytest.approx(25.0)
+    assert unseen.details["df"] == 2 and unseen.significant
+    with pytest.raises(ValueError, match="no expected share"):
+        st.chi_square_gof(counts, {"a": 0.5, "b": 0.5})
+
+
+def _three_groups(rng, sizes, spreads, means=(0, 0, 0)):
+    return pd.DataFrame({
+        "g": np.repeat(["a", "b", "c"], sizes),
+        "y": np.concatenate([
+            rng.normal(mean, spread, size)
+            for mean, spread, size in zip(means, spreads, sizes, strict=True)
+        ]),
+    })  # fmt: skip
+
+
+def test_welch_anova_matches_statsmodels_and_is_chosen_for_unequal_spread():
+    from statsmodels.stats.oneway import anova_oneway
+
+    df = _three_groups(np.random.default_rng(1), (20, 60, 60), (6, 1, 1), (1, 0, 0))
+    result = st.welch_anova(df, "g", "y")
+    reference = anova_oneway([part["y"].to_numpy() for _, part in df.groupby("g")],
+                             use_var="unequal")  # fmt: skip
+    assert result.test == "Welch's ANOVA"
+    assert result.statistic == pytest.approx(reference.statistic)
+    assert result.p_value == pytest.approx(reference.pvalue)
+    assert result.effect_size == pytest.approx(st.one_way_anova(df, "g", "y").effect_size)
+
+    out = st.compare_groups(df, "g", "y")
+    assert out["equal_variance"].significant
+    assert out["normality"]["looks_normal"].all()
+    assert out["chosen"].test == "Welch's ANOVA"
+    assert out["alternative"].test == "Kruskal-Wallis"
+    assert "Tukey" in out["posthoc_note"] and "equal spread" in out["posthoc_note"]
+
+
+def test_compare_groups_keeps_ranks_for_skewed_groups_and_plain_anova_has_no_note():
+    rng = np.random.default_rng(2)
+    skewed = pd.DataFrame({"g": np.repeat(["a", "b", "c"], 25), "y": rng.lognormal(0, 1.5, 75)})
+    out = st.compare_groups(skewed, "g", "y")
+    assert out["chosen"].test == "Kruskal-Wallis"
+    assert "Kruskal-Wallis" in out["posthoc_note"]
+
+    even = _three_groups(np.random.default_rng(3), (40, 40, 40), (1, 1, 1))
+    out = st.compare_groups(even, "g", "y")
+    assert out["chosen"].test == "one-way ANOVA"
+    assert "posthoc_note" not in out
+
+
+def test_group_too_small_to_test_is_not_called_not_normal():
+    df = pd.DataFrame({"g": ["a", "a", "b", "b", "b", "b"], "y": [1.0, 2.0, 3.0, 4.5, 5.0, 7.0]})
+    table = st.normality_by_group(df, "g", "y")
+    assert pd.isna(table.loc["a", "looks_normal"])
+    assert table.loc["b", "looks_normal"] in (True, False)
+    # compare_groups still runs, and counts the untested group as not normal enough
+    assert st.compare_groups(df, "g", "y")["chosen"].test == "Mann-Whitney U"
+
+
+def test_normality_sampling_uses_the_fixed_seed(monkeypatch):
+    from dskit import settings
+
+    df = pd.DataFrame({"y": np.random.default_rng(4).normal(size=6_000)})
+    first = st.normality_by_group(df, None, "y")["p_value"].iloc[0]
+    monkeypatch.setattr(settings, "SEED", settings.SEED + 1)
+    assert st.normality_by_group(df, None, "y")["p_value"].iloc[0] != first
+
+
+def test_no_spread_or_too_few_values_give_a_plain_error():
+    with pytest.raises(ValueError, match="no spread"):
+        st.one_sample_t([2, 2, 2, 2], 1)
+    with pytest.raises(ValueError, match="at least 2"):
+        st.one_sample_t([2], 1)
+    with pytest.raises(ValueError, match="no spread"):
+        st.two_sample_t([1, 1, 1], [2, 2, 2])
+    with pytest.raises(ValueError, match="at least 2"):
+        st.cohens_d([1], [2])
+    with pytest.raises(ValueError, match="no spread"):
+        st.paired_t([1, 2, 3], [0, 1, 2])
+    same = pd.DataFrame({"g": list("aabbcc"), "y": [5.0] * 6})
+    with pytest.raises(ValueError, match="no spread"):
+        st.one_way_anova(same, "g", "y")
+    one_level = pd.DataFrame({"r": list("abab"), "c": ["x"] * 4})
+    with pytest.raises(ValueError, match="at least 2"):
+        st.chi_square_independence(one_level, "r", "c")
+
+
+def test_effect_size_that_cannot_be_worked_out_is_not_called_large():
+    assert st._magnitude(float("nan"), st.D_CUTOFFS) == "undefined"
+    assert st._magnitude(float("inf"), st.D_CUTOFFS) == "undefined"
+    sentence = st._decide(0.5, 0.05, "Yes", "No", "undefined")
+    assert "undefined" in sentence and "large" not in sentence
+
+
+def test_wilcoxon_counts_zero_pairs_in_the_median_and_stops_when_all_are_zero():
+    before = [5, 5, 5, 5, 5, 5, 6, 7, 8, 9, 10, 11]
+    after = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]  # differences: six 0s, then 1 to 6
+    result = st.wilcoxon_signed_rank(before, after)
+    assert "median difference 0.5)" in result.conclusion
+    assert result.details == {"n_nonzero_pairs": 6, "n_zero_pairs": 6}
+    with pytest.raises(ValueError, match="equal in all 3"):
+        st.wilcoxon_signed_rank([1, 2, 3], [1, 2, 3])
+
+
+def test_chi_square_independence_warns_about_small_expected_counts():
+    small = pd.DataFrame({"r": list("aaaabbbb") + ["a"], "c": list("xxxyyyyx") + ["x"]})
+    result = st.chi_square_independence(small, "r", "c", alpha=0.5)
+    assert result.details["share_expected_below_5"] > 0.2
+    assert "expected counts are below 5" in result.conclusion
+    big = pd.DataFrame({"r": list("ab") * 100, "c": list("xxyy") * 50})
+    assert "below 5" not in st.chi_square_independence(big, "r", "c").conclusion
+
+
+def test_cramers_v_label_allows_for_the_size_of_the_table():
+    # 5 by 5 table: V is about 0.25, which is Cohen's w of about 0.5, his "large"
+    table = np.full((5, 5), 10) + np.eye(5, dtype=int) * 18
+    rows = [(r, c) for r in range(5) for c in range(5) for _ in range(table[r, c])]
+    df = pd.DataFrame(rows, columns=["r", "c"])
+    result = st.chi_square_independence(df, "r", "c")
+    assert 0.2 < result.effect_size < 0.3
+    assert result.effect_size * 2 >= 0.5
+    assert "The effect is large." in result.conclusion

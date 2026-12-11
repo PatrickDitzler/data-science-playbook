@@ -11,10 +11,11 @@ Effect sizes used:
 * t-tests: Cohen's d (one-sample and two-sample) and d_z (paired).
 * Mann-Whitney and Wilcoxon: rank-biserial correlation.
 * chi-square goodness of fit: Cohen's w; independence: Cramer's V.
-* one-way ANOVA: eta squared; Kruskal-Wallis: epsilon squared.
+* one-way ANOVA and Welch's ANOVA: eta squared; Kruskal-Wallis: epsilon squared.
 
 The size labels (negligible, small, medium, large) are rough conventions with fixed
-cut-offs. Two effect sizes on the same data can get different labels.
+cut-offs. Two effect sizes on the same data can get different labels. An effect size
+that cannot be worked out is labeled undefined.
 """
 
 from __future__ import annotations
@@ -24,6 +25,9 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 import pandas as pd
 from scipy import stats
+from statsmodels.stats.oneway import anova_oneway
+
+from dskit import settings
 
 
 @dataclass
@@ -83,6 +87,8 @@ def _clean(values) -> np.ndarray:
 
 def _magnitude(value: float, cutoffs: tuple[float, float, float]) -> str:
     """Return the size label of an effect: negligible, small, medium, or large."""
+    if not np.isfinite(value):
+        return "undefined"
     size = abs(value)
     small, medium, large = cutoffs
     if size < small:
@@ -101,13 +107,44 @@ R_CUTOFFS = (0.1, 0.3, 0.5)
 ETA_CUTOFFS = (0.01, 0.06, 0.14)
 
 
-def _decide(p_value: float, alpha: float, if_sig: str, if_not: str, size: str) -> str:
-    """Return the conclusion sentence, with the p-value, the cut-off, and the effect size."""
+def _decide(
+    p_value: float, alpha: float, if_sig: str, if_not: str, size: str,
+    alternative: str = "two-sided",
+) -> str:  # fmt: skip
+    """Return the conclusion sentence, with the p-value, the cut-off, and the effect size.
+
+    A one-sided test gets a note, because its p-value says nothing about the other direction.
+    """
+    if size == "undefined":
+        effect = "The effect size is undefined for this data."
+    elif p_value < alpha:
+        effect = f"The effect is {size}."
+    else:
+        effect = f"The effect seen is {size}."
     if p_value < alpha:
-        return f"{if_sig} ({_fmt_p(p_value)}, below the {alpha} cut-off). The effect is {size}."
-    return (
-        f"{if_not} ({_fmt_p(p_value)}, not below the {alpha} cut-off). The effect seen is {size}."
-    )
+        sentence = f"{if_sig} ({_fmt_p(p_value)}, below the {alpha} cut-off). {effect}"
+    else:
+        sentence = f"{if_not} ({_fmt_p(p_value)}, not below the {alpha} cut-off). {effect}"
+    if alternative != "two-sided":
+        sentence += (
+            f' This test was one-sided ("{alternative}"): it looked for a difference in that '
+            "direction only, so it cannot show one in the other direction."
+        )
+    return sentence
+
+
+def _need_spread(values: np.ndarray, what: str) -> None:
+    """Stop with a plain message when ``values`` cannot give a spread."""
+    if len(values) < 2:
+        raise ValueError(
+            f"{what} has {len(values)} value(s) after missing ones are dropped. A spread needs "
+            "at least 2, so the test cannot run. Pass more data."
+        )
+    if np.ptp(values) == 0:
+        raise ValueError(
+            f"{what} holds the same value {len(values)} times, so it has no spread and the test "
+            "and its effect size are undefined. Compare the values by eye instead."
+        )
 
 
 # t-tests: compare means
@@ -118,6 +155,7 @@ def one_sample_t(
 ) -> HypothesisResult:
     """Test whether the mean of ``x`` differs from ``popmean``. Effect size: Cohen's d."""
     x = _clean(x)
+    _need_spread(x, f"The {name} data")
     outcome = stats.ttest_1samp(x, popmean, alternative=alternative)
     d = (x.mean() - popmean) / x.std(ddof=1)
     direction = "above" if x.mean() > popmean else "below"
@@ -125,7 +163,7 @@ def one_sample_t(
         outcome.pvalue, alpha,
         f"The {name} ({_num(x.mean())}) is {direction} {popmean:g}",
         f"No evidence that the {name} ({_num(x.mean())}) differs from {popmean:g}",
-        _magnitude(d, D_CUTOFFS),
+        _magnitude(d, D_CUTOFFS), alternative,
     )  # fmt: skip
     return HypothesisResult("one-sample t", float(outcome.statistic), float(outcome.pvalue),
                             float(d), "Cohen's d", conclusion, alpha,
@@ -136,7 +174,17 @@ def cohens_d(a, b) -> float:
     """Return the gap between two means, in standard deviations (the typical spread)."""
     a, b = _clean(a), _clean(b)
     n_a, n_b = len(a), len(b)
+    if min(n_a, n_b) < 2:
+        raise ValueError(
+            f"The groups have {n_a} and {n_b} value(s) after missing ones are dropped. Each "
+            "needs at least 2 to give a spread. Pass more data."
+        )
     pooled_variance = ((n_a - 1) * a.var(ddof=1) + (n_b - 1) * b.var(ddof=1)) / (n_a + n_b - 2)
+    if pooled_variance == 0:
+        raise ValueError(
+            "Each group holds one repeated value, so there is no spread to measure the gap "
+            "against. Compare the two values by eye instead."
+        )
     pooled = np.sqrt(pooled_variance)
     return float((a.mean() - b.mean()) / pooled)
 
@@ -150,15 +198,20 @@ def two_sample_t(
     Uses Welch's t-test, which does not assume equal spread, unless ``equal_var`` is True.
     """
     a, b = _clean(a), _clean(b)
+    d = cohens_d(a, b)  # also stops when a group is too small or nothing varies
     outcome = stats.ttest_ind(a, b, equal_var=equal_var, alternative=alternative)
-    d = cohens_d(a, b)
-    higher, lower = labels if a.mean() > b.mean() else labels[::-1]
+    # Keep each mean next to its own label when the order flips.
+    means = (a.mean(), b.mean())
+    if means[0] > means[1]:
+        (higher, lower), (high_mean, low_mean) = labels, means
+    else:
+        (higher, lower), (high_mean, low_mean) = labels[::-1], means[::-1]
     conclusion = _decide(
         outcome.pvalue, alpha,
-        f"{higher} has a higher mean than {lower} ({_num(a.mean())} vs {_num(b.mean())})",
+        f"{higher} has a higher mean than {lower} ({_num(high_mean)} vs {_num(low_mean)})",
         f"No evidence of a difference in means between {labels[0]} and {labels[1]} "
         f"({_num(a.mean())} vs {_num(b.mean())})",
-        _magnitude(d, D_CUTOFFS),
+        _magnitude(d, D_CUTOFFS), alternative,
     )  # fmt: skip
     test = "Student two-sample t" if equal_var else "Welch two-sample t"
     return HypothesisResult(test, float(outcome.statistic), float(outcome.pvalue), d, "Cohen's d",
@@ -178,15 +231,16 @@ def paired_t(
     before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
     keep = ~(np.isnan(before) | np.isnan(after))
     before, after = before[keep], after[keep]
-    outcome = stats.ttest_rel(before, after, alternative=alternative)
     differences = before - after
+    _need_spread(differences, f"The list of differences between {labels[0]} and {labels[1]}")
+    outcome = stats.ttest_rel(before, after, alternative=alternative)
     dz = differences.mean() / differences.std(ddof=1)
     conclusion = _decide(
         outcome.pvalue, alpha,
         f"On average {labels[0]} differs from {labels[1]} by {_num(differences.mean())}",
         f"No evidence that {labels[0]} and {labels[1]} differ on average "
         f"(mean difference {_num(differences.mean())})",
-        _magnitude(dz, D_CUTOFFS),
+        _magnitude(dz, D_CUTOFFS), alternative,
     )  # fmt: skip
     return HypothesisResult("paired t", float(outcome.statistic), float(outcome.pvalue),
                             float(dz), "d_z", conclusion, alpha,
@@ -206,14 +260,19 @@ def mann_whitney(
     a, b = _clean(a), _clean(b)
     outcome = stats.mannwhitneyu(a, b, alternative=alternative)
     r = 2 * outcome.statistic / (len(a) * len(b)) - 1  # P(a > b) - P(a < b)
-    higher, lower = labels if r > 0 else labels[::-1]
+    # Keep each median next to its own label when the order flips.
+    medians = (np.median(a), np.median(b))
+    if r > 0:
+        (higher, lower), (high_median, low_median) = labels, medians
+    else:
+        (higher, lower), (high_median, low_median) = labels[::-1], medians[::-1]
     conclusion = _decide(
         outcome.pvalue, alpha,
         f"Values in {higher} tend to be larger than in {lower} "
-        f"(medians {_num(np.median(a))} vs {_num(np.median(b))})",
+        f"(medians {_num(high_median)} vs {_num(low_median)})",
         f"No evidence that values in {labels[0]} and {labels[1]} differ "
-        f"(medians {_num(np.median(a))} vs {_num(np.median(b))})",
-        _magnitude(r, R_CUTOFFS),
+        f"(medians {_num(medians[0])} vs {_num(medians[1])})",
+        _magnitude(r, R_CUTOFFS), alternative,
     )  # fmt: skip
     return HypothesisResult("Mann-Whitney U", float(outcome.statistic), float(outcome.pvalue),
                             float(r), "rank-biserial r", conclusion, alpha)  # fmt: skip
@@ -223,23 +282,35 @@ def wilcoxon_signed_rank(
     before, after, alpha: float = 0.05, alternative: str = "two-sided",
     labels: tuple[str, str] = ("first", "second"),
 ) -> HypothesisResult:  # fmt: skip
-    """Run the rank-based version of the paired t-test. Effect size: rank-biserial r."""
+    """Run the rank-based version of the paired t-test. Effect size: rank-biserial r.
+
+    Pairs with no difference take no part in the test, but they count toward the median
+    difference in the sentence. ``details`` gives the number of each kind.
+    """
     before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
-    differences = before - after
-    differences = differences[~np.isnan(differences) & (differences != 0)]
+    all_differences = before - after
+    all_differences = all_differences[~np.isnan(all_differences)]
+    differences = all_differences[all_differences != 0]
+    if len(differences) == 0:
+        raise ValueError(
+            f"{labels[0]} and {labels[1]} are equal in all {len(all_differences)} pair(s) with "
+            "data, so there is no difference to rank and the test cannot run. Check that you "
+            "passed two different columns."
+        )
     outcome = stats.wilcoxon(differences, alternative=alternative)
     ranks = stats.rankdata(np.abs(differences))
     r = (ranks[differences > 0].sum() - ranks[differences < 0].sum()) / ranks.sum()
     conclusion = _decide(
         outcome.pvalue, alpha,
         f"{labels[0]} tends to be {'larger' if r > 0 else 'smaller'} than {labels[1]} "
-        f"(median difference {_num(np.median(differences))})",
+        f"(median difference {_num(np.median(all_differences))})",
         f"No evidence of a systematic difference between {labels[0]} and {labels[1]}",
-        _magnitude(r, R_CUTOFFS),
+        _magnitude(r, R_CUTOFFS), alternative,
     )  # fmt: skip
     return HypothesisResult("Wilcoxon signed-rank", float(outcome.statistic), float(outcome.pvalue),
                             float(r), "rank-biserial r", conclusion, alpha,
-                            {"n_nonzero_pairs": len(differences)})  # fmt: skip
+                            {"n_nonzero_pairs": len(differences),
+                             "n_zero_pairs": len(all_differences) - len(differences)})  # fmt: skip
 
 
 # Chi-square tests: compare counts in categories
@@ -249,16 +320,37 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
     """Test whether category counts match the shares you expect.
 
     With no ``expected_proportions``, every category is expected to be equally common.
-    ``observed`` can be a Series of counts (index = categories) or raw category values.
+    ``observed`` can be raw category values, or a Series of counts whose index holds the
+    category names. A number Series with the default 0, 1, 2 index is read as raw values.
+
+    ``expected_proportions`` can be a dict or Series keyed by category, or a plain list in
+    the same order as the counts. A keyed category that was never seen counts as 0.
     Effect size: Cohen's w.
     """
     counts = observed if _is_counts(observed) else pd.Series(observed).value_counts().sort_index()
     counts = pd.Series(counts, dtype=float)
-    n = counts.sum()
     if expected_proportions is None:
         probs = np.full(len(counts), 1 / len(counts))
+    elif isinstance(expected_proportions, (dict, pd.Series)):
+        shares = pd.Series(expected_proportions, dtype=float)
+        unknown = [category for category in counts.index if category not in shares.index]
+        if unknown:
+            raise ValueError(
+                f"The data has categories with no expected share: {unknown}. Add a share for "
+                "each one to expected_proportions."
+            )
+        counts = counts.reindex(shares.index, fill_value=0.0)
+        probs = shares.to_numpy()
     else:
-        probs = pd.Series(expected_proportions, dtype=float).reindex(counts.index).to_numpy()
+        probs = np.asarray(expected_proportions, dtype=float)
+        if len(probs) != len(counts):
+            raise ValueError(
+                f"expected_proportions has {len(probs)} value(s) but the data has {len(counts)} "
+                f"categories ({list(counts.index)}). Give one share per category, in that "
+                "order, or pass a dict keyed by category."
+            )
+    n = counts.sum()
+    if expected_proportions is not None:
         probs = probs / probs.sum()
     expected = probs * n
     outcome = stats.chisquare(counts.to_numpy(), expected)
@@ -276,8 +368,16 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
 
 
 def _is_counts(obj) -> bool:
-    """Return True when ``obj`` is already a Series of counts, one per category."""
-    return isinstance(obj, pd.Series) and pd.api.types.is_numeric_dtype(obj) and obj.index.is_unique
+    """Return True when ``obj`` is already a Series of counts, one per category.
+
+    Counts carry the category names in the index. A default 0, 1, 2 index means raw values.
+    """
+    return (
+        isinstance(obj, pd.Series)
+        and pd.api.types.is_numeric_dtype(obj)
+        and obj.index.is_unique
+        and not isinstance(obj.index, pd.RangeIndex)
+    )
 
 
 def cramers_v(table) -> float:
@@ -293,8 +393,16 @@ def chi_square_independence(
     """Test whether two category columns are linked. Effect size: Cramer's V.
 
     The test skips the continuity correction so its statistic matches Cramer's V.
+    The size label allows for the table's size: the cut-offs for V shrink as the smaller
+    side of the table grows, so they match Cohen's cut-offs for w.
     """
     table = pd.crosstab(df[row], df[col])
+    if min(table.shape) < 2:
+        raise ValueError(
+            f"The table of {row} by {col} has {table.shape[0]} row(s) and {table.shape[1]} "
+            "column(s). A link needs at least 2 values in each column. Check for a column "
+            "that holds one value only."
+        )
     outcome = stats.chi2_contingency(table, correction=False)
     v = cramers_v(table)
     small_cells = float((outcome.expected_freq < 5).mean())
@@ -302,8 +410,14 @@ def chi_square_independence(
         outcome.pvalue, alpha,
         f"{row} and {col} are associated",
         f"No evidence of an association between {row} and {col}",
-        _magnitude(v, R_CUTOFFS),
+        _magnitude(v * np.sqrt(min(table.shape) - 1), R_CUTOFFS),
     )  # fmt: skip
+    if small_cells > 0.2:
+        conclusion += (
+            f" Caution: {small_cells:.0%} of the expected counts are below 5, so this p-value "
+            "is rough. Merge small categories, or for a 2 by 2 table use Fisher's exact test "
+            "(scipy.stats.fisher_exact)."
+        )
     return HypothesisResult("chi-square independence", float(outcome.statistic),
                             float(outcome.pvalue), v, "Cramer's V", conclusion, alpha,
                             {"table": table, "dof": int(outcome.dof),
@@ -321,18 +435,30 @@ def _groups(df: pd.DataFrame, group: str, value: str) -> dict:
     }
 
 
+def _eta_squared(groups: dict, value: str) -> float:
+    """Return the share of the spread in ``value`` that the groups explain."""
+    all_values = np.concatenate(list(groups.values()))
+    total = ((all_values - all_values.mean()) ** 2).sum()
+    if total == 0:
+        raise ValueError(
+            f"Every row has the same {value}, so there is no spread for the groups to explain "
+            "and the test is undefined. Check that you passed the right column."
+        )
+    between = sum(
+        len(values) * (values.mean() - all_values.mean()) ** 2 for values in groups.values()
+    )
+    return float(between / total)
+
+
 def one_way_anova(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
     """Test whether group means differ (analysis of variance, ANOVA).
 
     Effect size: eta squared, the share of the spread in ``value`` that the groups explain.
     """
     groups = _groups(df, group, value)
+    eta2 = _eta_squared(groups, value)
     outcome = stats.f_oneway(*groups.values())
     all_values = np.concatenate(list(groups.values()))
-    ss_between = sum(
-        len(values) * (values.mean() - all_values.mean()) ** 2 for values in groups.values()
-    )
-    eta2 = ss_between / ((all_values - all_values.mean()) ** 2).sum()
     conclusion = _decide(
         outcome.pvalue, alpha,
         f"Mean {value} differs between at least two {group} groups",
@@ -342,6 +468,29 @@ def one_way_anova(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05)
     return HypothesisResult("one-way ANOVA", float(outcome.statistic), float(outcome.pvalue),
                             float(eta2), "eta squared", conclusion, alpha,
                             {"k": len(groups), "n": len(all_values)})  # fmt: skip
+
+
+def welch_anova(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
+    """Test whether group means differ, without assuming the groups have the same spread.
+
+    This is Welch's ANOVA. Use it in place of :func:`one_way_anova` when the spreads differ.
+    Effect size: eta squared, as for one-way ANOVA.
+    """
+    groups = _groups(df, group, value)
+    eta2 = _eta_squared(groups, value)
+    for name, values in groups.items():
+        _need_spread(values, f"Group {name!r}")
+    outcome = anova_oneway(list(groups.values()), use_var="unequal")
+    conclusion = _decide(
+        outcome.pvalue, alpha,
+        f"Mean {value} differs between at least two {group} groups",
+        f"No evidence that mean {value} differs between {group} groups",
+        _magnitude(eta2, ETA_CUTOFFS),
+    )  # fmt: skip
+    n = sum(len(values) for values in groups.values())
+    return HypothesisResult("Welch's ANOVA", float(outcome.statistic), float(outcome.pvalue),
+                            eta2, "eta squared", conclusion, alpha,
+                            {"k": len(groups), "n": n})  # fmt: skip
 
 
 def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> pd.DataFrame:
@@ -389,12 +538,13 @@ def normality_by_group(
 
     With ``group`` set to None, the whole column is checked. Large groups get flagged for
     tiny departures, so look at a histogram too. Groups over 5,000 rows are sampled down.
+    A group under 3 rows cannot be tested, so its ``looks_normal`` is missing, not False.
     """
     if group is None:
         groups = {"all": _clean(df[value])}
     else:
         groups = _groups(df, group, value)
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(settings.SEED)
     rows = []
     for name, values in groups.items():
         if len(values) > 5000:
@@ -405,9 +555,11 @@ def normality_by_group(
             "skew": float(stats.skew(values)) if len(values) > 2 else np.nan,
             "shapiro_W": outcome.statistic if outcome else np.nan,
             "p_value": outcome.pvalue if outcome else np.nan,
-            "looks_normal": bool(outcome.pvalue >= alpha) if outcome else False,
+            "looks_normal": bool(outcome.pvalue >= alpha) if outcome else pd.NA,
         })  # fmt: skip
-    return pd.DataFrame(rows).set_index("group")
+    table = pd.DataFrame(rows).set_index("group")
+    table["looks_normal"] = table["looks_normal"].astype("boolean")
+    return table
 
 
 def equal_variance(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
@@ -421,7 +573,8 @@ def equal_variance(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05
     ratio = max(variances) / min(variances)
     if outcome.pvalue < alpha:
         conclusion = (f"The groups differ in spread ({_fmt_p(outcome.pvalue)}). Welch's t-test "
-                      "allows for this; ANOVA and Tukey pairs assume equal spread.")  # fmt: skip
+                      "and Welch's ANOVA allow for this; plain ANOVA and Tukey pairs assume "
+                      "equal spread.")  # fmt: skip
     else:
         conclusion = (f"Levene finds no clear difference in spread ({_fmt_p(outcome.pvalue)}). "
                       "That is not proof the spreads are equal.")  # fmt: skip
@@ -464,10 +617,14 @@ def compare_groups(
     departures that do not matter.
 
     Two groups: Welch's t-test, or Mann-Whitney if any group is not normal enough.
-    Three or more: one-way ANOVA plus Tukey pairs, or Kruskal-Wallis if any group is not
-    normal enough or the spreads differ. Kruskal-Wallis does not fix unequal spread
-    (Welch's ANOVA does), so read the Tukey pairs with care then. You get both tests
-    back, so you can see whether the choice changes the answer.
+    Three or more: one-way ANOVA when the groups are normal enough and Levene's test finds
+    no difference in spread, Welch's ANOVA when they are normal enough but the spreads
+    differ, and Kruskal-Wallis when any group is not normal enough. You get both a
+    means-based and a rank-based test back, so you can see whether the choice changes the
+    answer.
+
+    ``posthoc`` is always the Tukey pairs table, which assumes equal spread. When the
+    chosen test is not plain ANOVA, ``posthoc_note`` says how far to trust that table.
     """
     groups = _groups(df, group, value)
     if len(groups) < 2:
@@ -478,7 +635,8 @@ def compare_groups(
     normality = normality_by_group(df, group, value, alpha)
     variance = equal_variance(df, group, value, alpha)
     large_and_mild = (normality["n"] >= 30) & (normality["skew"].abs() < 1)
-    normal = bool((normality["looks_normal"] | large_and_mild).all())
+    # A group too small to test has no looks_normal value. Count it as not normal enough.
+    normal = bool((normality["looks_normal"].fillna(False) | large_and_mild).all())
     results: dict[str, object] = {"normality": normality, "equal_variance": variance}
     if len(groups) == 2:
         (label_a, a), (label_b, b) = groups.items()
@@ -488,10 +646,22 @@ def compare_groups(
         results["chosen"] = parametric if normal else rank
         results["alternative"] = rank if normal else parametric
     else:
-        parametric = one_way_anova(df, group, value, alpha)
         rank = kruskal_wallis(df, group, value, alpha)
-        use_parametric = normal and not variance.significant
+        # Welch's ANOVA needs every group to vary. Without that, fall back to ranks.
+        every_group_varies = all(len(v) > 1 and np.ptp(v) > 0 for v in groups.values())
+        use_welch = normal and variance.significant and every_group_varies
+        if use_welch:
+            parametric = welch_anova(df, group, value, alpha)
+        else:
+            parametric = one_way_anova(df, group, value, alpha)
+        use_parametric = use_welch or (normal and not variance.significant)
         results["chosen"] = parametric if use_parametric else rank
         results["alternative"] = rank if use_parametric else parametric
         results["posthoc"] = tukey_hsd(df, group, value, alpha)
+        if results["chosen"].test != "one-way ANOVA":
+            results["posthoc_note"] = (
+                f"The chosen test is {results['chosen'].test}, but the pairs table is Tukey's "
+                "test, which assumes bell-shaped groups with equal spread. Read its p-values "
+                "as rough, and check any pair that matters with its own two-group test."
+            )
     return results

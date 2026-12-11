@@ -108,7 +108,9 @@ pd.DataFrame(
 # A 50/50 random split rarely gives exactly equal groups, but a big gap means visitors
 # were lost or sorted wrongly. That is called a sample ratio mismatch, and it makes the
 # result untrustworthy. The check below is a binomial test: a p-value under 0.001 is a
-# warning sign.
+# warning sign, and the notebook then marks the result as not to be trusted.
+#
+# Rows with no outcome are left out, and the outcome must be 0 or 1 in every other row.
 
 # %%
 if CONFIG["DATA"] is None:
@@ -123,13 +125,37 @@ if CONFIG["DATA"] is None:
 else:
     df = load_table(CONFIG["DATA"])
 
+missing_outcome = df[CONFIG["OUTCOME"]].isna()
+if missing_outcome.any():
+    print(f"rows left out because {CONFIG['OUTCOME']} is missing: {missing_outcome.sum():,}")
+    df = df[~missing_outcome]
+if not df[CONFIG["OUTCOME"]].isin([0, 1]).all():
+    odd_values = df.loc[~df[CONFIG["OUTCOME"]].isin([0, 1]), CONFIG["OUTCOME"]].unique()[:5]
+    raise ValueError(
+        f"{CONFIG['OUTCOME']} holds values other than 0 and 1, such as {list(odd_values)}. "
+        "The rates are worked out by adding up this column, so they would be wrong. "
+        "Recode it to 1 for visitors who did the thing you count and 0 for the rest."
+    )
+labels_wanted = [CONFIG["CONTROL"], CONFIG["TREATMENT"]]
+labels_missing = [label for label in labels_wanted if label not in set(df[CONFIG["GROUP"]])]
+if labels_missing:
+    raise ValueError(
+        f"{CONFIG['GROUP']} has no rows with the value(s) {labels_missing}. "
+        f"It holds {sorted(df[CONFIG['GROUP']].dropna().unique(), key=str)[:10]}. "
+        "Set CONTROL and TREATMENT in CONFIG to two of those values."
+    )
+
 groups = df.groupby(CONFIG["GROUP"])[CONFIG["OUTCOME"]].agg(visitors="size", conversions="sum")
-groups = groups.loc[[CONFIG["CONTROL"], CONFIG["TREATMENT"]]]
+groups = groups.loc[labels_wanted]
 groups["rate"] = groups["conversions"] / groups["visitors"]
 
 n_a, n_b = groups["visitors"]
 split_p_value = binomtest(int(n_a), int(n_a + n_b), 0.5).pvalue
 print(f"split: {n_a:,} and {n_b:,} visitors; p-value for an even split {split_p_value:.3f}")
+split_failed = split_p_value < 0.001
+if split_failed:
+    print("warning: the groups are too uneven for a 50/50 random split (sample ratio "
+          "mismatch). Find out where visitors were lost before you trust any number below.")  # fmt: skip
 if n_a < needed or n_b < needed:
     print(f"warning: fewer visitors than the {needed:,} per group the plan needs")
 groups
@@ -140,6 +166,9 @@ groups
 # The lift is B's rate minus A's. The 95% confidence interval is the range of true lifts
 # that fit the data. The detectable lift is the smallest real lift these visitor counts
 # find with the planned power; a smaller one may well go unseen.
+#
+# The interval decides the result in step 4, and the p-value comes from a slightly
+# different formula, so very close to the cut-off the two can disagree.
 
 # %%
 conversions_a, conversions_b = groups["conversions"]
@@ -153,7 +182,7 @@ p_value = float(two_proportion_p(conversions_a, n_a, conversions_b, n_b))
 level = 1 - CONFIG["ALPHA"]
 print(f"lift {seen_lift:+.2%}, {level:.0%} interval {low:+.2%} to {high:+.2%}; "
       f"p-value {p_value:.4f}")  # fmt: skip
-detectable = detectable_lift(baseline_rate, min(n_a, n_b), **plan)
+detectable = detectable_lift(baseline_rate, n_a, ratio=n_b / n_a, **plan)
 print(f"detectable lift with these visitors: {detectable:.2%}")
 
 fig, ax = plt.subplots(figsize=(7, 1.8))
@@ -182,4 +211,6 @@ elif high < 0:
     verdict = "B lowered the rate"
 else:
     verdict = f"no clear answer: the true lift could be anywhere from {low:+.2%} to {high:+.2%}"
+if split_failed:
+    verdict = f"split check failed, do not trust this result: {verdict}"
 print(verdict)

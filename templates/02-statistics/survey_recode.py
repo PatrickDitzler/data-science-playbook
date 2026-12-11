@@ -157,16 +157,22 @@ print(f"rows removed as outliers: {rows_before - len(df):,} ({1 - len(df) / rows
 # %%
 numeric_columns = df.select_dtypes("number").columns.tolist()
 category_columns = [column for column in df.columns if column not in numeric_columns]
-describe_numeric(df[numeric_columns])
+# A codebook of labeled answers only has no number columns to summarize or plot.
+if numeric_columns:
+    numeric_summary = describe_numeric(df[numeric_columns])
+else:
+    numeric_summary = "no number columns: see the shares of each answer below"
+numeric_summary
 
 # %%
-n_plots = len(numeric_columns)
-fig, axes = plt.subplots(1, n_plots, figsize=(6 * n_plots, 4), squeeze=False)
-for ax, column in zip(axes[0], numeric_columns, strict=True):
-    sns.histplot(df[column], bins=40, ax=ax)
-    ax.set_title(column, fontsize=13, fontweight="bold")
-plt.tight_layout()
-plt.show()
+if numeric_columns:
+    n_plots = len(numeric_columns)
+    fig, axes = plt.subplots(1, n_plots, figsize=(6 * n_plots, 4), squeeze=False)
+    for ax, column in zip(axes[0], numeric_columns, strict=True):
+        sns.histplot(df[column], bins=40, ax=ax)
+        ax.set_title(column, fontsize=13, fontweight="bold")
+    plt.tight_layout()
+    plt.show()
 
 # %%
 for column in category_columns:
@@ -185,14 +191,23 @@ for column in category_columns:
 # %%
 if CONFIG["WEIGHT"]:
     weights = raw.loc[df.index, CONFIG["WEIGHT"]]
+    # One missing weight would turn every weighted number into a missing value.
+    has_weight = weights.notna()
+    if not has_weight.all():
+        print(f"rows left out of this table because their weight is missing: "
+              f"{(~has_weight).sum():,} of {len(df):,}")  # fmt: skip
+    weights, weighted_rows = weights[has_weight], df[has_weight]
     estimates = {}
     for column in numeric_columns:
-        estimates[f"mean {column}"] = (df[column].mean(), np.average(df[column], weights=weights))
+        estimates[f"mean {column}"] = (
+            weighted_rows[column].mean(),
+            np.average(weighted_rows[column], weights=weights),
+        )
 
     # For a category column, compare the share giving its most common answer.
     for column in category_columns:
-        top_answer = df[column].value_counts().index[0]
-        is_top = (df[column] == top_answer).astype(float)
+        top_answer = weighted_rows[column].value_counts().index[0]
+        is_top = (weighted_rows[column] == top_answer).astype(float)
         estimates[f"share {column} = {top_answer}"] = (
             is_top.mean(),
             np.average(is_top, weights=weights),
