@@ -95,7 +95,7 @@ The [problem-type index](index.md) says which template fits your question.
 
 Each template runs on a demo dataset.
 Each worked example folder holds `notebook.py` (code), `notebook.ipynb` (with results), and `README.md`.
-The dskit package has helpers for the data registry, exploring data, wrangling, tabular models, clustering, PCA, time series, statistics, text, Keras, and fine-tuning.
+The dskit package has helpers for the data registry, exploring data, wrangling, tabular models, clustering, PCA, time series, statistics, text, Keras, fine-tuning, anomaly detection, experiment logs, model explanations, chat models, and decisions models.
 It also runs the commands above.
 In `data/`, only `data/sample` is committed.
 Downloads, processed files, and run outputs are git-ignored.

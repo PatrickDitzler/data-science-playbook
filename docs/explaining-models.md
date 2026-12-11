@@ -4,7 +4,7 @@ A model can score well and still leave people asking, "Why did it say that?"
 Two tools help answer it.
 
 [SHAP](glossary.md#fitting) gives each input a share of the credit for one prediction.
-[LIME](glossary.md#fitting) makes small changes to one row, watches how the prediction moves, and fits a simple model to what it sees.
+[LIME](glossary.md#fitting) builds changed copies of one row, watches how the prediction moves, and fits a simple model to what it sees.
 
 The helper code is in `src/dskit/explain.py`.
 It returns plain tables, so you draw the charts yourself.
@@ -33,6 +33,11 @@ LIME's weights do not add up.
 Each one compares the row's value range with the other ranges, not a share of the prediction.
 On tables, LIME samples its changed rows from the whole training data, so its weights change little between rows.
 Because LIME is random, run it with several seeds.
+
+The unit of a SHAP contribution depends on what you explain.
+The template explains the whole pipeline, the preprocessing and the model together, so its contributions are in probability.
+A pipeline gets SHAP's general method, which is slower than the tree method and samples its values when there are more than 10 inputs.
+A boosted tree classifier with two classes, explained on its own, gives contributions in [log-odds](glossary.md#fitting), the scale where 0 means 50/50.
 
 Use **SHAP** for tables: the overall ranking, single rows, and dependence plots.
 Use **LIME** for text, and as a second opinion on single table rows.
@@ -88,6 +93,7 @@ It does not say that being a man made anyone less likely to survive.
 
 1. **Additivity:** the average plus the SHAP contributions must equal the model's output.
    `dskit.explain.additivity_gap` should be near 0.
+   With more than 10 inputs, a pipeline's values are sampled and add up either way, so a gap near 0 does not show that they are steady.
 2. **Second ranking:** compare the SHAP ranking with permutation importance on test rows (how much the score drops when one input's values are shuffled).
    Look into any input the two rank far apart.
 3. **Held-out rows only:** explain test rows, never the rows the model trained on.
