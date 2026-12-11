@@ -453,6 +453,19 @@ class _World:
         return [row["theme"], row["category"], row["subcategory"]]
 
 
+class _Noise(set):
+    """The kinds of noise planted in one item, and the exact text of each piece."""
+
+    def __init__(self, kinds=()):
+        super().__init__(kinds)
+        self.texts: list[list[str]] = []
+
+    def plant(self, kind: str, text: str | None = None) -> None:
+        self.add(kind)
+        if text:
+            self.texts.append([kind, text])
+
+
 def _stamp(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -482,10 +495,10 @@ def _signals(
 
 def _email(w: _World, person: dict, customer: dict, signals: list[str], noise: set) -> str:
     parts = [w.rng.choice(GREETING)]
-    noise.add("greeting")
+    noise.plant("greeting", parts[0])
     if w.rng.random() < 0.4:
         parts.append(w.rng.choice(SMALL_TALK))
-        noise.add("small talk")
+        noise.plant("small talk", parts[-1])
     body = list(signals)
     if w.rng.random() < 0.7:
         body.insert(w.rng.randint(0, len(body)), w.context(customer))
@@ -497,10 +510,10 @@ def _email(w: _World, person: dict, customer: dict, signals: list[str], noise: s
     if w.rng.random() < 0.3:
         signature = f"{w.rng.choice(CLOSING)}\n{first}\nSent from my phone"
     parts.append(signature)
-    noise.add("signature")
+    noise.plant("signature", signature)
     if w.rng.random() < 0.3:
         parts.append(w.rng.choice(LEGAL))
-        noise.add("legal footer")
+        noise.plant("legal footer", parts[-1])
     return "\n\n".join(parts)
 
 
@@ -515,7 +528,12 @@ def _phone(w: _World, agent: dict, customer: dict, signals: list[str], noise: se
     lines.append(f"Customer: {w.context(customer)}")
     lines.append("Agent: " + w.rng.choice(AGENT))
     lines.append("Customer: Great, thanks. Bye.")
-    noise.update({"greeting", "small talk"})
+    noise.plant("greeting", lines[0].removeprefix("Agent: "))
+    noise.plant("small talk", "Hi, um, yes.")
+    noise.plant("small talk", "Great, thanks. Bye.")
+    for line in lines[2:]:
+        if line.startswith("Agent: "):
+            noise.plant("agent macro", line.removeprefix("Agent: "))
     return "\n".join(lines)
 
 
@@ -528,13 +546,13 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
         customer = w.rng.choice(w.customers)
         person = w.rng.choice(customer["people"])
         agent = w.rng.choice(w.agents)
-        noise: set[str] = set()
+        noise = _Noise()
         duplicate_of = None
         if firsts and w.rng.random() < 0.03:  # a near duplicate: same words, new wrapping
             original = w.rng.choice(firsts)
             sub, second, signals = original["sub"], original["second"], original["signals"]
             duplicate_of = f"helpdesk:{original['id']}"
-            noise.add("near duplicate")
+            noise.plant("near duplicate")
         else:
             sub, second = _issue(w, day, 0.08)
             kind = w.rng.choices(["problem", "request"], [85, 15])[0]
@@ -547,8 +565,9 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
         if via == "email":
             body = _email(w, person, customer, signals, noise)
         elif via == "chat":
-            body = " ".join([w.rng.choice(["hi", "hello", "hey there"]), *signals])
-            noise.add("greeting")
+            hello = w.rng.choice(["hi", "hello", "hey there"])
+            body = " ".join([hello, *signals])
+            noise.plant("greeting", hello)
         else:
             body = _phone(w, agent, customer, signals, noise)
         events = [
@@ -569,7 +588,7 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
                 break
             if touch % 2 == 1:
                 text = w.rng.choice(AGENT)
-                noise.add("agent macro")
+                noise.plant("agent macro", text)
                 events.append(
                     {
                         "type": "message",
@@ -588,7 +607,7 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
                 text = w.rng.choice(AUTO_REPLY).format(
                     day=away, name=other["name"], email=other["email"]
                 )
-                noise.add("auto-reply")
+                noise.plant("auto-reply", text)
             elif roll < 0.25:
                 again = w.statement(sub)
                 signals = [*signals, again]
@@ -597,10 +616,9 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
                 text = w.rng.choice(CUSTOMER_REPLY)
             if via == "email" and w.rng.random() < 0.5:
                 quoted = "\n".join("> " + line for line in events[-1]["body"].splitlines())
-                text += (
-                    f"\n\nOn {events[-1]['created_at'][:10]}, Quillmere Support wrote:\n{quoted}"
-                )
-                noise.add("quoted reply")
+                block = f"On {events[-1]['created_at'][:10]}, Quillmere Support wrote:\n{quoted}"
+                text += f"\n\n{block}"
+                noise.plant("quoted reply", block)
             events.append(
                 {
                     "type": "message",
@@ -673,6 +691,7 @@ def _label(w, item_id, tool, sub, second, duplicate_of, signals, noise) -> dict:
         "duplicate_of": duplicate_of,
         "signal": list(signals),
         "noise": sorted(noise),
+        "noise_text": noise.texts,
     }
 
 
@@ -684,11 +703,11 @@ def _board(w: _World, n: int, out: Path, truth: list) -> None:
         day = days[number]
         customer = w.rng.choice(w.customers)
         person = w.rng.choice(customer["people"])
-        noise: set[str] = set()
+        noise = _Noise()
         duplicate_of = None
         if earlier and w.rng.random() < 0.04:
             sub, second, duplicate_of, after = w.rng.choice(earlier)
-            noise.add("near duplicate")
+            noise.plant("near duplicate")
         else:
             sub, second = _issue(w, day, 0.05)
         request = w.rng.choice(w.subs[sub]["requests"])
@@ -699,7 +718,7 @@ def _board(w: _World, n: int, out: Path, truth: list) -> None:
             details.append(w.context(customer))
         if w.rng.random() < 0.3:
             details.insert(0, w.rng.choice(SMALL_TALK))
-            noise.add("small talk")
+            noise.plant("small talk", details[0])
         created = w.when(day)
         if duplicate_of:
             created = max(created, after + timedelta(hours=1))
@@ -713,19 +732,20 @@ def _board(w: _World, n: int, out: Path, truth: list) -> None:
             roll = w.rng.random()
             if roll < 0.2:
                 staff = w.rng.choice(w.staff)
+                reply = w.rng.choice(BOARD_STAFF)
                 comments.append(
                     {
                         "author": staff["name"],
                         "is_staff": True,
-                        "body": w.rng.choice(BOARD_STAFF),
+                        "body": reply,
                         "created_at": _stamp(moment),
                     }
                 )
-                noise.add("staff reply")
+                noise.plant("staff reply", reply)
                 continue
             if roll < 0.55:
                 text = w.rng.choice(BOARD_ME_TOO)
-                noise.add("me too")
+                noise.plant("me too", text)
             else:
                 text = w.statement(sub, "request")
                 signals.append(text)
@@ -775,13 +795,13 @@ def _chat(w: _World, n: int, out: Path, truth: list) -> None:
         day = days[number]
         moment = w.when(day, 8, 18)
         ts = f"{moment.timestamp():.0f}.{number:06d}"
-        noise: set[str] = set()
+        noise = _Noise()
         messages = []
         if w.rng.random() < 0.1:
-            messages.append(
-                {"ts": ts, "user": "B001", "subtype": "bot_message", "text": w.rng.choice(CHAT_BOT)}
-            )
-            truth.append(_label(w, f"chat:{ts}", "chat", None, None, None, [], {"bot message"}))
+            bot = w.rng.choice(CHAT_BOT)
+            messages.append({"ts": ts, "user": "B001", "subtype": "bot_message", "text": bot})
+            noise.plant("bot message", bot)
+            truth.append(_label(w, f"chat:{ts}", "chat", None, None, None, [], noise))
         else:
             sub, second = _issue(w, day, 0.05)
             signals = _signals(w, sub, second, None, w.rng.random() < 0.25, noise)
@@ -798,7 +818,7 @@ def _chat(w: _World, n: int, out: Path, truth: list) -> None:
                     reply_text = f"Same from {other}: {again}"
                 else:
                     reply_text = w.rng.choice(CHAT_REPLY)
-                    noise.add("chatter")
+                    noise.plant("chatter", reply_text)
                 messages.append(
                     {
                         "ts": reply_ts,
@@ -838,9 +858,11 @@ def _calls(w: _World, n: int, out: Path, truth: list) -> None:
         customer = w.rng.choice(w.customers)
         prospect = w.rng.choice(customer["people"])
         sub, second = _issue(w, day, 0.3)
-        signals = _signals(w, sub, second, None, False, set())
+        signals = _signals(w, sub, second, None, False, _Noise())
         turns = [(host, t) for t in w.rng.sample(CALL_SMALL, 2)]
-        noise = {"small talk", "demo talk"}
+        noise = _Noise()
+        for _, text in turns:
+            noise.plant("small talk", text)
         pending = list(signals)
         for _ in range(w.rng.randint(18, 56)):
             roll = w.rng.random()
@@ -848,6 +870,7 @@ def _calls(w: _World, n: int, out: Path, truth: list) -> None:
                 turns.append((prospect, pending.pop(0)))
             elif roll < 0.55:
                 turns.append((host, w.rng.choice(CALL_HOST)))
+                noise.plant("demo talk", turns[-1][1])
             else:
                 turns.append((prospect, w.rng.choice(CALL_PROSPECT)))
         turns.extend((prospect, text) for text in pending)
@@ -887,7 +910,9 @@ def _interviews(w: _World, n: int, out: Path, truth: list) -> None:
         researcher = w.rng.choice(w.staff[:3])
         sub, second = _issue(w, day, 0.5)
         signals: list[str] = []
-        noise = {"small talk", "interviewer questions"}
+        noise = _Noise()
+        noise.plant("small talk", "Thanks for making the time today. Is it OK if I record this?")
+        noise.plant("small talk", "Sure, no problem.")
         role = w.rng.choice(["team lead", "project manager", "operations manager", "designer"])
         lines = [
             f"Interview: how {customer['name']} plans its work",
@@ -902,8 +927,12 @@ def _interviews(w: _World, n: int, out: Path, truth: list) -> None:
             "",
         ]
         for _ in range(w.rng.randint(30, 75)):
-            lines += [f"Interviewer: {w.rng.choice(QUESTIONS)}", ""]
+            question = w.rng.choice(QUESTIONS)
+            lines += [f"Interviewer: {question}", ""]
+            noise.plant("interviewer questions", question)
             answer = [w.rng.choice(ANSWER_FILLER)] if w.rng.random() < 0.5 else []
+            if answer:
+                noise.plant("filler", answer[0])
             for _ in range(w.rng.randint(1, 4)):
                 roll = w.rng.random()
                 if roll < 0.15:
@@ -918,6 +947,7 @@ def _interviews(w: _World, n: int, out: Path, truth: list) -> None:
             text = w.statement(sub)
             signals.append(text)
             lines += [f"Interviewer: {QUESTIONS[5]}", "", f"Participant: {text}", ""]
+            noise.plant("interviewer questions", QUESTIONS[5])
         name = f"{(START + timedelta(days=day)).isoformat()}-interview-{number + 1:03d}.txt"
         (folder / name).write_text("\n".join(lines), encoding="utf-8", newline="\n")
         truth.append(
@@ -938,13 +968,13 @@ def _survey(w: _World, n: int, out: Path, truth: list) -> None:
         roll = w.rng.random()
         sub = second = None
         signals: list[str] = []
-        noise: set[str] = set()
+        noise = _Noise()
         if roll < 0.4:
             comment, score = "", w.rng.randint(5, 10)
-            noise.add("blank")
+            noise.plant("blank")
         elif roll < 0.6:
             comment, score = w.rng.choice(SURVEY_VAGUE), w.rng.randint(6, 10)
-            noise.add("vague")
+            noise.plant("vague", comment)
         else:
             sub, second = _issue(w, day, 0.05)
             signals = _signals(w, sub, second, None, w.rng.random() < 0.3, noise)
