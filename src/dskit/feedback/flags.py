@@ -7,8 +7,9 @@ A flag says an item's tag is wrong. It may name the right node, or propose a new
 It is stored with who made it, when, the taxonomy version, and the node it disputes.
 The rules:
 
-* a flag with a correction always wins for its item, in every later run and version:
-  :func:`corrections` maps it forward when a node is merged or split;
+* the latest flag with a correction wins for its item, in every later run and in every
+  later version made from its own: :func:`corrections` maps it forward when a node is
+  merged or split, and drops it only if its node is dropped;
 * corrections become training examples for the cheap channel, weighted above the
   cluster labels (:func:`training_rows`);
 * the items most like a flagged one are queued to be tagged again (:func:`queue_similar`);
@@ -19,8 +20,8 @@ The rules:
 
 from __future__ import annotations
 
-import itertools
 import json
+import warnings
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
@@ -28,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics.pairwise import cosine_similarity
 
 from dskit.feedback import store, taxonomy
@@ -72,22 +74,35 @@ def _chain(store_path, start: str, end: str) -> list[str] | None:
     return chain
 
 
+def _step(lineage: pd.DataFrame, sizes: dict, node: str, after: str) -> str | None:
+    """Return what ``node`` became in version ``after``: itself if it is still there, the
+    node it was merged into, or the larger part it was split into; None if dropped."""
+    for _ in range(len(lineage) + 1):  # follow a merge into a node that later changed
+        if node in sizes:
+            return node
+        rows = lineage[(lineage["to_version"] == after) & (lineage["from_node"] == node)]
+        parts = [n for n in rows["to_node"] if isinstance(n, str)]
+        if not parts:
+            return None
+        node = max(sorted(parts), key=lambda n: sizes.get(n, -1))
+    return None
+
+
 def forward(store_path: str | Path, node: str, start: str, end: str) -> str | None:
     """Return the node in version ``end`` that ``node`` of version ``start`` became.
 
-    A merged node becomes the node it joined. A split node becomes its first part; a
-    flagged item is then checked against its own passages by :func:`corrections`. A
-    dropped node becomes None.
+    A merged node becomes the node it joined. A split node becomes its larger part,
+    unless :func:`corrections` finds the item's own passages in the other part. A
+    dropped node, or an ``end`` not made from ``start``, gives None.
     """
     chain = _chain(store_path, start, end)
     if chain is None:
         return None
     lineage = store.query(store_path, "SELECT * FROM node_lineage")
-    for before, after in itertools.pairwise(chain):
-        rows = lineage[(lineage["to_version"] == after) & (lineage["from_node"] == node)]
-        if rows.empty:
-            return None
-        node = rows.sort_values("to_node")["to_node"].iloc[0]
+    for after in chain[1:]:
+        sizes = dict(store.query(store_path, "SELECT node_id, size FROM taxonomy_nodes WHERE "
+                                 "version = ?", (after,)).itertuples(index=False, name=None))  # fmt: skip
+        node = _step(lineage, sizes, node, after)
         if node is None:
             return None
     return node
@@ -98,33 +113,36 @@ def corrections(
 ) -> dict[str, str]:
     """Return the corrected fine node of every flagged item, in ``version``.
 
-    The latest flag with a correction wins for its item. A flag that proposed a new node
-    counts once a version made from it holds a node of that name. When a corrected node
-    was split on the way, the part that holds most of the item's passages is used, if
-    ``found`` (the version's passages and nodes) is given.
+    The latest flag with a correction decides for its item, in this version and every
+    later one made from it. A flag that asked for a new node counts once a version
+    holds a node of that name made from flags. If the latest correction's node was
+    dropped on the way, the item has no correction rather than an older one. When the
+    corrected node was split on the way, the part that holds most of the item's
+    passages is used if ``found`` (this version's passages and nodes) is given, and the
+    larger part otherwise.
     """
     flags = read(store_path)
     named = store.query(store_path, "SELECT name, node_id FROM taxonomy_nodes WHERE "
                         "version = ? AND name_source = 'flag'", (version,))  # fmt: skip
     new_nodes = dict(zip(named["name"], named["node_id"], strict=True))
-    out = {}
+    splits = store.query(store_path, "SELECT from_node, to_node, to_version FROM node_lineage "
+                         "WHERE kind = 'split'")  # fmt: skip
+    out: dict[str, str | None] = {}
     for row in flags.itertuples(index=False):
         if not isinstance(row.correct_node, str):
-            if isinstance(row.new_node_name, str) and row.new_node_name in new_nodes:
-                out[row.item_id] = new_nodes[row.new_node_name]
+            if isinstance(row.new_node_name, str):
+                out[row.item_id] = new_nodes.get(row.new_node_name, out.get(row.item_id))
             continue
         node = forward(store_path, row.correct_node, row.taxonomy_version, version)
-        if node is None:
-            continue
-        if found is not None and row.taxonomy_version != version:
-            split = store.query(store_path, "SELECT to_node FROM node_lineage WHERE "
-                                "from_node = ? AND kind = 'split'", (row.correct_node,))  # fmt: skip
-            if len(split) > 1:
-                mine = found.assignment[found.assignment["document_id"] == row.item_id]
-                held = Counter(n for n in mine["subcategory"] if n in set(split["to_node"]))
-                node = held.most_common(1)[0][0] if held else node
+        chain = _chain(store_path, row.taxonomy_version, version) or []
+        parts = splits[(splits["from_node"] == row.correct_node)
+                       & splits["to_version"].isin(chain[1:])]["to_node"]  # fmt: skip
+        if node is not None and found is not None and len(parts) > 1:
+            mine = found.assignment[found.assignment["document_id"] == row.item_id]
+            held = Counter(n for n in mine["subcategory"] if n in set(parts))
+            node = held.most_common(1)[0][0] if held else node
         out[row.item_id] = node
-    return out
+    return {item: node for item, node in out.items() if node is not None}
 
 
 def training_rows(
@@ -210,7 +228,9 @@ def propose(store_path: str | Path, version: str, min_flags: int = 3) -> pd.Data
     """
     every = read(store_path)
     every = every[every["taxonomy_version"] == version]
-    flags = every[every["correct_node"].notna()]
+    fine = set(store.query(store_path, "SELECT node_id FROM taxonomy_nodes WHERE version = ? "
+                           "AND level = 'subcategory'", (version,))["node_id"])  # fmt: skip
+    flags = every[every["correct_node"].notna() & every["disputed_node"].isin(fine)]
     done_before = store.query(store_path, "SELECT kind, nodes FROM proposals WHERE "
                               "taxonomy_version = ?", (version,))  # fmt: skip
     seen = {json.loads(n).get("node") or json.loads(n).get("name") for n in done_before["nodes"]}
@@ -238,8 +258,10 @@ def propose(store_path: str | Path, version: str, min_flags: int = 3) -> pd.Data
                        "taxonomy_version = ? ORDER BY id", (version,))  # fmt: skip
 
 
-def _next_ids(nodes: pd.DataFrame, n: int) -> list[str]:
-    taken = [int(name.split("-")[1]) for name in nodes["node_id"] if name.startswith("sub-")]
+def _next_ids(nodes: pd.DataFrame, n: int, used: set[str] = frozenset()) -> list[str]:
+    """Return ``n`` fine node ids not used in ``nodes`` or in any stored version."""
+    names = set(nodes["node_id"]) | set(used)
+    taken = [int(name.split("-")[1]) for name in names if name.startswith("sub-")]
     start = max(taken, default=0) + 1
     return [f"sub-{start + k:03d}" for k in range(n)]
 
@@ -265,6 +287,8 @@ def apply_proposals(
     assignment = base.assignment.copy()
     changes, applied, skipped = [], [], []
     texts = {p["id"]: p["text"] for p in passages}
+    used = set(store.query(store_path, "SELECT DISTINCT node_id FROM taxonomy_nodes")["node_id"])
+    applied_kinds: list[str] = []
     for proposal_id in proposal_ids:
         proposal = store.query(store_path, "SELECT * FROM proposals WHERE id = ?",
                                (int(proposal_id),))  # fmt: skip
@@ -279,7 +303,7 @@ def apply_proposals(
                 skipped.append(int(proposal_id))
                 continue
             parent = Counter(assignment.loc[moved, "category"]).most_common(1)[0][0]
-            [new_id] = _next_ids(nodes, 1)
+            [new_id] = _next_ids(nodes, 1, used)
             assignment.loc[moved, list(taxonomy.LEVELS)] = [*current.path_of(parent), new_id]
             nodes = pd.concat([nodes, pd.DataFrame([{
                 "node_id": new_id, "level": "subcategory", "parent_id": parent,
@@ -307,14 +331,16 @@ def apply_proposals(
             except ValueError:  # no usable words
                 skipped.append(int(proposal_id))
                 continue
-            parts = KMeans(n_clusters=2, n_init=10, random_state=seed).fit_predict(features)
+            with warnings.catch_warnings():  # passages all alike: found and skipped below
+                warnings.simplefilter("ignore", ConvergenceWarning)
+                parts = KMeans(n_clusters=2, n_init=10, random_state=seed).fit_predict(features)
             if len(set(parts)) < 2:
                 skipped.append(int(proposal_id))
                 continue
             parent = nodes.set_index("node_id").at[node, "parent_id"]
             vocabulary = vectorizer.get_feature_names_out()
             new_rows = []
-            for part, new_id in enumerate(_next_ids(nodes, 2)):
+            for part, new_id in enumerate(_next_ids(nodes, 2, used)):
                 assignment.loc[chosen[parts == part], "subcategory"] = new_id
                 weights = np.asarray(features[parts == part].mean(axis=0)).ravel()
                 terms = [str(vocabulary[i]) for i in np.argsort(-weights)[:8]]
@@ -326,6 +352,7 @@ def apply_proposals(
             nodes = pd.concat([nodes[nodes["node_id"] != node], pd.DataFrame(new_rows)],
                               ignore_index=True)  # fmt: skip
         applied.append(int(proposal_id))
+        applied_kinds.append(kind)
     sizes = Counter(assignment["subcategory"].dropna())
     fine = nodes["level"] == "subcategory"
     nodes.loc[fine, "size"] = [sizes.get(n, 0) for n in nodes.loc[fine, "node_id"]]
@@ -336,12 +363,13 @@ def apply_proposals(
                                 parent=base.version,
                                 settings={**base.settings, "proposals": applied},
                                 lineage=lineage + changes)  # fmt: skip
-    kinds = Counter(c["kind"] for c in changes)
-    taxonomy.save(store_path, found, note=", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
-    for proposal_id in applied:
+    kinds = Counter(applied_kinds)
+    note = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "nothing applied"
+    taxonomy.save(store_path, found, note=note)
+    for proposal_id in applied:  # a proposal applied before keeps its first version
         store.execute(store_path, "UPDATE proposals SET status = 'applied', applied_version = ? "
-                      "WHERE id = ?", (new_version, proposal_id))  # fmt: skip
+                      "WHERE id = ? AND status = 'pending'", (new_version, proposal_id))  # fmt: skip
     for proposal_id in skipped:
-        store.execute(store_path, "UPDATE proposals SET status = 'skipped' WHERE id = ?",
-                      (proposal_id,))  # fmt: skip
+        store.execute(store_path, "UPDATE proposals SET status = 'skipped' WHERE id = ? AND "
+                      "status = 'pending'", (proposal_id,))  # fmt: skip
     return found

@@ -295,5 +295,5 @@ def versions(store_path: str | Path) -> pd.DataFrame:
         store_path,
         "SELECT v.version, v.parent, v.note, v.created_at, COUNT(n.node_id) AS nodes "
         "FROM taxonomy_versions v LEFT JOIN taxonomy_nodes n USING (version) "
-        "GROUP BY v.version ORDER BY v.created_at, v.version",
+        "GROUP BY v.version ORDER BY v.rowid",
     )

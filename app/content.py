@@ -606,6 +606,7 @@ NAVIGATION = {
     "Text": [
         {"key": "sentiment", "page": "pages/5_Sentiment.py"},
         {"key": "feedback", "page": "pages/6_Feedback_themes.py"},
+        {"title": "Feedback flags", "icon": ":material/flag:", "page": "pages/9_Feedback_flags.py"},
     ],
     "Neural networks": [{"key": "pinn", "page": "pages/8_Physics_informed_network.py"}],
 }

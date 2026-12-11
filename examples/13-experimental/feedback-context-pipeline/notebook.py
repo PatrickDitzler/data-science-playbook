@@ -7,7 +7,7 @@
 # ---
 
 # %% [markdown]
-# # Feedback context pipeline, stages 1 to 3: invented feedback, read, cleaned, and tagged
+# # Feedback context pipeline, stages 1 to 4: invented feedback, read, cleaned, tagged, and flagged
 #
 # This notebook is an experiment and a work in progress. Its code, file formats, and
 # store schema may change without notice, and every number in it comes from invented
@@ -20,11 +20,13 @@
 # the planted truth; a check that the text stays hard for word counts; and tagging
 # through one interface with four channels, rolled up to items, stored with cost and
 # time, and scored against the truth. Two of the channels, the decisions model and a
-# hosted chat model, need keys and have not been run.
+# hosted chat model, need keys and have not been run. A taxonomy found in the text by
+# clustering, with no labels; tagging against it; flags on wrong tags that win for
+# their items, retrain the tagger, and propose new versions of the taxonomy; and a
+# simulated person who flags, to measure how much the flags correct.
 #
-# What is not built yet: an automatic taxonomy with flagging and correction, small
-# context packs for a language model, and a language model channel for marking
-# passages.
+# What is not built yet: small context packs for a language model, and a language
+# model channel for marking passages.
 #
 # The aim of the whole experiment: take feedback from many tools, put it in one format,
 # tag it, and hand a language model a small, well-chosen pack of it, so a product team
@@ -32,7 +34,8 @@
 # the data and loads it. Stage 2 cleans it, splits it into passages, and marks the
 # passages worth tagging, with cue rules as the baseline for a small classifier. Stage 3
 # tags every passage through several channels, rolls the tags up to each item, and
-# compares the channels on accuracy, cost, and time.
+# compares the channels on accuracy, cost, and time. Stage 4 finds a taxonomy without
+# the generator's list, and measures how much flags on wrong tags correct.
 #
 # The steps:
 #
@@ -49,6 +52,8 @@
 #    small TF-IDF classifier, scored on a held-out share.
 # 8. Tag every passage through each channel that can run, roll the tags up to items,
 #    keep every run in the store, and compare the channels on a test share.
+# 9. Find a taxonomy in the text with no labels, score it against the true one, tag
+#    against it, and measure how much flags on wrong tags correct the tags.
 
 # %%
 import hashlib
@@ -65,6 +70,8 @@ from IPython.display import display
 from dskit import device as hardware
 from dskit import llm, settings
 from dskit.feedback import clean, readers, score, signal, store, synth, tag
+from dskit.feedback import flags as flagging
+from dskit.feedback import taxonomy as taxonomies
 
 pd.set_option("display.max_colwidth", 100)
 
@@ -742,6 +749,235 @@ print(confusions.to_string())
 print(f"\nstage 3 ran in {time.perf_counter() - stage_3_started:.0f} seconds")
 
 # %% [markdown]
+# ## Step 9: a taxonomy found in the text, and flags that correct it
+#
+# Stage 3 was handed the generator's own taxonomy. Stage 4 finds one with no labels and
+# no hosted model. `taxonomies.discover` reads only the text of the passages the cue
+# rules mark as signal. It weighs words with TF-IDF, clusters the passages into fine
+# nodes with k-means, and joins the fine nodes into categories and themes with Ward
+# linkage. How many nodes to look for is a fixed rule on the number of passages, not a
+# choice made by looking at the answers. The tenth of passages that sit farthest from
+# their node go to "other", and "other" is clustered again to propose new nodes.
+#
+# Each node is named from its top terms. A `namer` argument is the place for a chat
+# model to write better names later. Every node gets an id that it keeps in a later
+# version while at least half of its members stay the same, and each version is stored
+# with its nodes, its lineage, and its passages' nodes.
+
+# %%
+stage_4_started = time.perf_counter()
+rules_passages = passages["rules"]
+cue_marks = signal.rule_scores([p["text"] for p in rules_passages])
+signal_passages = [p for p, mark in zip(rules_passages, cue_marks, strict=True) if mark >= 0.5]
+discovered = taxonomies.discover(signal_passages, seed=settings.SEED)
+taxonomies.save(STORE, discovered, note="found in the text")
+print(f"{len(signal_passages):,} of {len(rules_passages):,} passages marked as signal by the "
+      f"cue rules; sizes looked for (themes, categories, fine nodes): "
+      f"{tuple(discovered.settings['sizes'])}")  # fmt: skip
+print(f"{(discovered.assignment['theme'].isna()).sum():,} passages in 'other'; "
+      f"{len(discovered.proposals)} new nodes proposed from 'other'")  # fmt: skip
+display(discovered.nodes[discovered.nodes["level"] == "theme"][["node_id", "name", "size"]])
+
+# %% [markdown]
+# ### How well the found tree matches the true one
+#
+# Only the scorer reads the truth. It looks at passages that hold a true signal
+# sentence of an item with one issue, and that the tree did not put in "other". Purity
+# is the share of those passages whose node's most common true node is their own. The
+# adjusted Rand index is 0 for a match no better than chance and 1 for a perfect one.
+# "True nodes found" counts the true nodes that are the most common one in at least one
+# found node.
+
+# %%
+match = score.discovery(discovered.assignment, rules_passages, truth)
+missed = score.never_found(discovered.assignment, rules_passages, truth)
+print(f"true subcategories never found: {len(missed)} of "
+      f"{match.loc['subcategory', 'true nodes']}")  # fmt: skip
+print("for example:", ", ".join(missed[:8]))
+match.round(3)
+
+# %% [markdown]
+# A tree that changes a lot with the random seed, or with one more month of data, would
+# make tags and flags hard to keep. The cell below runs the same method with two other
+# seeds, and on the first eleven months before adding the twelfth, and compares the
+# assignments with the adjusted Rand index.
+
+# %%
+stability = {f"seed {seed}": score.agreement(discovered.assignment, taxonomies.discover(
+    signal_passages, seed=seed).assignment) for seed in (1, 2)}  # fmt: skip
+created = {d["id"]: d["created_at"] for d in documents}
+month_cut = sorted(created.values())[int(len(created) * 11 / 12)]
+first_months = taxonomies.discover(
+    [p for p in signal_passages if created[p["document_id"]] < month_cut], seed=settings.SEED
+)
+with_month = taxonomies.discover(signal_passages, seed=settings.SEED, previous=first_months,
+                                 version="with a twelfth month")  # fmt: skip
+stability["a twelfth month added"] = score.agreement(first_months.assignment,
+                                                     with_month.assignment)  # fmt: skip
+kept_ids = set(first_months.nodes["node_id"]) & set(with_month.nodes["node_id"])
+print(f"node ids kept when the twelfth month is added: {len(kept_ids)} of "
+      f"{len(first_months.nodes)}")  # fmt: skip
+pd.DataFrame(stability).T.round(3)
+
+# %% [markdown]
+# ### Tagging with no true labels
+#
+# The cluster assignments are the first labels: the n-gram channel from stage 3 is
+# trained on the training half's passages with their cluster paths, and tags the test
+# share. With no true labels there are no thresholds to tune, so the roll-up keeps every
+# path. To score it, the scorer gives each found node the true node most common among
+# its training passages, and the item's path is read in those true names.
+
+# %%
+NO_CUT = {"category": 0.0, "subcategory": 0.0, "second": 1.01}
+found_paths = discovered.paths()
+found_tree = discovered.for_tagging()
+meaning = score.node_meaning(discovered.assignment, rules_passages, truth, shares["train"])
+train_passages = [p for p in rules_passages if split[p["document_id"]] == "train"]
+test_passages = [p for p in rules_passages if split[p["document_id"]] == "test"]
+
+
+def train_and_tag(fixed, tree=discovered):
+    """Fit the n-gram channel on cluster labels and corrections; return test item tags."""
+    rows = flagging.training_rows(train_passages, tree.paths(), fixed)
+    channel = tag.NgramChannel(seed=settings.SEED).fit(*rows)
+    tags = pd.DataFrame(channel.tag(test_passages, tree.for_tagging()))
+    return channel, tag.roll_up(test_passages, tags, shares["test"], NO_CUT)
+
+
+def in_truth(item_tags, names=meaning):
+    """Return the scorer's measures for item tags read in true names."""
+    return score.tagging(score.in_true_names(item_tags, names), truth, shares["test"], sources)
+
+
+majority_base = score.majority(truth, set(shares["train"]), shares["test"])
+unlabeled_channel, unlabeled = train_and_tag({})
+unlabeled_measures = in_truth(unlabeled)
+levels = ["theme", "category", "subcategory", "path"]
+versus = pd.DataFrame({
+    "majority": {k: majority_base[k] for k in levels},
+    "n-gram, no true labels (stage 4)": {k: unlabeled_measures[k] for k in levels},
+    f"n-gram, {len(shares['train']):,} items drawn for labels (stage 3)":
+        {k: ngram["measures"][k] for k in levels},
+}).T  # fmt: skip
+versus.round(3)
+
+# %% [markdown]
+# ### Flags
+#
+# A flag says an item's tag is wrong. It may name the right node or ask for a new one,
+# and it is stored with who made it, when, the taxonomy version, and the node it
+# disputes. The latest flag with a correction wins for its item, in later runs and in
+# later versions made from that one, mapped through each merge and split. Corrections become training examples weighted five times a cluster label,
+# and the 20 items most like a flagged one are queued to be tagged again.
+#
+# Here the flags come from a simulated person, who reads the truth. The person goes
+# through training items in a random order and flags each one whose main subcategory,
+# in true names, is wrong. The correction is the found node that holds most of the true
+# subcategory's passages, or a request for a new node named after it when no found node
+# means it. One correction in ten names a random node instead, as people make mistakes
+# too.
+#
+# The curve compares three ways to use the same effort, at each number of flags:
+#
+# * **flags, retrain**: train again on the cluster labels plus the corrections.
+# * **random labels, retrain**: as many correct labels as there are corrections, on
+#   items drawn at random rather than on items found wrong. None of these is wrong,
+#   while one flag correction in ten is, so the comparison favors the random labels.
+# * **flags, re-tag queue only**: keep every tag, and replace only the tags of items in
+#   the re-tag queue with the retrained channel's.
+
+# %%
+FLAG_COUNTS = [count for count in (0, 25, 100, 400, 1_600) if count <= settings.pick(40, 1_600)]
+pool_tags = pd.DataFrame(unlabeled_channel.tag(train_passages, found_tree))
+pool_items = tag.roll_up(train_passages, pool_tags, shares["train"], NO_CUT)
+home = score.homes(discovered.assignment, rules_passages, truth, shares["train"])
+simulated = score.simulate_flags(pool_items, truth, meaning, home, shares["train"],
+                                 max(FLAG_COUNTS), seed=settings.SEED)  # fmt: skip
+print(
+    f"{len(simulated):,} simulated flags: {sum(f['correct'] is not None for f in simulated):,} "
+    f"name a node, {sum(f['new_name'] is not None for f in simulated):,} ask for a new one"
+)
+labelable = [item for item in pool if len(score.true_path(truth[item])) == 3
+             and score.true_path(truth[item])[2] in home]  # fmt: skip
+item_ids, item_matrix = flagging.item_vectors(rules_passages)
+self_correction, stored = [], 0
+for count in FLAG_COUNTS:
+    for made_flag in simulated[stored:count]:
+        flag_id = flagging.flag(STORE, made_flag["item_id"], discovered.version,
+                                made_flag["disputed"], made_flag["correct"],
+                                made_flag["new_name"], who="simulated person",
+                                source="simulated")  # fmt: skip
+        flagging.queue_similar(STORE, flag_id, made_flag["item_id"], item_ids, item_matrix)
+    stored = min(count, len(simulated))
+    fixed = {item: discovered.path_of(node)
+             for item, node in flagging.corrections(STORE, discovered.version).items()}  # fmt: skip
+    random_fixed = {item: discovered.path_of(home[score.true_path(truth[item])[2]])
+                    for item in labelable[: len(fixed)]}  # fmt: skip
+    flagged_items = train_and_tag(fixed)[1] if fixed else unlabeled
+    random_items = train_and_tag(random_fixed)[1] if random_fixed else unlabeled
+    queued = set(flagging.pending(STORE)) & set(shares["test"])
+    queue_only = pd.concat([unlabeled[~unlabeled["target_id"].isin(queued)],
+                            flagged_items[flagged_items["target_id"].isin(queued)]])  # fmt: skip
+    self_correction.append({
+        "flags": stored, "with a correction": len(fixed), "test items queued": len(queued),
+        **{f"{name}, {level}": in_truth(items)[level]
+           for name, items in (("flags, retrain", flagged_items),
+                               ("random labels, retrain", random_items),
+                               ("flags, re-tag queue only", queue_only))
+           for level in ("subcategory", "path")},
+    })  # fmt: skip
+self_correction = pd.DataFrame(self_correction).set_index("flags")
+self_correction.round(3)
+
+# %%
+fig, ax = plt.subplots(figsize=(6, 3.5))
+steps = range(len(self_correction))
+for name in ("flags, retrain", "random labels, retrain", "flags, re-tag queue only"):
+    ax.plot(steps, self_correction[f"{name}, subcategory"], marker="o", label=name)
+ax.set_xticks(list(steps), [f"{count:,}" for count in self_correction.index])
+ax.set_xlabel("flags, or random labels")
+ax.set_ylabel("test subcategory accuracy")
+ax.set_ylim(0, 1)
+ax.set_title("Self-correction: accuracy against effort")
+ax.legend()
+plt.show()
+
+# %% [markdown]
+# ### Proposals, and a new version
+#
+# A node with three or more corrected flags is proposed for a merge, when two thirds of
+# its corrections name one other node, or for a split. A new node name asked for three
+# or more times is proposed as a new node. Proposals are applied as a new version, never
+# in place, and every correction is mapped forward to it. The cell below applies every
+# proposal as one version, and, from the first version again, only the new nodes as
+# another, then trains on each.
+
+# %%
+proposals = flagging.propose(STORE, discovered.version, min_flags=3)
+print("pending proposals:", proposals["kind"].value_counts().to_dict())
+after = []
+for name, kinds in (("every merge, split, and new node", {"merge", "split", "new node"}),
+                    ("new nodes only", {"new node"})):  # fmt: skip
+    chosen_ids = [int(i) for i in proposals[proposals["kind"].isin(kinds)]["id"]]
+    if not chosen_ids:
+        continue
+    tree = flagging.apply_proposals(STORE, chosen_ids, discovered, rules_passages,
+                                    f"v{len(taxonomies.versions(STORE)) + 1}")  # fmt: skip
+    fixed = {item: tree.path_of(node)
+             for item, node in flagging.corrections(STORE, tree.version, tree).items()}  # fmt: skip
+    names = score.node_meaning(tree.assignment, rules_passages, truth, shares["train"])
+    measures = in_truth(train_and_tag(fixed, tree)[1], names)
+    after.append({"applied": name, "version": tree.version, "nodes": len(tree.nodes),
+                  "corrections carried": len(fixed), "subcategory": measures["subcategory"],
+                  "path": measures["path"]})  # fmt: skip
+display(taxonomies.versions(STORE))
+pd.DataFrame(after).set_index("applied").round(3) if after else print("no proposals applied")
+
+# %%
+print(f"stage 4 ran in {time.perf_counter() - stage_4_started:.0f} seconds")
+
+# %% [markdown]
 # ## Findings
 #
 # The numbers below come from the full run, the executed notebook in this folder, which
@@ -749,7 +985,7 @@ print(f"\nstage 3 ran in {time.perf_counter() - stage_3_started:.0f} seconds")
 # feedback.
 #
 # * **The world loads end to end.** Six readers turn 10,084 items into 52,849 segments
-#   in one SQLite file of 15.2 MB, and every item in the truth file is found in the
+#   in one SQLite file of 15.3 MB, and every item in the truth file is found in the
 #   store. There are a few more items than the 10,000 asked for, because a chat reply
 #   posted outside its thread becomes an item of its own.
 # * **Lengths have the long tail they should.** Survey comments are a sentence or none,
@@ -823,6 +1059,35 @@ print(f"\nstage 3 ran in {time.perf_counter() - stage_3_started:.0f} seconds")
 #   is card drag, the first subcategory in the list. It is right on 0.233 of the sample:
 #   the 7 of 30 items that cleaning left with no passage, which every channel tags
 #   "other". It takes several seconds per passage on a CPU.
+# * **The found taxonomy matches the true one poorly, worst at the top.** The tree
+#   has 7 themes, 21 categories, and 64 fine nodes, 61 of which hold scored passages,
+#   against 6 true themes in the items scored, 18 categories, and 54 subcategories. Purity is 0.455 at theme
+#   level, 0.660 at category level, and 0.711 at fine level, with adjusted Rand index
+#   0.051, 0.315, and 0.285. The themes are close to chance. One theme, named "last /
+#   api / every", holds 3,239 passages, and its top terms are about how people write,
+#   not what they write about. The fine nodes are better, but 32 of 54 true
+#   subcategories are not the most common one in any fine node.
+# * **The fine nodes are steadier than the themes.** Against two other seeds, the
+#   adjusted Rand index is 0.862 and 0.846 at fine level, but 0.341 and 0.266 at theme
+#   level. Adding a twelfth month to the first eleven keeps 62 of 87 node ids.
+# * **Tagging with no true labels is far below tagging with them.** Trained on the
+#   cluster labels, the n-gram channel's path is right for 0.372 of test items and its
+#   subcategory for 0.253, read in true names. With 5,088 items drawn for labels in
+#   stage 3 it was 0.913 and 0.935. Both beat always answering the most common node,
+#   at 0.194 and 0.160.
+# * **Self-correction fixed little, and no more than random labels.** With 1,600
+#   simulated flags, 1,079 of them naming a node, retraining lifts subcategory
+#   accuracy from 0.253 to 0.281 and path accuracy from 0.372 to 0.391. As many
+#   correct labels as there are corrections, 1,079, on random items give 0.279 and
+#   0.390, so flag-driven re-tagging did not beat plain retraining here, even though
+#   one flag correction in ten is wrong and the random labels never are. With 25, 100, and 400 flags,
+#   subcategory accuracy is 0.255, 0.260, and 0.263. Replacing only the queued items'
+#   tags gives 0.275.
+# * **What the flags did not fix.** A correction can only point at a node that
+#   exists, and most true subcategories have none, so 521 of the 1,600 flags ask for
+#   a new node instead. Applying the 29 new nodes they propose leaves subcategory
+#   accuracy at 0.281. Applying every proposal, with the splits and merges too, goes
+#   with lower accuracy, 0.266.
 # * **The cascade to the local model only loses accuracy.** Sending the n-gram channel's
 #   unsure items to the local model lowers path accuracy on the sample from 0.933 to
 #   0.833 when 0.133 of items are sent, and to 0.233 when all are. A cascade is worth
@@ -838,15 +1103,21 @@ print(f"\nstage 3 ran in {time.perf_counter() - stage_3_started:.0f} seconds")
 # own, so stage 3 measures tagging with a perfect list of nodes; a list found from the
 # text would be harder. The n-gram channel learns from the same templates it is tested
 # on, which likely makes its scores higher than they would be on real feedback. The chat
-# sample is 30 items, so its numbers move a lot from sample to sample.
+# sample is 30 items, so its numbers move a lot from sample to sample. In stage 4, the
+# simulated person reads the truth and is right nine times in ten, which real people
+# may not be; their corrections are scored by a scorer that names each found node by
+# its most common true node, which flatters a node that mixes several. The sizes of
+# the tree come from a fixed rule, and other sizes or methods were not tried here.
 #
 # ## What comes next
 #
 # None of these is built yet, and each will be its own stage:
 #
-# 1. An automatic taxonomy, flagging of wrong tags, and correction.
-# 2. Context packs: a small, budgeted set of counts, trends, and quotes with links for a
+# 1. Context packs: a small, budgeted set of counts, trends, and quotes with links for a
 #    language model to read.
+#
+# The found taxonomy needs better node names and a better top level; a chat model with a
+# key could write the names through the `namer` argument, which has not been tried.
 #
 # Running the decisions model and a hosted chat model needs keys; the code for both is
 # in place.
@@ -860,6 +1131,10 @@ print(f"\nstage 3 ran in {time.perf_counter() - stage_3_started:.0f} seconds")
 #   `dskit.feedback.store.load`, `add_passages`, `add_marks`, and `query`,
 #   `dskit.feedback.clean.passages`, `dskit.feedback.signal.rule_scores` and
 #   `TfidfMarker`, `dskit.feedback.tag` (`write_taxonomy`, `NgramChannel`,
-#   `ChatChannel`, `DecisionsChannel`, `run`, `roll_up`, `cascade`), and
-#   `dskit.feedback.score`.
+#   `ChatChannel`, `DecisionsChannel`, `run`, `roll_up`, `cascade`),
+#   `dskit.feedback.taxonomy` (`discover`, `save`, `load`, `versions`),
+#   `dskit.feedback.flags` (`flag`, `corrections`, `training_rows`, `queue_similar`,
+#   `propose`, `apply_proposals`), `dskit.feedback.browse`, and `dskit.feedback.score`.
+# * App page: Feedback flags browses a small invented world and writes flags to its
+#   store.
 # * Expect all of them to change as the later stages are built.
