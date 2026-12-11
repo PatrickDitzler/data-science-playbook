@@ -30,7 +30,7 @@
 # With real data you never know the true curve, so you could not tell which model is
 # right. That is why the data here is simulated.
 #
-# The network is small, so a full run takes about a minute on a CPU.
+# The network is small, so a full run takes about a minute and a half on a CPU.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
