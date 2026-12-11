@@ -389,3 +389,159 @@ def choose_thresholds(passages, tags, truth: dict, items, roll_up) -> dict[str, 
         if f1 > best:
             best, chosen = f1, trial
     return chosen
+
+
+def passage_truth(passages: list[dict], truth: dict) -> dict[str, tuple]:
+    """Return the true path of each passage that holds a signal sentence of an item with
+    one issue, cut at the item's depth. Passages with no signal, or from two-issue items,
+    are left out, because their true node is not known."""
+    chosen = [p for p in passages if not truth[p["document_id"]]["second_path"]]
+    found = labels(chosen, truth)
+    return {
+        p["id"]: true_path(truth[p["document_id"]])
+        for p, signal in zip(chosen, found, strict=True)
+        if signal and truth[p["document_id"]]["path"]
+    }
+
+
+def discovery(assignment: pd.DataFrame, passages: list[dict], truth: dict) -> pd.DataFrame:
+    """Return how well discovered nodes line up with true nodes, at each level.
+
+    Scored on passages with a known true node at that level (see :func:`passage_truth`)
+    that the taxonomy did not put in "other". Purity is the share of passages whose
+    node's most common true node is their own. The adjusted Rand index is 0 for a
+    random match and 1 for a perfect one. ``found`` counts true nodes that are the most
+    common true node of at least one discovered node.
+    """
+    from sklearn.metrics import adjusted_rand_score
+
+    known = passage_truth(passages, truth)
+    nodes = assignment.set_index("passage_id")
+    rows = []
+    for depth, level in enumerate(("theme", "category", "subcategory")):
+        pairs = [(nodes.at[pid, level], path[depth]) for pid, path in known.items()
+                 if pid in nodes.index and len(path) > depth and isinstance(nodes.at[pid, level], str)]  # fmt: skip
+        table = pd.DataFrame(pairs, columns=["node", "true"])
+        majority = table.groupby("node")["true"].agg(lambda t: t.value_counts().index[0])
+        every = {path[depth] for path in map(true_path, truth.values()) if len(path) > depth
+                 and path[0] != "other"}  # fmt: skip
+        rows.append({
+            "level": level,
+            "discovered nodes": table["node"].nunique(),
+            "true nodes": len(every),
+            "passages scored": len(table),
+            "purity": float((table["node"].map(majority) == table["true"]).mean()),
+            "adjusted Rand index": float(adjusted_rand_score(table["true"], table["node"])),
+            "true nodes found": len(set(majority)),
+        })  # fmt: skip
+    return pd.DataFrame(rows).set_index("level")
+
+
+def never_found(assignment: pd.DataFrame, passages: list[dict], truth: dict) -> list[str]:
+    """Return the true subcategories that are not the most common one in any fine node."""
+    known = passage_truth(passages, truth)
+    nodes = assignment.set_index("passage_id")["subcategory"]
+    table = pd.DataFrame([(nodes.get(pid), path[2]) for pid, path in known.items()
+                          if len(path) == 3 and isinstance(nodes.get(pid), str)], columns=["node", "true"])  # fmt: skip
+    found = set(table.groupby("node")["true"].agg(lambda t: t.value_counts().index[0]))
+    every = {path[2] for path in map(true_path, truth.values()) if len(path) == 3}
+    return sorted(every - found)
+
+
+def agreement(first: pd.DataFrame, second: pd.DataFrame) -> dict[str, float]:
+    """Return the adjusted Rand index between two assignments, per level, on the passages
+    both placed outside "other"."""
+    from sklearn.metrics import adjusted_rand_score
+
+    both = first.merge(second, on="passage_id", suffixes=("_a", "_b"))
+    out = {}
+    for level in ("theme", "category", "subcategory"):
+        kept = both[both[f"{level}_a"].notna() & both[f"{level}_b"].notna()]
+        out[level] = float(adjusted_rand_score(kept[f"{level}_a"], kept[f"{level}_b"]))
+    return out
+
+
+def node_meaning(assignment: pd.DataFrame, passages: list[dict], truth: dict, items) -> dict:
+    """Return each discovered node's most common true node at its level, from the passages
+    of ``items`` only, so a discovered path can be scored in true names."""
+    known = passage_truth([p for p in passages if p["document_id"] in set(items)], truth)
+    nodes = assignment.set_index("passage_id")
+    out = {"other": "other"}
+    for depth, level in enumerate(("theme", "category", "subcategory")):
+        pairs = [(nodes.at[pid, level], path[depth]) for pid, path in known.items()
+                 if pid in nodes.index and len(path) > depth and isinstance(nodes.at[pid, level], str)]  # fmt: skip
+        table = pd.DataFrame(pairs, columns=["node", "true"])
+        out.update(table.groupby("node")["true"].agg(lambda t: t.value_counts().index[0]))
+    return out
+
+
+def in_true_names(item_tags: pd.DataFrame, meaning: dict) -> pd.DataFrame:
+    """Return item tags with each discovered node replaced by its true meaning."""
+    out = item_tags.copy()
+    for level in ("theme", "category", "subcategory"):
+        out[level] = [meaning.get(v, "unknown") if isinstance(v, str) else None
+                      for v in out[level]]  # fmt: skip
+    return out
+
+
+def homes(assignment: pd.DataFrame, passages: list[dict], truth: dict, items) -> dict:
+    """Return, for each true subcategory, the discovered fine node a person would pick as
+    its home: of the nodes whose meaning is that subcategory, the one holding most of its
+    passages from ``items``. A subcategory no node means has no home."""
+    meaning = node_meaning(assignment, passages, truth, items)
+    known = passage_truth([p for p in passages if p["document_id"] in set(items)], truth)
+    nodes = assignment.set_index("passage_id")["subcategory"]
+    counts = Counter(
+        (path[2], nodes.get(pid)) for pid, path in known.items()
+        if len(path) == 3 and isinstance(nodes.get(pid), str)
+    )  # fmt: skip
+    out: dict[str, tuple[int, str]] = {}
+    for (true, node), count in counts.items():
+        if meaning.get(node) == true and (count, node) > out.get(true, (0, "")):
+            out[true] = (count, node)
+    return {true: node for true, (_, node) in out.items()}
+
+
+def simulate_flags(
+    item_tags: pd.DataFrame,
+    truth: dict,
+    meaning: dict,
+    home: dict,
+    candidates,
+    n: int,
+    wrong_share: float = 0.1,
+    seed: int = 42,
+) -> list[dict]:
+    """Return ``n`` flags a simulated person would make, using the truth.
+
+    The person looks at items from ``candidates`` in a fixed random order and flags those
+    whose main tag, in true names, is wrong at subcategory level. Only items whose text
+    names a subcategory are flagged. The correction is the item's true subcategory's
+    home node (see :func:`homes`). When it has none, the person proposes a new node
+    named after the true subcategory instead. A ``wrong_share`` of corrections name a
+    random node, as a person sometimes would.
+    """
+    rng = np.random.default_rng(seed)
+    order = list(candidates)
+    rng.shuffle(order)
+    main = in_true_names(item_tags[item_tags["rank"] == 0], meaning).set_index("target_id")
+    raw = item_tags[item_tags["rank"] == 0].set_index("target_id")
+    fine_nodes = sorted(set(home.values()))
+    flags = []
+    for item in order:
+        if len(flags) == n:
+            break
+        true = true_path(truth[item])
+        if len(true) < 3 or item not in main.index:
+            continue
+        if main.loc[item, "subcategory"] == true[2]:
+            continue
+        correct, new_name = home.get(true[2]), None
+        if rng.random() < wrong_share:
+            correct = fine_nodes[rng.integers(len(fine_nodes))]
+        elif correct is None:
+            new_name = true[2]
+        disputed = raw.loc[item, "subcategory"]
+        flags.append({"item_id": item, "disputed": disputed if isinstance(disputed, str)
+                      else None, "correct": correct, "new_name": new_name})  # fmt: skip
+    return flags

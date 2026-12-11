@@ -11,8 +11,13 @@ version, so cleaning can be rerun and compared. ``signal_marks`` holds each mark
 score per passage. Version 3 adds ``runs``, one row per tagging run (channel, model,
 taxonomy version, cleaning channel, and settings), and ``tags``, one row per path a run
 put on a passage or an item. A run with the same channel and settings is found again
-and resumed, and rows are only ever added, so no run overwrites another. Later stages
-are meant to add their own tables the same way (taxonomy versions and flags).
+and resumed, and rows are only ever added, so no run overwrites another. Version 4 adds
+a discovered taxonomy: ``taxonomy_versions`` and ``taxonomy_nodes`` (a node keeps its
+id across versions while its members mostly stay the same), ``node_lineage`` (how each
+node of one version came from the last: same, new, split, merged, or dropped),
+``flags`` (a person says an item's tag is wrong, and may name the right node),
+``retag_queue`` (items similar to a flagged one, to tag again), and ``proposals``
+(splits, merges, and new nodes, applied as a new version, never in place).
 ``fields``, ``rules``, and ``settings`` are JSON text.
 """
 
@@ -28,7 +33,7 @@ from pathlib import Path
 
 import pandas as pd
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE documents (
     id             TEXT PRIMARY KEY,
@@ -106,6 +111,66 @@ CREATE TABLE IF NOT EXISTS tags (
     PRIMARY KEY (run_id, target, target_id, rank)
 );
 """
+#: what version 4 adds: discovered taxonomies, flags, the re-tag queue, and proposals
+SCHEMA_4 = """
+CREATE TABLE IF NOT EXISTS taxonomy_versions (
+    version    TEXT PRIMARY KEY,
+    parent     TEXT REFERENCES taxonomy_versions (version),
+    method     TEXT NOT NULL,
+    settings   TEXT NOT NULL DEFAULT '{}',
+    note       TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS taxonomy_nodes (
+    version     TEXT NOT NULL REFERENCES taxonomy_versions (version),
+    node_id     TEXT NOT NULL,
+    level       TEXT NOT NULL,
+    parent_id   TEXT,
+    name        TEXT NOT NULL,
+    name_source TEXT NOT NULL,
+    top_terms   TEXT NOT NULL DEFAULT '',
+    size        INTEGER NOT NULL,
+    PRIMARY KEY (version, node_id)
+);
+CREATE TABLE IF NOT EXISTS node_lineage (
+    from_version TEXT,
+    from_node    TEXT,
+    to_version   TEXT NOT NULL,
+    to_node      TEXT,
+    kind         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS flags (
+    id               INTEGER PRIMARY KEY,
+    item_id          TEXT NOT NULL REFERENCES documents (id),
+    taxonomy_version TEXT NOT NULL,
+    disputed_node    TEXT,
+    correct_node     TEXT,
+    new_node_name    TEXT,
+    who              TEXT NOT NULL,
+    source           TEXT NOT NULL DEFAULT 'person',
+    created_at       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS retag_queue (
+    item_id    TEXT NOT NULL,
+    flag_id    INTEGER NOT NULL REFERENCES flags (id),
+    similarity REAL NOT NULL,
+    queued_at  TEXT NOT NULL,
+    done_at    TEXT,
+    PRIMARY KEY (item_id, flag_id)
+);
+CREATE TABLE IF NOT EXISTS proposals (
+    id               INTEGER PRIMARY KEY,
+    taxonomy_version TEXT NOT NULL,
+    kind             TEXT NOT NULL,
+    nodes            TEXT NOT NULL,
+    reason           TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending',
+    applied_version  TEXT,
+    created_at       TEXT NOT NULL
+);
+"""
+_STAGE_4_TABLES = {"taxonomy_versions", "taxonomy_nodes", "node_lineage", "flags",
+                   "retag_queue", "proposals"}  # fmt: skip
 TAG_COLUMNS = ("target", "target_id", "rank", "theme", "category", "subcategory",
                "confidence_theme", "confidence_category", "confidence_subcategory", "cost",
                "seconds")  # fmt: skip
@@ -130,7 +195,7 @@ def load(path: str | Path, documents: Iterable[dict], segments: Iterable[dict]) 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     with closing(connect(path)) as connection, connection:
-        connection.executescript(SCHEMA + SCHEMA_2 + SCHEMA_3)
+        connection.executescript(SCHEMA + SCHEMA_2 + SCHEMA_3 + SCHEMA_4)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.executemany(
             f"INSERT INTO documents VALUES ({', '.join('?' * len(_DOCUMENT_COLUMNS))})",
@@ -159,6 +224,8 @@ def upgrade(path: str | Path) -> int:
             connection.executescript(SCHEMA_2)
         if found < 3:
             connection.executescript(SCHEMA_3)
+        if found < 4:
+            connection.executescript(SCHEMA_4)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return SCHEMA_VERSION
 
@@ -214,7 +281,7 @@ def schema_version(path: str | Path) -> int:
         return connection.execute("PRAGMA user_version").fetchone()[0]
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
@@ -242,7 +309,7 @@ def start_run(
         cursor = connection.execute(
             "INSERT INTO runs (key, channel, model, taxonomy_version, cleaning_channel, "
             "settings, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (key, *parts, _now()),
+            (key, *parts, now()),
         )
         return cursor.lastrowid, False
 
@@ -272,7 +339,7 @@ def add_tags(path: str | Path, run_id: int, rows: Iterable[dict]) -> int:
 def finish_run(path: str | Path, run_id: int) -> None:
     """Record when a run last finished."""
     with closing(connect(path)) as connection, connection:
-        connection.execute("UPDATE runs SET finished_at = ? WHERE id = ?", (_now(), run_id))
+        connection.execute("UPDATE runs SET finished_at = ? WHERE id = ?", (now(), run_id))
 
 
 def read_tags(path: str | Path, run_id: int, target: str = "passage") -> pd.DataFrame:
@@ -284,3 +351,27 @@ def read_tags(path: str | Path, run_id: int, target: str = "passage") -> pd.Data
         (run_id, target),
     )
     return tags.astype(object).where(tags.notna(), None)
+
+
+def insert(path: str | Path, table: str, rows: Iterable[dict]) -> list[int]:
+    """Add rows to one of the stage 4 tables and return their row ids."""
+    if table not in _STAGE_4_TABLES:
+        raise ValueError(f"{table!r} is not one of {sorted(_STAGE_4_TABLES)}")
+    upgrade(path)
+    ids = []
+    with closing(connect(path)) as connection, connection:
+        for row in rows:
+            columns = list(row)
+            cursor = connection.execute(
+                f"INSERT INTO {table} ({', '.join(columns)}) "
+                f"VALUES ({', '.join('?' * len(columns))})",
+                [row[column] for column in columns],
+            )
+            ids.append(cursor.lastrowid)
+    return ids
+
+
+def execute(path: str | Path, sql: str, params: Iterable = ()) -> None:
+    """Run one statement that changes the store, such as marking a proposal applied."""
+    with closing(connect(path)) as connection, connection:
+        connection.execute(sql, list(params))

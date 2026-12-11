@@ -207,8 +207,18 @@ class NgramChannel(Channel):
         return {"C": self.c, "items with labeled passages": self.labeled_items,
                 "labels": self.labels_hash}  # fmt: skip
 
-    def fit(self, texts: Sequence[str], paths: Sequence[tuple], items: Sequence[str]):
-        """Fit on labeled passages; ``items`` are their item ids, for the run's settings."""
+    def fit(
+        self,
+        texts: Sequence[str],
+        paths: Sequence[tuple],
+        items: Sequence[str],
+        weights: Sequence[float] | None = None,
+    ):
+        """Fit on labeled passages; ``items`` are their item ids, for the run's settings.
+
+        ``weights``, one per passage, lets some labels count more than others, such as a
+        person's correction above a cluster's guess.
+        """
         from sklearn.feature_extraction.text import TfidfVectorizer
         from sklearn.linear_model import LogisticRegression
         from sklearn.pipeline import FeatureUnion
@@ -216,8 +226,9 @@ class NgramChannel(Channel):
         started = time.perf_counter()
         self.labeled_items = len(set(items))
         digest = hashlib.sha256()
-        for item, path in sorted(zip(items, map(tuple, paths), strict=True)):
-            digest.update(repr((item, path)).encode())
+        weights = [1.0] * len(paths) if weights is None else [float(w) for w in weights]
+        for row in sorted(zip(items, map(tuple, paths), weights, strict=True)):
+            digest.update(repr(row).encode())
         self.labels_hash = digest.hexdigest()[:12]
         self.features = FeatureUnion(
             [
@@ -243,7 +254,9 @@ class NgramChannel(Channel):
             if len(set(y)) < 2:
                 continue
             model = LogisticRegression(C=self.c, max_iter=3000, random_state=self.seed)
-            self.models[level] = model.fit(matrix[keep], y)
+            self.models[level] = model.fit(
+                matrix[keep], y, sample_weight=[weights[i] for i in keep]
+            )
         self.fit_seconds = time.perf_counter() - started
         return self
 
