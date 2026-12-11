@@ -6,11 +6,13 @@ Every result in it comes from invented data, not from real customers.
 
 What works today:
 - A seeded generator that invents a company and feedback from six made-up tools, with planted noise and a hidden truth file.
+  The text is hard on purpose: issues are stated in many ways, noise and signal look alike, and some items are true only at theme or category level.
 - One reader per tool that turns its export into common records.
 - One SQLite store that holds those records, and leaves the raw text untouched as later stages add tables.
 - Cleaning rules chosen by source type, and splitting each item into short passages, with two cleaning channels stored side by side.
 - A cheap step that marks the passages that state something: cue rules as the baseline, and a small TF-IDF classifier.
 - Measures of cleaning, splitting, and marking against the planted truth, by source type, including what cleaning breaks.
+- A check on how hard the text is: a plain TF-IDF model predicting the true subcategory, and a test that fails if the text becomes easy again.
 
 What is not built yet:
 - Tagging by several methods, and comparing them on cost, time, and accuracy.
@@ -31,14 +33,16 @@ The cleaning rules were written by reading these invented exports, so they fit t
 - How a cue-rule [baseline](../../../docs/glossary.md#splitting-and-validation) compares with a [TF-IDF](../../../docs/glossary.md#patterns-time-and-text) classifier tuned by [cross-validation](../../../docs/glossary.md#splitting-and-validation) and scored once on a [holdout](../../../docs/glossary.md#splitting-and-validation).
 
 ## Result
-**Cleaning removes all planted noise pieces with recorded text from five of six sources, and 81.2% from the board, while keeping every true signal sentence except in interviews, where 99.5% are kept.**
-Much of that removal comes from dropping whole speaker roles, such as agents, hosts, and interviewers.
-Calls keep 7.4% of their [tokens](../../../docs/glossary.md#patterns-time-and-text) after cleaning, interviews 18.1%, and tickets 31.0%.
-What cleaning breaks: one sentence that many participants said in the same words was taken for boilerplate in 10 interviews.
-The near-duplicate rule is narrow: it found 34 of 149 planted duplicate tickets with 17 wrong flags, and none of the 47 reworded board posts.
-On held-out passages cleaned by the layout rules alone, the cue rules mark signal with [precision](../../../docs/glossary.md#scores-for-predicting-categories) 0.986 and [recall](../../../docs/glossary.md#scores-for-predicting-categories) 0.924, and the classifier with precision 1.000 (as rounded) and recall 0.996.
-Many held-out passages repeat training text word for word; on the 7,112 that do not, recall is 0.926 for the cue rules and 0.995 for the classifier.
-The invented text is far more regular than what people write, so all of these scores are likely higher than they would be on real feedback.
+**On text made hard on purpose, the unchanged stage 2 rules keep 92.3% of true signal sentences in tickets but only 74.6% in calls, and remove 83.6% of planted noise pieces from tickets but about half or less from the board, interviews, and survey answers.**
+The cleaning rules and the classifier were not changed for the harder text, so this shows where they fail.
+Signal spoken by staff is lost when their turns are dropped: all 190 lost sentences in calls, 255 of 270 in interviews, and 311 of 545 in tickets.
+Signal in a forwarded quote is lost with the quoted-reply rule, and no rule removes noise that names a feature with praise, a how-to question, or a problem already fixed.
+The near-duplicate rule found 18 of 163 planted duplicate tickets and none of 41 reworded board posts.
+On held-out passages cleaned by the layout rules alone, the cue rules mark signal with [precision](../../../docs/glossary.md#scores-for-predicting-categories) 0.860 and [recall](../../../docs/glossary.md#scores-for-predicting-categories) 0.730.
+The TF-IDF classifier still reaches precision 0.996 and recall 0.990.
+Its signal and noise still come from a few hundred templates, and it trains on a labeled share drawn from the same templates.
+A plain TF-IDF model names the true subcategory with 0.821 accuracy, against 0.157 for always guessing the most common one.
+The invented text is still more regular than what people write, so these scores are likely higher than they would be on real feedback.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)
@@ -48,7 +52,10 @@ The invented text is far more regular than what people write, so all of these sc
   The exports, the truth file, and the store go to `data/outputs/feedback_context/`, which git ignores, so nothing generated is committed.
 - Size: the full build makes the default 10,000 items; FAST mode makes 300.
 - Text: phrase banks and templates, so an issue is not given away by one fixed sentence.
-  The repeated-sentence rule is likely helped by how small those banks are; real boilerplate varies more, and real signal repeats less.
+  Issues are stated directly or through a workaround, sarcasm, a comparison, a question, a competitor, or praise, and subcategories of one category often share a noun.
+  Noise names features and past problems, signal hides in quotes, staff restatements, and late ticket touches, and a few messages are in other languages or mostly pasted logs.
+  The truth records a depth for each item: 3 when the text names the subcategory, 2 or 1 when it supports only the category or the theme.
+  A chat reply posted outside its thread becomes an item of its own, so the full build has a few more items than the 10,000 asked for.
   A rewrite pass by a hosted language model could make the text less regular; that has not been tried.
   The invented data plants no decisions, so marking is scored on problems and requests only.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.

@@ -189,3 +189,53 @@ def lost_signal(cleaner, documents, segments, truth) -> pd.DataFrame:
                 }
             )
     return pd.DataFrame(found, columns=["source", "item", "removed by", "signal", "raw text"])
+
+
+def subcategory_baseline(documents, passages, truth, labeled: set[str]) -> dict:
+    """Fit a plain TF-IDF model on the labeled share and predict each item's subcategory.
+
+    Each item's text is its passages joined. Only items whose truth names a subcategory
+    (depth 3) count; items true only at theme or category level are left out. Returns
+    the held-out accuracy at subcategory, category, and theme level, the share of the
+    most common subcategory as chance, and the counts.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+
+    text: dict[str, list[str]] = defaultdict(list)
+    for passage in passages:
+        text[passage["document_id"]].append(passage["text"])
+    rows = [
+        (doc["id"], " ".join(text[doc["id"]]), tuple(truth[doc["id"]]["path"]))
+        for doc in documents
+        if text.get(doc["id"])
+        and truth[doc["id"]]["path"]
+        and truth[doc["id"]].get("depth", 3) == 3
+    ]
+    train = [row for row in rows if row[0] in labeled]
+    test = [row for row in rows if row[0] not in labeled]
+    model = make_pipeline(
+        TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True),
+        LogisticRegression(max_iter=2000),
+    )
+    model.fit([row[1] for row in train], [row[2][2] for row in train])
+    said = model.predict([row[1] for row in test])
+    paths = {row[2][2]: row[2] for row in rows}
+    true = [row[2] for row in test]
+    guessed = [paths[name] for name in said]
+    common = pd.Series([path[2] for path in true]).value_counts(normalize=True).iloc[0]
+    return {
+        "train items": len(train),
+        "test items": len(test),
+        "subcategory accuracy": float(
+            np.mean([g[2] == t[2] for g, t in zip(guessed, true, strict=True)])
+        ),
+        "category accuracy": float(
+            np.mean([g[:2] == t[:2] for g, t in zip(guessed, true, strict=True)])
+        ),
+        "theme accuracy": float(
+            np.mean([g[0] == t[0] for g, t in zip(guessed, true, strict=True)])
+        ),
+        "chance (most common subcategory)": float(common),
+    }

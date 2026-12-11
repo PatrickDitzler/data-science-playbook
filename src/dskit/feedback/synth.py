@@ -18,9 +18,14 @@ and every web address and email ends in ``.example``, a name kept for examples.
   the exact sentences that carry the signal, and the kinds of noise planted in it.
 
 The text comes from phrase banks: each subcategory has its own objects, problems, and
-requests, and a sentence is put together from one of several templates, so an issue is
-not given away by one fixed sentence. Invented text is still far more regular than
-what real people write.
+requests, and a sentence is put together from one of many templates, direct or indirect
+(a workaround, sarcasm, a comparison, a question that implies a gap, a competitor, a
+request inside praise). Subcategories of one category often share a noun, so they differ
+only in a detail. Some items are vague on purpose: their ``depth`` in the truth is 1 or
+2 when the text supports only the theme or the category. Noise can look like signal
+(problem words in small talk, macros, footers, logs, and asides), and signal can hide
+where cleaning looks for noise (in a quoted reply, or restated by an agent, host, or
+interviewer). Invented text is still more regular than what real people write.
 """
 
 from __future__ import annotations
@@ -273,6 +278,232 @@ SURVEY_VAGUE = [
     "Could be better",
     "Good value.",
 ]
+#: more ways to state a problem; {obj} is the thing, {p} what goes wrong with it
+PROBLEM += [
+    "Not sure if it is just us, but the {obj} {p}.",
+    "Heads up that the {obj} {p}.",
+    "Ran into this today: the {obj} {p}.",
+    "Can someone look at why the {obj} {p}?",
+    "Twice this week the {obj} {p}.",
+    "Apparently the {obj} {p}, according to three people on my team.",
+    "It seems like the {obj} {p} now.",
+    "I think the {obj} {p}, but I could be wrong.",
+    "So the {obj} {p}, which is a real problem for us.",
+    "Weird one: the {obj} {p}.",
+    "No idea why, but the {obj} {p}.",
+    "Our {obj} {p} again.",
+]
+REQUEST += [
+    "Would love it if you could {r}.",
+    "Any chance you could {r}?",
+    "We really need you to {r}.",
+    "One small wish: {r}.",
+    "Would it be possible to {r}?",
+    "It would save us a lot of time if you could {r}.",
+]
+#: indirect ways to raise an issue, each one sentence
+WORKAROUND = [
+    "For now we just {w} whenever the {obj} {p}.",
+    "We have gotten used to it: when the {obj} {p}, we {w}.",
+    "No big deal, but we {w} because the {obj} {p}.",
+    "Our trick is to {w}, since otherwise the {obj} {p}.",
+]
+WORKAROUNDS = [
+    "reload the page and try again",
+    "keep a copy in a spreadsheet",
+    "ask our admin to fix it by hand",
+    "log out and back in",
+    "do it from the phone instead",
+    "wait a day and check again",
+    "write it down on paper first",
+]
+SARCASM = [
+    "Love how the {obj} {p}, really makes my day.",
+    "Great, the {obj} {p} again, just what we needed.",
+    "Fun fact: the {obj} {p}, who knew.",
+    "Ten out of ten, the {obj} {p} every single time.",
+]
+COMPARISON = [
+    "Last month it was fine, but now the {obj} {p}.",
+    "This never happened in our old tool, but here the {obj} {p}.",
+]
+GAP_QUESTION = [
+    "Is there a way to {r}? I looked and could not find one.",
+    "Did I miss a setting to {r}?",
+    "Do you already {r}, or is that not possible yet?",
+]
+COMPETITOR = [
+    "{rival} has this already, so please {r}.",
+    "Before we look at {rival}, could you {r}?",
+    "A colleague showed me {rival}, and it would be great if you could {r} like they do.",
+]
+RIVALS = ["Taskpine", "Planfold", "Boardwise"]
+PRAISE = [
+    "We love the app overall, and our only wish is that you could {r}.",
+    "Great update last week, and it would be perfect if you could also {r}.",
+    "Honestly the best planning tool we have used, though it would be even better if you could {r}.",
+]
+#: the kinds of sentence a problem or a request can come as, with their weights
+PROBLEM_KINDS = {"problem": 60, "workaround": 11, "sarcasm": 8, "comparison": 12, "reopened": 9}
+REQUEST_KINDS = {"request": 60, "gap question": 15, "competitor": 11, "praise": 14}
+#: per category: a noun its subcategories share, and how a vague item names the category
+CATEGORY_WORDS = {
+    "Boards": ("card", "our boards"),
+    "Timelines": ("timeline", "the timeline"),
+    "Recurring tasks": ("task", "recurring tasks"),
+    "Comments": ("comment", "comments"),
+    "Notifications": ("notification", "notifications"),
+    "Sharing": ("shared board", "sharing"),
+    "Exports": ("export", "exports"),
+    "Dashboards": ("dashboard", "the dashboards"),
+    "Imports": ("import", "imports"),
+    "Sign-in": ("login", "signing in"),
+    "Invoices": ("invoice", "our invoices"),
+    "Plans and seats": ("plan", "our plan and seats"),
+    "Speed": ("app", "how fast things load"),
+    "Sync": ("sync", "syncing"),
+    "Outages": ("app", "the app going down"),
+    "Chat app link": ("chat link", "the chat app link"),
+    "API": ("API", "the API"),
+    "Automations": ("automation", "automations"),
+}
+THEME_WORDS = {
+    "Planning": "planning our work in the app",
+    "Collaboration": "working together in the app",
+    "Data and reports": "getting our numbers out of the app",
+    "Account and billing": "our account and billing",
+    "Performance and reliability": "how fast and reliable the app is",
+    "Integrations": "connecting the app to our other tools",
+}
+VAGUE = [
+    "Something is off with {x} lately.",
+    "We have had a lot of trouble with {x} this month.",
+    "Can someone help with {x}? It is not doing what we expect.",
+    "Not happy with {x} right now.",
+    "Honestly, we keep running into trouble with {x}.",
+]
+SHORTHAND = {
+    "because": "bc",
+    "people": "ppl",
+    "please": "pls",
+    "with": "w/",
+    "without": "w/o",
+    "message": "msg",
+    "notification": "notif",
+    "dashboard": "dash",
+    "calendar": "cal",
+    "attachment": "attachmt",
+    "something": "smth",
+    "really": "rly",
+    "probably": "prob",
+    "you": "u",
+}
+FILLERS = ["um,", "uh,", "you know,", "like,", "I mean,", "sort of"]
+#: customer asides that carry problem words but no issue with the app
+TANGENT = [
+    "Unrelated, but our office wifi has been awful all week.",
+    "Also, the parking here is a nightmare, but that is not your problem.",
+    "Side note: my computer is so slow today, nothing to do with you.",
+    "Our printer is broken again, so this week is chaos.",
+    "By the way, the new logo looks nice.",
+    "Sorry, the coffee machine just died and I am not at my best.",
+]
+SMALL_TALK += [
+    "Sorry if this is a silly question.",
+    "Our coffee machine is broken, so forgive the typos.",
+    "What a week, everything is slow today, including me.",
+    "Apologies for the late reply, things have been a mess here.",
+]
+AGENT += [
+    "Sorry for the issue, and thanks for reporting it.",
+    "I understand the error is frustrating.",
+    "We know this bug is annoying and we are on it.",
+    "Sorry that the problem came back.",
+]
+CLOSING += ["Thanks so much,", "Talk soon,", "All the best,", "Thx,", "Rgds,", "Ta,"]
+LEGAL += [
+    "The information in this email is for the addressee only. If you got it by error, delete it.",
+    "please consider the environment before printing this email",
+    "This message was scanned for viruses and errors before it was sent.",
+    "Any views here are my own and not those of my company.",
+]
+ROLES = ["Ops lead", "Project manager", "Office manager", "Head of delivery", "IT admin"]
+FOREIGN = {
+    "greeting": ["Hola equipo,", "Hallo zusammen,", "Bonjour,", "Olá,"],
+    "aside": [
+        "Perdón por mi inglés.",
+        "Entschuldigung für mein Englisch.",
+        "Désolé pour mon anglais.",
+        "Desculpe pelo meu inglês.",
+    ],
+    "closing": ["Gracias,", "Danke und Grüße,", "Merci,", "Obrigado,"],
+}
+#: survey comments in another language: the text, the theme, and the category if it names one
+FOREIGN_SURVEY = [
+    ("La app va muy lenta últimamente.", "Performance and reliability", "Speed"),
+    ("Die Synchronisierung klappt oft nicht.", "Performance and reliability", "Sync"),
+    ("Les factures sont souvent fausses.", "Account and billing", "Invoices"),
+    ("As notificações chegam atrasadas.", "Collaboration", "Notifications"),
+    ("No me gusta cómo funciona la planificación.", "Planning", None),
+]
+LOG_LINES = [
+    "{t} ERROR [sync-worker] request {h} timed out after 30000 ms",
+    "{t} WARN  [ui] retrying save (attempt {n})",
+    "{t} INFO  [auth] session refreshed for user {h}",
+    "{t} ERROR [api] 502 from upstream, giving up",
+    "{t} DEBUG [board] rendered {n} cards in {n}ms",
+    "{t} WARN  [cache] stale entry {h}, refetching",
+]
+LATE_OPENING = [
+    "We have a problem with the app, can someone call me?",
+    "Something is wrong on our side, please get back to me.",
+    "Need help asap, not sure where to start.",
+    "Hi, quick question about our workspace.",
+]
+TOPIC_CHANGE = [
+    "Also, different thing:",
+    "Unrelated to the above, but",
+    "One more while I have you:",
+]
+CROSSTALK = ["[crosstalk]", "Sorry, go ahead.", "No, you go.", "Sorry, you cut out there."]
+#: a feature named with no issue: praise, plain use, or a how-to question
+NEUTRAL = [
+    "We use the {obj} every day.",
+    "The {obj} works great for us.",
+    "Quick question: where do I find the {obj} settings?",
+    "Our new hires picked up the {obj} quickly.",
+    "Thanks for the fix to the {obj} last month.",
+    "We mostly use the {obj} for client work.",
+    "How do I show the {obj} to a new teammate?",
+    "The {obj} has been really handy lately.",
+]
+#: a problem named but not live: fixed, heard about, or from another tool
+SETTLED = [
+    "Last year the {obj} {p}, but it has been fine since the fix.",
+    "A friend at another company said their {obj} {p}; we have not seen that.",
+    "In our old tool the {obj} {p}, so we are glad that is not the case here.",
+    "We were worried the {obj} {p}, but it turned out to be our network.",
+]
+#: how a settled problem ends, after a problem sentence in any of the usual frames
+SETTLED_ENDS = [
+    "but that was fixed in the last update",
+    "but it has been fine since",
+    "but that turned out to be our network",
+    "at least that is what a friend at another company told me",
+    "but that was in our old tool, not here",
+    "but only once, and not since",
+]
+#: a live problem that was fixed and is back, sharing words with a settled one
+REOPENED = [
+    "That was fixed in the last update, but now the {obj} {p} again.",
+    "It was fine for a while, but the {obj} {p} once more.",
+]
+SURVEY_PRAISE = ["Love the {obj}!", "The {obj} is great.", "{obj} works well.", "Good {obj}."]
+OUT_OF_THREAD = [
+    "^ same here, adding to the tracker",
+    "re the thing above, is there a ticket?",
+    "sorry, meant to reply in the thread",
+]
 SYLLABLES = [
     "ka",
     "ren",
@@ -384,6 +615,7 @@ class _World:
                     "people": people,
                 }
             )
+        self.last_said: dict[int, tuple[str, str]] = {}
         self.agents = [self._person("quillmere.example") for _ in range(8)]
         self.staff = [self._person("quillmere.example") for _ in range(12)]
 
@@ -419,15 +651,89 @@ class _World:
         return self.rng.choices(range(len(self.subs)), weights)[0]
 
     def statement(self, sub: int, kind: str | None = None) -> str:
-        """Return one sentence that states the issue in subcategory ``sub``."""
-        bank = self.subs[sub]
-        kind = kind or self.rng.choices(["problem", "request"], [3, 1])[0]
-        obj = self.rng.choice(bank["objects"])
+        """Return one sentence that states the issue in subcategory ``sub``.
+
+        ``kind`` is "problem" or "request"; each comes in a direct or an indirect form.
+        """
+        rng, bank = self.rng, self.subs[sub]
+        kind = kind or rng.choices(["problem", "request"], [3, 1])[0]
+        kinds = PROBLEM_KINDS if kind == "problem" else REQUEST_KINDS
+        form = rng.choices(list(kinds), list(kinds.values()))[0]
+        templates = {"problem": PROBLEM, "workaround": WORKAROUND, "sarcasm": SARCASM,
+                     "comparison": COMPARISON, "reopened": REOPENED, "request": REQUEST, "gap question": GAP_QUESTION,
+                     "competitor": COMPETITOR, "praise": PRAISE}[form]  # fmt: skip
+        shared = CATEGORY_WORDS[bank["category"]][0]
+        obj = shared if rng.random() < 0.45 else rng.choice(bank["objects"])
+        problem = rng.choice(bank["problems"])
         if kind == "problem":
-            text = self.rng.choice(PROBLEM).format(obj=obj, p=self.rng.choice(bank["problems"]))
-        else:
-            text = self.rng.choice(REQUEST).format(r=self.rng.choice(bank["requests"]))
+            self.last_said[sub] = (obj, problem)  # what a restatement should echo
+        text = rng.choice(templates).format(
+            obj=obj, p=problem, r=rng.choice(bank["requests"]),
+            w=rng.choice(WORKAROUNDS), rival=rng.choice(RIVALS),
+        )  # fmt: skip
+        if rng.random() < 0.12:
+            text = self.shorthand(text)
         return text[0].upper() + text[1:]
+
+    def vague(self, sub: int, depth: int) -> str:
+        """Return a sentence that names only the theme (depth 1) or category (depth 2)."""
+        row = self.subs[sub]
+        about = THEME_WORDS[row["theme"]] if depth == 1 else CATEGORY_WORDS[row["category"]][1]
+        text = self.rng.choice(VAGUE).format(x=about)
+        return text[0].upper() + text[1:]
+
+    def shorthand(self, text: str) -> str:
+        """Return ``text`` with some words in chat shorthand, such as "pls" and "w/"."""
+        words = text.split(" ")
+        for i, word in enumerate(words):
+            short = SHORTHAND.get(word.lower())
+            if short and self.rng.random() < 0.7:
+                words[i] = short
+        return " ".join(words)
+
+    def fillers(self, text: str) -> str:
+        """Return ``text`` with a spoken filler or two, such as "um," or "you know,"."""
+        words = text.split(" ")
+        for _ in range(self.rng.randint(1, 2)):
+            words.insert(self.rng.randint(1, max(1, len(words) - 1)), self.rng.choice(FILLERS))
+        return " ".join(words)
+
+    def neutral(self, near: int | None = None, templates: list[str] = NEUTRAL) -> str:
+        """Return a sentence that names a feature but raises no live issue.
+
+        Most of the time the feature comes from the same category as ``near``, so it
+        shares words with the item's real issue.
+        """
+        rng = self.rng
+        pool = range(len(self.subs))
+        if near is not None and rng.random() < 0.6:
+            category = self.subs[near]["category"]
+            pool = [i for i, row in enumerate(self.subs) if row["category"] == category]
+        row = self.subs[rng.choice(list(pool))]
+        obj = rng.choice([*row["objects"], CATEGORY_WORDS[row["category"]][0]])
+        problem = rng.choice(row["problems"])
+        if templates is NEUTRAL and rng.random() < 0.35:
+            if rng.random() < 0.5:
+                templates = SETTLED
+            else:  # a problem frame, then an ending that says it is not live
+                frame = rng.choice(PROBLEM).format(obj=obj, p=problem).rstrip(".?")
+                text = f"{frame}, {rng.choice(SETTLED_ENDS)}."
+                return text[0].upper() + text[1:]
+        text = rng.choice(templates).format(obj=obj, p=problem)
+        return text[0].upper() + text[1:]
+
+    def restate(self, sub: int) -> str:
+        """Return a staff member's restatement of the problem, such as "So the X is Y?".
+
+        It echoes the last problem stated for ``sub`` when there is one.
+        """
+        bank = self.subs[sub]
+        obj, problem = self.last_said.get(
+            sub, (self.rng.choice(bank["objects"]), self.rng.choice(bank["problems"]))
+        )
+        head = self.rng.choice(["Just to confirm, the", "So what I am hearing is that the",
+                                "Let me make sure I have it: the", "So the"])  # fmt: skip
+        return f"{head} {obj} {problem}?"
 
     def typos(self, text: str, rate: float = 0.06) -> str:
         """Return ``text`` with the middle letters of a few words swapped."""
@@ -459,6 +765,8 @@ class _Noise(set):
     def __init__(self, kinds=()):
         super().__init__(kinds)
         self.texts: list[list[str]] = []
+        self.depth = 3  # how deep in the taxonomy the item's text supports its path
+        self.near: int | None = None  # the item's issue, so asides can name nearby features
 
     def plant(self, kind: str, text: str | None = None) -> None:
         self.add(kind)
@@ -479,10 +787,19 @@ def _issue(w: _World, day: int, two_issue_rate: float) -> tuple[int, int | None]
 def _signals(
     w: _World, sub: int, second: int | None, kind: str | None, typos: bool, noise: set
 ) -> list:
-    """Return the signal sentences for one item: one or two for its issue, one for a second."""
-    found = [w.statement(sub, kind)]
-    if w.rng.random() < 0.3:
-        found.append(w.statement(sub, kind))
+    """Return the signal sentences for one item: one or two for its issue, one for a second.
+
+    About one item in eight is vague on purpose: its one sentence names only the category
+    or the theme, and ``noise.depth`` records that.
+    """
+    noise.near = sub
+    if w.rng.random() < 0.12:
+        noise.depth = w.rng.choices([2, 1], [7, 3])[0]
+        found = [w.vague(sub, noise.depth)]
+    else:
+        found = [w.statement(sub, kind)]
+        if w.rng.random() < 0.3:
+            found.append(w.statement(sub, kind))
     if second is not None:
         found.append(w.statement(second, kind))
     if not typos:
@@ -493,37 +810,98 @@ def _signals(
     return changed
 
 
+def _signature(w: _World, person: dict, customer: dict) -> str:
+    """Return a sign-off in one of several hand-typed forms."""
+    first, rng = person["name"].split()[0], w.rng
+    phone = f"555-01{rng.randint(0, 99):02d}"
+    web = "www." + customer["domain"]
+    forms = [
+        f"{rng.choice(CLOSING)}\n{person['name']}\n{customer['name']}",
+        f"{rng.choice(CLOSING)}\n{person['name']}\n{customer['name']}\nPhone: {phone}",
+        f"{rng.choice(CLOSING)}\n{first}\nSent from my phone",
+        f"--\n{person['name']}\n{rng.choice(ROLES)} | {customer['name']}\nm: {phone}",
+        f"{person['name']} | {rng.choice(ROLES)} | {customer['name']}\n{web}",
+        f"thx\n-{first[0]}",
+        f"cheers - {first}",
+        f"{rng.choice(CLOSING)}\n{first}\nSent from my tablet, please excuse typos",
+    ]
+    return rng.choices(forms, [20, 20, 15, 12, 10, 8, 7, 8])[0]
+
+
 def _email(w: _World, person: dict, customer: dict, signals: list[str], noise: set) -> str:
-    parts = [w.rng.choice(GREETING)]
+    rng = w.rng
+    foreign = rng.random() < 0.03  # a few people write the wrapping in their own language
+    parts = [rng.choice(FOREIGN["greeting"] if foreign else GREETING)]
     noise.plant("greeting", parts[0])
-    if w.rng.random() < 0.4:
-        parts.append(w.rng.choice(SMALL_TALK))
+    if foreign:
+        parts.append(rng.choice(FOREIGN["aside"]))
+        noise.plant("other language", parts[-1])
+    if rng.random() < 0.4:
+        parts.append(rng.choice(SMALL_TALK))
         noise.plant("small talk", parts[-1])
     body = list(signals)
-    if w.rng.random() < 0.7:
-        body.insert(w.rng.randint(0, len(body)), w.context(customer))
-    parts.append(" ".join(body))
-    first = person["name"].split()[0]
-    signature = f"{w.rng.choice(CLOSING)}\n{person['name']}\n{customer['name']}"
-    if w.rng.random() < 0.5:
-        signature += f"\nPhone: 555-01{w.rng.randint(0, 99):02d}"
-    if w.rng.random() < 0.3:
-        signature = f"{w.rng.choice(CLOSING)}\n{first}\nSent from my phone"
+    if rng.random() < 0.7:
+        body.insert(rng.randint(0, len(body)), w.context(customer))
+    if rng.random() < 0.35:
+        mention = w.neutral(noise.near)
+        body.insert(rng.randint(0, len(body)), mention)
+        noise.plant("neutral mention", mention)
+    if rng.random() < 0.25:
+        aside = rng.choice(TANGENT)
+        body.insert(rng.randint(0, len(body)), aside)
+        noise.plant("tangent", aside)
+    if body:
+        parts.append(" ".join(body))
+    if rng.random() < 0.05:
+        parts.append(_log(w))
+        noise.plant("pasted log", parts[-1])
+    if foreign:
+        signature = f"{rng.choice(FOREIGN['closing'])}\n{person['name'].split()[0]}"
+    else:
+        signature = _signature(w, person, customer)
     parts.append(signature)
     noise.plant("signature", signature)
-    if w.rng.random() < 0.3:
-        parts.append(w.rng.choice(LEGAL))
+    if rng.random() < 0.3:
+        parts.append(rng.choice(LEGAL))
         noise.plant("legal footer", parts[-1])
     return "\n\n".join(parts)
 
 
-def _phone(w: _World, agent: dict, customer: dict, signals: list[str], noise: set) -> str:
+def _log(w: _World) -> str:
+    """Return a block of pasted console log lines."""
+    rng = w.rng
+    lines = [
+        rng.choice(LOG_LINES).format(
+            t=f"2026-0{rng.randint(1, 9)}-1{rng.randint(0, 9)} 1{rng.randint(0, 9)}:"
+            f"{rng.randint(10, 59)}:{rng.randint(10, 59)}",
+            h=f"{rng.randrange(16**6):06x}",
+            n=rng.randint(2, 900),
+        )
+        for _ in range(rng.randint(6, 16))
+    ]
+    return "Here is what the console shows:\n" + "\n".join(lines)
+
+
+def _phone(
+    w: _World, agent: dict, customer: dict, signals: list[str], noise: set, sub: int | None = None
+) -> str:
+    """Return a phone transcript. ``signals`` may gain the agent's restatement."""
     lines = [
         f"Agent: Thank you for calling Quillmere support, this is {agent['name'].split()[0]}.",
         "Customer: Hi, um, yes.",
     ]
-    for text in signals:
+    for index, text in enumerate(list(signals)):
+        if w.rng.random() < 0.4:
+            spoken = w.fillers(text)
+            signals[signals.index(text)] = spoken
+            text = spoken
         lines.append(f"Customer: {text}")
+        if index == 0 and sub is not None and noise.depth == 3 and w.rng.random() < 0.5:
+            said = w.restate(sub)  # the agent restates the issue, which is signal too
+            signals.append(said)
+            lines.append(f"Agent: {said}")
+            lines.append("Customer: Yes, exactly.")
+            continue
         lines.append("Agent: " + w.rng.choice(["I see.", "OK, got it.", "Right.", "Mm-hm."]))
     lines.append(f"Customer: {w.context(customer)}")
     lines.append("Agent: " + w.rng.choice(AGENT))
@@ -532,7 +910,7 @@ def _phone(w: _World, agent: dict, customer: dict, signals: list[str], noise: se
     noise.plant("small talk", "Hi, um, yes.")
     noise.plant("small talk", "Great, thanks. Bye.")
     for line in lines[2:]:
-        if line.startswith("Agent: "):
+        if line.startswith("Agent: ") and line.removeprefix("Agent: ") not in signals:
             noise.plant("agent macro", line.removeprefix("Agent: "))
     return "\n".join(lines)
 
@@ -550,26 +928,55 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
         duplicate_of = None
         if firsts and w.rng.random() < 0.03:  # a near duplicate: same words, new wrapping
             original = w.rng.choice(firsts)
-            sub, second, signals = original["sub"], original["second"], original["signals"]
+            sub, second = original["sub"], original["second"]
+            signals = list(original["signals"])
+            noise.depth = original["depth"]
             duplicate_of = f"helpdesk:{original['id']}"
             noise.plant("near duplicate")
         else:
             sub, second = _issue(w, day, 0.08)
             kind = w.rng.choices(["problem", "request"], [85, 15])[0]
-            signals = _signals(w, sub, second, kind, w.rng.random() < 0.2, noise)
-        opening = list(signals)
+            signals = _signals(w, sub, second, kind, w.rng.random() < 0.3, noise)
+        opening, opening_second = list(signals), second
         via = w.rng.choices(["email", "chat", "phone"], [55, 30, 15])[0]
+        # messier threads: the issue only in a forwarded quote, or only at a later touch,
+        # or a second issue raised midway
+        roomy = day < DAYS - 40 and not duplicate_of
+        shape = w.rng.choices(["plain", "forwarded", "late", "turn"], [86, 4, 5, 5])[0]
+        if (
+            not roomy
+            or (shape == "forwarded" and via != "email")
+            or (shape == "late" and via == "phone")
+        ):
+            shape = "plain"
+        if shape == "turn" and second is not None:
+            shape = "plain"
         created = w.when(day)
         if duplicate_of:  # a duplicate comes after the item it copies
             created = max(created, original["created"] + timedelta(hours=1))
-        if via == "email":
+        pending: list[str] = []
+        if shape == "forwarded":
+            colleague = w.rng.choice(customer["people"])
+            sent = (created - timedelta(days=w.rng.randint(1, 6))).date().isoformat()
+            note = f"Forwarding this from {colleague['name'].split()[0]}, see below."
+            quoted = "> " + " ".join(signals)
+            signature = _signature(w, person, customer)
+            body = (f"{w.rng.choice(GREETING)}\n\n{note}\n\nOn {sent}, {colleague['name']} wrote:"
+                    f"\n{quoted}\n\n{signature}")  # fmt: skip
+            noise.plant("forward note", note)
+            noise.plant("signature", signature)
+        elif shape == "late":
+            pending, signals = list(signals), []
+            body = w.rng.choice(LATE_OPENING)
+            noise.plant("vague opening", body)
+        elif via == "email":
             body = _email(w, person, customer, signals, noise)
         elif via == "chat":
             hello = w.rng.choice(["hi", "hello", "hey there"])
             body = " ".join([hello, *signals])
             noise.plant("greeting", hello)
         else:
-            body = _phone(w, agent, customer, signals, noise)
+            body = _phone(w, agent, customer, signals, noise, sub)
         events = [
             {
                 "type": "message",
@@ -581,6 +988,10 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
             }
         ]
         touches = min(30, 1 + int(w.rng.expovariate(1 / 2.5)))
+        if shape == "late":
+            touches = max(touches, 7)
+        if shape == "turn":
+            touches = max(touches, 3)
         moment = created
         for touch in range(1, touches):
             moment += timedelta(hours=w.rng.uniform(0.2, 30))
@@ -601,19 +1012,31 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
                 )
                 continue
             roll = w.rng.random()
-            if roll < 0.06:
+            if pending and touch >= 4:  # the real issue, at last
+                text = f"Sorry for the delay. {' '.join(pending)}"
+                signals, pending = [*signals, *pending], []
+            elif shape == "turn" and second is None:
+                second = w.topic(day, exclude=sub)
+                change = w.statement(second)
+                signals = [*signals, change]
+                text = f"{w.rng.choice(TOPIC_CHANGE)} {change}"
+            elif roll < 0.06:
                 away = (moment + timedelta(days=5)).strftime("%B %d")
                 other = w.rng.choice(customer["people"])
                 text = w.rng.choice(AUTO_REPLY).format(
                     day=away, name=other["name"], email=other["email"]
                 )
                 noise.plant("auto-reply", text)
-            elif roll < 0.25:
+            elif roll < 0.25 and noise.depth == 3:  # a vague item stays vague
                 again = w.statement(sub)
                 signals = [*signals, again]
                 text = f"{w.rng.choice(CUSTOMER_REPLY)} {again}"
             else:
                 text = w.rng.choice(CUSTOMER_REPLY)
+                if w.rng.random() < 0.3:
+                    mention = w.neutral(sub)
+                    text = f"{text} {mention}"
+                    noise.plant("neutral mention", mention)
             if via == "email" and w.rng.random() < 0.5:
                 quoted = "\n".join("> " + line for line in events[-1]["body"].splitlines())
                 block = f"On {events[-1]['created_at'][:10]}, Quillmere Support wrote:\n{quoted}"
@@ -663,7 +1086,14 @@ def _helpdesk(w: _World, n: int, out: Path, truth: list) -> None:
             }
         )
         firsts.append(
-            {"id": tid, "sub": sub, "second": second, "signals": opening, "created": created}
+            {
+                "id": tid,
+                "sub": sub,
+                "second": opening_second,
+                "signals": opening,
+                "created": created,
+                "depth": noise.depth,
+            }
         )
         truth.append(
             _label(w, f"helpdesk:{tid}", "helpdesk", sub, second, duplicate_of, signals, noise)
@@ -689,7 +1119,8 @@ def _label(w, item_id, tool, sub, second, duplicate_of, signals, noise) -> dict:
         "path": w.path(sub),
         "second_path": w.path(second),
         "duplicate_of": duplicate_of,
-        "signal": list(signals),
+        "signal": list(dict.fromkeys(signals)),  # a sentence said twice is listed once
+        "depth": noise.depth if sub is not None else None,
         "noise": sorted(noise),
         "noise_text": noise.texts,
     }
@@ -710,12 +1141,19 @@ def _board(w: _World, n: int, out: Path, truth: list) -> None:
             noise.plant("near duplicate")
         else:
             sub, second = _issue(w, day, 0.05)
-        request = w.rng.choice(w.subs[sub]["requests"])
-        title = request[0].upper() + request[1:]
-        signals = [title, *_signals(w, sub, second, "request", w.rng.random() < 0.15, noise)]
+        said = _signals(w, sub, second, "request", w.rng.random() < 0.15, noise)
+        if noise.depth == 3:
+            request = w.rng.choice(w.subs[sub]["requests"])
+            signals = [request[0].upper() + request[1:], *said]
+        else:  # a vague post: its title is the vague sentence
+            signals = said
+        title = signals[0]
         details = list(signals[1:])
         if w.rng.random() < 0.6:
             details.append(w.context(customer))
+        if w.rng.random() < 0.3:
+            details.append(w.neutral(sub))
+            noise.plant("neutral mention", details[-1])
         if w.rng.random() < 0.3:
             details.insert(0, w.rng.choice(SMALL_TALK))
             noise.plant("small talk", details[0])
@@ -733,6 +1171,10 @@ def _board(w: _World, n: int, out: Path, truth: list) -> None:
             if roll < 0.2:
                 staff = w.rng.choice(w.staff)
                 reply = w.rng.choice(BOARD_STAFF)
+                if noise.depth == 3 and w.rng.random() < 0.25:  # a restatement is signal too
+                    want = w.rng.choice(w.subs[sub]["requests"])
+                    reply = f"Thanks! Just so we track it right, you would like us to {want}."
+                    signals.append(reply)
                 comments.append(
                     {
                         "author": staff["name"],
@@ -741,11 +1183,15 @@ def _board(w: _World, n: int, out: Path, truth: list) -> None:
                         "created_at": _stamp(moment),
                     }
                 )
-                noise.plant("staff reply", reply)
+                if reply not in signals:
+                    noise.plant("staff reply", reply)
                 continue
-            if roll < 0.55:
+            if roll < 0.55 or (roll >= 0.63 and noise.depth < 3):  # a vague post stays vague
                 text = w.rng.choice(BOARD_ME_TOO)
                 noise.plant("me too", text)
+            elif roll < 0.63:
+                text = w.rng.choice(TANGENT) if w.rng.random() < 0.4 else w.neutral(sub)
+                noise.plant("tangent" if text in TANGENT else "neutral mention", text)
             else:
                 text = w.statement(sub, "request")
                 signals.append(text)
@@ -807,30 +1253,43 @@ def _chat(w: _World, n: int, out: Path, truth: list) -> None:
             signals = _signals(w, sub, second, None, w.rng.random() < 0.25, noise)
             customer = w.rng.choice(w.customers)["name"]
             text = w.rng.choice(CHAT_RELAY).format(customer=customer, s=" ".join(signals))
+            if w.rng.random() < 0.3:
+                mention = w.neutral(sub)
+                text = f"{text} They also said: {mention[0].lower()}{mention[1:]}"
+                noise.plant("neutral mention", mention[0].lower() + mention[1:])
             messages.append({"ts": ts, "user": w.rng.choice(staff_ids), "text": text})
+            strays = []
             for reply in range(min(8, int(w.rng.expovariate(1 / 1.5)))):
                 moment += timedelta(minutes=w.rng.uniform(1, 90))
                 reply_ts = f"{moment.timestamp():.0f}.{number:05d}{reply}"
-                if w.rng.random() < 0.2:
+                stray = w.rng.random() < 0.12  # posted to the channel, not the thread
+                said = _Noise() if stray else noise
+                again = None
+                if (stray or noise.depth == 3) and w.rng.random() < 0.2:
                     again = w.statement(sub)
-                    signals.append(again)
                     other = w.rng.choice(w.customers)["name"]
                     reply_text = f"Same from {other}: {again}"
+                elif stray:
+                    reply_text = w.rng.choice(OUT_OF_THREAD)
+                    said.plant("out of thread", reply_text)
                 else:
                     reply_text = w.rng.choice(CHAT_REPLY)
-                    noise.plant("chatter", reply_text)
-                messages.append(
-                    {
-                        "ts": reply_ts,
-                        "user": w.rng.choice(staff_ids),
-                        "text": reply_text,
-                        "thread_ts": ts,
-                    }
-                )
-            if len(messages) > 1:
+                    said.plant("chatter", reply_text)
+                message = {"ts": reply_ts, "user": w.rng.choice(staff_ids), "text": reply_text}
+                if stray:
+                    strays.append(_label(w, f"chat:{reply_ts}", "chat", sub if again else None,
+                                         None, None, [again] if again else [], said))  # fmt: skip
+                else:
+                    message["thread_ts"] = ts
+                    if again:
+                        signals.append(again)
+                messages.append(message)
+            replies = sum("thread_ts" in message for message in messages)
+            if replies:
                 messages[0]["thread_ts"] = ts
-                messages[0]["reply_count"] = len(messages) - 1
+                messages[0]["reply_count"] = replies
             truth.append(_label(w, f"chat:{ts}", "chat", sub, second, None, signals, noise))
+            truth.extend(strays)
         by_day.setdefault((START + timedelta(days=day)).isoformat(), []).extend(messages)
     folder = out / "chat" / "customer-feedback"
     folder.mkdir(parents=True)
@@ -858,22 +1317,46 @@ def _calls(w: _World, n: int, out: Path, truth: list) -> None:
         customer = w.rng.choice(w.customers)
         prospect = w.rng.choice(customer["people"])
         sub, second = _issue(w, day, 0.3)
-        signals = _signals(w, sub, second, None, False, _Noise())
-        turns = [(host, t) for t in w.rng.sample(CALL_SMALL, 2)]
         noise = _Noise()
+        signals = _signals(w, sub, second, None, False, noise)
+        if w.rng.random() < 0.12:  # the prospect never says it; the host sums it up
+            signals, second, noise.depth = [], None, 3
+        spoken = [w.fillers(text) if w.rng.random() < 0.5 else text for text in signals]
+        signals = list(spoken)
+        turns = [(host, t) for t in w.rng.sample(CALL_SMALL, 2)]
         for _, text in turns:
             noise.plant("small talk", text)
-        pending = list(signals)
+        pending = list(spoken)
+        restated = not signals
         for _ in range(w.rng.randint(18, 56)):
             roll = w.rng.random()
             if pending and roll < 0.12:
                 turns.append((prospect, pending.pop(0)))
-            elif roll < 0.55:
+                if not restated and noise.depth == 3 and w.rng.random() < 0.35:
+                    said = w.restate(sub)
+                    signals.append(said)
+                    turns += [(host, said), (prospect, "Yes, exactly.")]
+                    restated = True
+            elif roll < 0.5:
                 turns.append((host, w.rng.choice(CALL_HOST)))
                 noise.plant("demo talk", turns[-1][1])
+            elif roll < 0.56:
+                turns.append((w.rng.choice([host, prospect]), w.rng.choice(CROSSTALK)))
+                noise.plant("crosstalk", turns[-1][1])
+            elif roll < 0.6:
+                turns.append((prospect, w.rng.choice(TANGENT)))
+                noise.plant("tangent", turns[-1][1])
             else:
-                turns.append((prospect, w.rng.choice(CALL_PROSPECT)))
+                if w.rng.random() < 0.3:
+                    turns.append((prospect, w.neutral(sub)))
+                    noise.plant("neutral mention", turns[-1][1])
+                else:
+                    turns.append((prospect, w.rng.choice(CALL_PROSPECT)))
         turns.extend((prospect, text) for text in pending)
+        if not signals:
+            said = w.restate(sub)
+            signals.append(said)
+            turns.insert(w.rng.randint(3, len(turns)), (host, said))
         clock, cues = 2.0, ["WEBVTT", ""]
         for speaker, text in turns:
             length = 2 + len(text) / 14
@@ -938,11 +1421,24 @@ def _interviews(w: _World, n: int, out: Path, truth: list) -> None:
                 if roll < 0.15:
                     issue = second if second is not None and w.rng.random() < 0.4 else sub
                     text = w.statement(issue)
+                    if w.rng.random() < 0.4:
+                        text = w.fillers(text)
                     signals.append(text)
                     answer.append(text)
+                elif roll < 0.22:
+                    answer.append(w.rng.choice(TANGENT))
+                    noise.plant("tangent", answer[-1])
                 else:
-                    answer.append(w.context(customer))
+                    if w.rng.random() < 0.4:
+                        answer.append(w.neutral(sub))
+                        noise.plant("neutral mention", answer[-1])
+                    else:
+                        answer.append(w.context(customer))
             lines += [f"Participant: {' '.join(answer)}", ""]
+            if signals and noise.depth == 3 and w.rng.random() < 0.06:  # a check-back
+                said = w.restate(sub)
+                signals.append(said)
+                lines += [f"Interviewer: {said}", "", "Participant: Yes, that is it.", ""]
         if not signals:
             text = w.statement(sub)
             signals.append(text)
@@ -974,7 +1470,16 @@ def _survey(w: _World, n: int, out: Path, truth: list) -> None:
             noise.plant("blank")
         elif roll < 0.6:
             comment, score = w.rng.choice(SURVEY_VAGUE), w.rng.randint(6, 10)
+            if w.rng.random() < 0.5:
+                comment = w.neutral(None, SURVEY_PRAISE)
             noise.plant("vague", comment)
+        elif roll < 0.62:  # another language: true at theme or category level only
+            comment, theme, category = w.rng.choice(FOREIGN_SURVEY)
+            choices = [i for i, row in enumerate(w.subs) if row["theme"] == theme
+                       and (category is None or row["category"] == category)]  # fmt: skip
+            sub, score = w.rng.choice(choices), w.rng.randint(0, 6)
+            signals = [comment]
+            noise.depth = 2 if category else 1
         else:
             sub, second = _issue(w, day, 0.05)
             signals = _signals(w, sub, second, None, w.rng.random() < 0.3, noise)
@@ -995,7 +1500,10 @@ def _write_json(path: Path, value) -> None:
 
 
 def generate(out_dir: str | Path, n_items: int = 10_000, seed: int = 42) -> dict:
-    """Write an invented world of ``n_items`` items to ``out_dir``; return what was made.
+    """Write an invented world of about ``n_items`` items to ``out_dir``; return what was made.
+
+    A chat reply posted outside its thread becomes an item of its own, so the count
+    returned in ``items`` can be a little above ``n_items``.
 
     The same ``seed`` and ``n_items`` always give the same files. ``out_dir`` must not
     hold an earlier world: pass a new or empty folder.
@@ -1043,10 +1551,13 @@ def generate(out_dir: str | Path, n_items: int = 10_000, seed: int = 42) -> dict
             )
     with open(truth_dir / "labels.jsonl", "w", encoding="utf-8", newline="\n") as handle:
         handle.writelines(json.dumps(label, ensure_ascii=False) + "\n" for label in truth)
+    made: dict[str, int] = {}
+    for label in truth:
+        made[label["source_tool"]] = made.get(label["source_tool"], 0) + 1
     return {
-        "items": n_items,
+        "items": len(truth),
         "seed": seed,
-        "by_tool": counts,
+        "by_tool": made,
         "exports": exports,
         "truth": truth_dir,
     }

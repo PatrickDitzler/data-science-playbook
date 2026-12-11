@@ -14,9 +14,10 @@
 # data, not from real customers.
 #
 # What works today: a seeded generator that invents feedback from six made-up tools,
-# with planted noise and a hidden truth file; one reader per tool; one SQLite store;
-# cleaning rules per source type; splitting into passages; a cheap step that marks
-# passages that state something; and measures of all three against the planted truth.
+# with planted noise, text made hard on purpose, and a hidden truth file; one reader
+# per tool; one SQLite store; cleaning rules per source type; splitting into passages;
+# a cheap step that marks passages that state something; measures of all three against
+# the planted truth; and a check that the text stays hard for word counts.
 #
 # What is not built yet: tagging by several methods and comparing them, an automatic
 # taxonomy with flagging and correction, small context packs for a language model, and
@@ -87,6 +88,22 @@ N_ITEMS = settings.pick(300, 10_000)
 # duplicates. It writes the truth, including the exact sentences that carry the signal,
 # to a separate folder that the readers never open.
 #
+# The text is made hard on purpose, so simple methods are useful but imperfect:
+#
+# * An issue can be stated directly or indirectly: as a workaround, with sarcasm, as a
+#   comparison, as a question that implies a gap, through a competitor, or inside praise.
+#   Subcategories of one category often share a noun and differ only in a detail.
+# * About one item in eight is vague on purpose. Its truth records a depth of 1 or 2,
+#   meaning the text supports only the theme or the category.
+# * Noise can look like signal: problem words in small talk, macros, footers, pasted
+#   logs, and asides, features named with praise or a how-to question, and problems
+#   mentioned as fixed, heard about, or from another tool.
+# * Signal can hide where cleaning looks for noise: in a forwarded quote, restated by an
+#   agent, host, or interviewer, or only at a later touch of a ticket.
+# * Structure is messier: tickets that change topic, crosstalk and fillers in calls,
+#   chat replies posted outside their thread (each becomes an item of its own), varied
+#   hand-typed signatures, shorthand, typos, and a few messages in other languages.
+#
 # All of it goes to the outputs folder, which git ignores. Nothing generated is
 # committed.
 
@@ -152,7 +169,7 @@ summary[["count", "50%", "90%", "max"]].astype(int).sort_values("50%")
 # %% [markdown]
 # Lengths have a long tail. A survey comment is a sentence or none, a long ticket runs
 # to over a thousand characters, a call to one or two thousand, and an interview to
-# around ten thousand. Most of those characters are not about an issue at all, which
+# around eleven thousand. Most of those characters are not about an issue at all, which
 # is why a later stage splits and cleans before it tags.
 
 # %%
@@ -379,6 +396,11 @@ lost = pd.concat(
 )
 print("signal sentences a rule removed from their segment, by channel and source:")
 print(lost.groupby(level=0)["source"].value_counts().to_string() if len(lost) else "none")
+if len(lost):
+    print()
+    print("in the rules channel, by the rules that removed them (top 8):")
+    by_rule = lost.loc["rules"].groupby(["source", "removed by"]).size()
+    print(by_rule.sort_values(ascending=False).head(8).to_string())
 for (channel, _), row in lost.drop_duplicates("signal").head(4).iterrows():
     print()
     print(f"[{channel} / {row['source']}] removed by {row['removed by']}")
@@ -450,6 +472,27 @@ print(f"held-out passages with unseen text: {unseen.loc[('all', 'cue rules'), 'p
 unseen.round(3)
 
 # %% [markdown]
+# ### How hard is the text for word counts?
+#
+# Tagging comes in a later stage. As a check on the invented text alone, a plain TF-IDF
+# and logistic regression model, with default settings and no tuning, predicts each
+# item's true subcategory from its `rules` passages. It trains on the same labeled share
+# and is scored on the rest. Items true only at theme or category level are left out.
+# Chance is the share of the most common subcategory.
+
+# %%
+depths = pd.Series([label["depth"] for label in truth.values() if label["path"]])
+print("items by how deep their text supports the true path:")
+print(
+    depths.value_counts()
+    .sort_index()
+    .rename({1: "theme", 2: "category", 3: "subcategory"})
+    .to_string()
+)
+hardness = score.subcategory_baseline(documents, passages["rules"], truth, labeled)
+pd.Series(hardness).round(3).to_frame("plain TF-IDF")
+
+# %% [markdown]
 # Passages the markers disagree on, from the held-out share, with their true label:
 
 # %%
@@ -467,46 +510,61 @@ for i in split[:6]:
 # makes the default 10,000 items. They describe invented data and say nothing about real
 # feedback.
 #
-# * **The world loads end to end.** Six readers turn 10,000 items into 51,175 segments
-#   in one SQLite file of 14.4 MB, and every item in the truth file is found in the
-#   store.
+# * **The world loads end to end.** Six readers turn 10,084 items into 52,849 segments
+#   in one SQLite file of 15.2 MB, and every item in the truth file is found in the
+#   store. There are a few more items than the 10,000 asked for, because a chat reply
+#   posted outside its thread becomes an item of its own.
 # * **Lengths have the long tail they should.** Survey comments are a sentence or none,
-#   while calls run to one or two thousand characters and interviews to around ten
+#   while calls run to one or two thousand characters and interviews to around eleven
 #   thousand, most of which are not about any issue.
 # * **The planted spikes show.** In the three weeks after its release, the timeline
-#   zoom issue comes up 14.7 times a week, against 0.8 in other weeks, and the offline
-#   edits issue 9.7 times, against 0.9.
-# * **Cleaning removes most of the planted noise and almost no signal.** With every
-#   rule, all planted noise pieces with recorded text are removed from tickets, chat,
-#   calls, interviews, and survey answers, and 81.2% from the board. Much of that comes
-#   from dropping whole speaker roles (agents, hosts, interviewers), so calls score the
-#   same under the layout rules alone. Typos and blank answers carry no text and are not
-#   measured. Every true signal sentence is kept except in interviews, where 99.5% are.
-# * **Most tokens are noise in the long sources.** Calls keep 7.4% of their tokens,
-#   interviews 18.1%, and tickets 31.0%, while survey answers keep 95.4%.
-# * **What cleaning breaks.** The repeated-sentence rule removed one signal sentence
-#   from 10 interviews, because many participants said the same thing in the same words.
-#   On the board it leaves small talk: 220 of 348 pieces stay, because the board needs a
-#   higher bar before a sentence counts as boilerplate.
-# * **The near-duplicate rule is narrow.** It found 34 of 149 planted duplicate tickets
-#   and flagged 51, so 17 flags are wrong. Tickets that open with one longer sentence are
-#   never compared. On the board it found none of 47 and flagged 42 posts wrongly: board
-#   duplicates are reworded, so they need a method that compares meaning.
-# * **Marking has little to do after full cleaning.** 98.7% of `rules` passages hold a
-#   signal sentence, against 60.1% of `layout rules` passages. On the held-out
-#   `layout rules` passages, the cue rules have precision 0.986 and recall 0.924; the
-#   TF-IDF classifier has precision 1.000 (as rounded) and recall 0.996. Only 7,112 of
-#   the 12,989 held-out passages have text never seen in the labeled share; on those,
-#   recall is 0.926 for the cue rules and 0.995 for the classifier.
+#   zoom issue comes up 15.3 times a week, against 1.0 in other weeks, and the offline
+#   edits issue 10.7 times, against 0.9.
+# * **The invented text is now hard on purpose, and the stage 2 rules show it.** They
+#   ran unchanged. With every rule, they remove 83.6% of planted noise pieces from
+#   tickets but only 51.8% from the board, 38.3% from interviews, and 46.0% from survey
+#   answers, and they keep 92.3% of true signal sentences in tickets, 87.6% in
+#   interviews, and 74.6% in calls.
+# * **What now fails, and why.**
+#   * Signal spoken by staff is lost with their turns. Dropping agent, host, and
+#     interviewer turns removes restatements such as "Just to confirm, ...?": all 190
+#     signal sentences lost from calls, 255 of 270 from interviews, and 311 of 545
+#     from tickets.
+#   * Signal in a forwarded quote is lost with the quoted-reply rule: 120 more
+#     sentences in tickets.
+#   * The repeated-sentence rule removes 90 signal sentences from the board, where
+#     many people ask for the same thing in the same words.
+#   * Noise that looks like signal stays. No rule removes a feature named with praise,
+#     a how-to question, or a problem mentioned as already fixed, so all 1,736 such
+#     mentions in tickets stay, as do 3,639 of 3,776 in interviews.
+#   * Hand-typed sign-offs stay, with no closing line or with a short one such as
+#     "Thx," that the sign-off rule does not know: 492 of 2,368 signatures in
+#     tickets.
+#   * The masking rule takes log timestamps for phone numbers.
+# * **Most tokens are still noise in the long sources.** Calls keep 25.9% of their
+#   tokens, interviews 40.9%, and tickets 44.0%, while survey answers keep 98.0%.
+# * **The near-duplicate rule finds few duplicates.** It found 18 of 163 planted
+#   duplicate tickets and none of 41 board posts, and it flagged 8 survey answers that are
+#   not duplicates.
+# * **Cue rules are useful but clearly imperfect; the passage classifier is not
+#   tested hard.** 82.5% of `rules` passages hold a signal sentence, against 55.0% of
+#   `layout rules` passages. On held-out `layout rules` passages, the cue rules have
+#   precision 0.860 and recall 0.730. The TF-IDF classifier has precision 0.996 and
+#   recall 0.990, and recall 0.989 on the 9,199 held-out passages with unseen text.
+#   Its signal and noise still come from a few hundred templates, and it trains on a
+#   labeled share drawn from the same templates.
+# * **Word counts name most subcategories, but not all.** A plain TF-IDF model reaches
+#   0.821 accuracy on the true subcategory, against 0.157 for always guessing the most
+#   common one. Category accuracy is 0.859 and theme accuracy 0.876. Another 300 items
+#   are true only at theme level and 715 only at category level.
 #
-# **Limits:** the text comes from phrase banks and templates. It is far more regular
-# than what people write, so every score here is likely higher than it would be on
-# real feedback. The repeated-sentence rule is likely helped by how small the phrase banks
-# are; real boilerplate varies more, and real signal repeats less. The rules were
-# written by reading these invented exports, so real exports need their own. A rewrite
-# pass by a hosted language model could make the text less regular; that has not been
-# tried. The invented data plants no decisions, so marking is scored on problems and
-# requests only.
+# **Limits:** the text comes from phrase banks and templates. It is harder than before,
+# but still more regular than what people write. A hosted language model could rewrite
+# it to be less regular; that has not been tried. The rules were written by reading the
+# earlier, easier exports and were not changed for this data, on purpose. The invented
+# data plants no decisions, so marking is scored on problems and requests only. The few
+# messages in other languages cannot be read by any method here, and their truth names
+# only a theme or a category.
 #
 # ## What comes next
 #
