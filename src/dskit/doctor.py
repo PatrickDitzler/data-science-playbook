@@ -100,7 +100,8 @@ def check_dataset(dataset) -> Check:
     name = f"dataset '{dataset.name}'"
     if dataset.is_cached():
         return Check(name, True, "downloaded", required=False)
-    fallback = "a small sample" if dataset.has_sample() else "stand-in data"
+    # The shared sample can be the whole dataset, so it is not called small here.
+    fallback = "the shared sample" if dataset.has_sample() else "stand-in data"
     if getattr(dataset, "kind", "") == "local":  # cannot be downloaded
         return Check(name, False, "its license does not allow sharing, so bring your own copy "
                      f"(docs/data-sources.md). "
@@ -115,7 +116,7 @@ def dataset_summary(checks: list[Check]) -> str:
     if have == len(checks):
         return f"All {have} datasets are downloaded."
     return (
-        f"{have} of {len(checks)} datasets are downloaded. The others use a small sample or "
+        f"{have} of {len(checks)} datasets are downloaded. The others use the shared sample or "
         "stand-in data, so every notebook still runs.\n"
         "Get the public ones with: uv run poe fetch\n"
         "See each dataset: uv run python -m dskit.doctor --datasets"
@@ -221,7 +222,7 @@ def compute_checks() -> list[Check]:
     return [check_gpu(usable=usable), *libraries] + ([setting] if setting else [])
 
 
-DATASETS = "Datasets (optional: every notebook also runs on a small sample)"
+DATASETS = "Datasets (optional: every notebook also runs on the shared sample or stand-in data)"
 
 
 def run_checks() -> dict[str, list[Check]]:

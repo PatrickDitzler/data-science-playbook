@@ -2,7 +2,7 @@
 
 ``load_dataset(name)`` tries these in order:
 
-1. FAST mode: the small sample in ``data/sample/`` if there is one, otherwise
+1. FAST mode: the shared sample in ``data/sample/`` if there is one, otherwise
    stand-in data with the same columns. At most ``settings.MAX_ROWS`` rows.
 2. A saved copy in ``data/raw/``.
 3. A download (``url`` and ``library`` kinds), which is then saved.
@@ -451,7 +451,10 @@ def fetch(name: str, **kwargs):
 
 
 def stand_in(name: str, n: int | None = None):
-    """Return the small shared sample if there is one, otherwise stand-in data."""
+    """Return the shared sample if there is one, otherwise stand-in data.
+
+    For a few small datasets the shared sample is the whole dataset.
+    """
     dataset = registry.get(name)
     if dataset.has_sample():
         return _cap(_read_sample(dataset), n or settings.MAX_ROWS)
@@ -474,7 +477,7 @@ def load_dataset(name: str, *, fast: bool | None = None, download: bool = True, 
             problem = f"{name} could not be downloaded ({type(exc).__name__}: {exc})."
     if settings.STRICT:
         raise DataUnavailable(f"{problem} To get it: {dataset.how_to_get()}")
-    kind = "small shared sample" if dataset.has_sample() else "stand-in data"
+    kind = "shared sample" if dataset.has_sample() else "stand-in data"
     print(
         f"[dskit] {problem} Using the {kind} instead. To get the real data: {dataset.how_to_get()}"
     )
