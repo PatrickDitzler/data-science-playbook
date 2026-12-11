@@ -1,0 +1,152 @@
+"""Ask a decisions model to choose one option for a text, with a probability for each option.
+
+A decisions model writes no text. It reads a text and a question with fixed options, and
+returns the option it chooses and a probability for every option. So there is nothing to
+parse, and an answer outside the options cannot happen unless the service sends one.
+
+Three settings, read from the environment like the chat ones in :mod:`dskit.llm`:
+
+* ``DSKIT_DECISIONS_API_KEY``: the key. Nothing is sent without it. Keep it out of files.
+* ``DSKIT_DECISIONS_BASE_URL``: the address that ends before ``/decisions``. The default
+  is OpenRouter's Decisions API, ``https://openrouter.ai/api/alpha``.
+* ``DSKIT_DECISIONS_MODEL``: the model name. The default is ``typesafe/jev-1.13`` (JEV).
+
+The request and the response this module expects, so any service with the same shape
+works by changing the settings::
+
+    POST {base_url}/decisions
+    Authorization: Bearer {key}
+    {"model": "...", "state": {"text": "..."},
+     "questions": {"answer": {"type": "choice", "instructions": "...",
+                              "criteria": {"option": "what it covers", ...}}}}
+
+    200 {"answers": {"answer": {"type": "choice", "choice": "option", "confidence": 0.9,
+                                "probabilities": {"option": 0.9, ...}}},
+         "usage": {"cost": 0.00002, "input_tokens": 476}}
+
+An answer of ``{"type": "refusal"}`` means the model declined. A refusal, a missing
+answer, or an option that was not offered counts as a format failure, not an error.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
+
+#: OpenRouter's Decisions API, checked in December 2026; it is marked alpha there
+DEFAULT_BASE_URL = "https://openrouter.ai/api/alpha"
+#: JEV, a decisions model from TypeSafe AI, served through OpenRouter
+DEFAULT_MODEL = "typesafe/jev-1.13"
+_QUESTION = "answer"
+
+
+def endpoint() -> dict | None:
+    """Return the settings from the environment, or None when no key is set."""
+    api_key = os.environ.get("DSKIT_DECISIONS_API_KEY", "").strip()
+    if not api_key:
+        return None
+    base_url = os.environ.get("DSKIT_DECISIONS_BASE_URL", "").strip() or DEFAULT_BASE_URL
+    model = os.environ.get("DSKIT_DECISIONS_MODEL", "").strip() or DEFAULT_MODEL
+    return {"base_url": base_url.rstrip("/"), "model": model, "api_key": api_key}
+
+
+def describe() -> str:
+    """Return one line that says which decisions model answers, without the address or key."""
+    found = endpoint()
+    model = found["model"] if found else os.environ.get("DSKIT_DECISIONS_MODEL", "").strip()
+    return f"model: {model or DEFAULT_MODEL} (decisions endpoint)"
+
+
+def _retry_wait(error: urllib.error.HTTPError, body: str) -> float | None:
+    """Return seconds to wait before trying again, or None when trying again will not help."""
+    in_flight = False
+    if error.code == 402:  # OpenRouter's short-lived spending cap; other 402s mean no credit
+        try:
+            limit = json.loads(body)["error"]["metadata"]["limit_source"]
+            in_flight = limit == "openrouter_in_flight_budget"
+        except (ValueError, KeyError, TypeError):
+            pass
+    if error.code != 429 and error.code < 500 and not in_flight:
+        return None
+    try:
+        return min(float(error.headers.get("Retry-After", "")), 30.0)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
+
+
+def decide(
+    text: str,
+    instructions: str,
+    options: Mapping[str, str],
+    *,
+    base_url: str,
+    model: str,
+    api_key: str | None,
+    retries: int = 3,
+    wait: float = 2.0,
+    timeout: float = 60,
+    urlopen: Callable = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict:
+    """Return the chosen option and the probabilities for one text and one question.
+
+    The result has ``choice`` (None for a format failure), ``probabilities`` (a dict, or
+    None when the service sends none), ``cost``, ``input_tokens``, and ``failure`` (why
+    there is no choice, else None). A 429 or 5xx reply is tried again up to ``retries``
+    times, waiting ``wait`` seconds and doubling, or as long as the service asks. Any
+    other error stops with the status and the service's message.
+    """
+    if not api_key:
+        raise ValueError(
+            "No key for the decisions endpoint. Set DSKIT_DECISIONS_API_KEY in the "
+            "environment (never in a file), then run again."
+        )
+    body = {
+        "model": model,
+        "state": {"text": str(text)},
+        "questions": {
+            _QUESTION: {"type": "choice", "instructions": instructions, "criteria": dict(options)}
+        },
+    }
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/decisions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    for attempt in range(retries + 1):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                reply = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            pause = _retry_wait(error, detail)
+            if pause is None or attempt == retries:
+                raise RuntimeError(
+                    f"The decisions endpoint answered {error.code}: {detail[:300]}"
+                ) from None
+            sleep(pause or wait * 2**attempt)
+    usage = reply.get("usage") or {}
+    answer = (reply.get("answers") or {}).get(_QUESTION) or {}
+    probabilities = answer.get("probabilities")
+    result = {
+        "choice": None,
+        "probabilities": dict(probabilities) if isinstance(probabilities, dict) else None,
+        "cost": usage.get("cost"),
+        "input_tokens": usage.get("input_tokens"),
+        "failure": None,
+    }
+    if answer.get("type") == "refusal":
+        result["failure"] = "refusal"
+    elif answer.get("type") != "choice" or "choice" not in answer:
+        result["failure"] = "no answer"
+    elif answer["choice"] not in options:
+        result["failure"] = "unknown option"
+    else:
+        result["choice"] = answer["choice"]
+    return result

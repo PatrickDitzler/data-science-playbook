@@ -24,8 +24,9 @@
 # 3. Fix an evaluation set (eval set) of 100 items, labeled by hand before any model ran.
 # 4. Score two baselines: always the most common label, and a word-count model.
 # 5. Ask the chat model once per item, and save every answer.
-# 6. Score all three on the same items, and read the chat model's misses.
-# 7. Tag a sample of all the feedback and count the tags.
+# 6. Ask a decisions model the same, when a key for it is set.
+# 7. Score them all on the same items, and read the chat model's misses.
+# 8. Tag a sample of all the feedback and count the tags.
 #
 # **Data:** issues people opened on VS Code, the code editor, from December 2025 to
 # November 2026, as in the feedback themes example. Each one has a link. The text
@@ -34,7 +35,9 @@
 #
 # **Model:** `HuggingFaceTB/SmolLM2-360M-Instruct`, a small open chat model (Apache-2.0
 # license, 360M parameters) that runs on your own computer. Only this model has been
-# run. To try another, see "Use another model" below.
+# run. To try another, see "Use another model" below. A second kind of model, a
+# decisions model reached through a hosted service, is built in but **has not been
+# run**: no key was available. Without a key, its step prints one line and moves on.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -49,14 +52,15 @@ import json
 
 import numpy as np
 import pandas as pd
+from IPython.display import display
 from sklearn.dummy import DummyClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import KFold, cross_val_predict
 from sklearn.pipeline import make_pipeline
 
+from dskit import decisions, llm, settings
 from dskit import device as hardware
-from dskit import llm, settings
 from dskit.data import load_dataset
 from dskit.finetune import evaluate
 from dskit.nlp import tagging
@@ -148,7 +152,7 @@ taxonomy
 # label is "other". This is a first draft for the owner to review, not a gold standard.
 #
 # The chat model reads the same 250-character excerpt for every item, in the eval set
-# and in Step 7, so the eval set measures what the model really sees.
+# and in Step 8, so the eval set measures what the model really sees.
 
 # %%
 eval_set = pd.read_csv(HERE / "eval_set.csv", parse_dates=["created_at"])
@@ -251,18 +255,59 @@ print(f"{chat['format_failure'].sum()} format failures out of {len(chat)}")
 chat["answer"].str.replace("\n", " | ").value_counts().head(8).rename("most common answers")
 
 # %% [markdown]
-# ## Step 6: score all three on the same items
+# ## Step 6: a decisions model, when a key is set
+#
+# A decisions model writes no text. It reads the item and a question with fixed options,
+# and returns a probability for each option, so there is no answer format to get wrong.
+# JEV, from TypeSafe AI, is one. It is reached through OpenRouter's Decisions API, a
+# hosted service that needs a key, so `dskit.decisions` calls it instead of `llm.ask`.
+#
+# **This model has not been run here.** No key was available when this notebook was
+# built, so the cell below prints one line and moves on, and no number in this notebook
+# comes from it. The README's "How to test the decisions model" says how to run it.
+#
+# How it asks: first the theme, with each theme described by its subcategories'
+# definitions, and then the subcategory, among that theme's subcategories only. A theme
+# with one subcategory, such as "other", needs no second question. The service's pages
+# give no limit on the number of options and no advice on two-level labels, so two short
+# questions were chosen over one question with all 16 pairs. It reads the same masked
+# excerpt of up to 250 characters as the chat model. A refusal, or an option that was not
+# offered, counts as a format failure. Its answers go into the same saved-answers file
+# under their own model name, with both questions' probabilities and the cost the
+# service reports.
+
+# %%
+decision_tags = None
+if decisions.endpoint() is None:
+    print("decisions model skipped: set DSKIT_DECISIONS_API_KEY and rebuild to run it")
+else:
+    print(decisions.describe())
+    decision_tags = tagging.tag(eval_set["text"], TAXONOMY, ANSWERS, backend="decisions")
+    cost = decision_tags["cost"].astype(float)
+    print(f"{decision_tags['format_failure'].sum()} format failures out of "
+          f"{len(decision_tags)}; cost reported for {cost.notna().sum()} items: "
+          f"${cost.sum():.4f}")  # fmt: skip
+
+# %% [markdown]
+# ## Step 7: score them all on the same items
 
 # %%
 chat_sub = chat["subcategory"].fillna("format failure").to_numpy()
 chat_theme = chat["theme"].fillna("format failure").to_numpy()
-rows = {}
-for name, theme_labels, sub_labels in [
+contenders = [
     ("majority class", predicted_theme["majority class"], predicted["majority class"]),
     ("TF-IDF + logistic regression", predicted_theme["TF-IDF + logistic regression"],
      predicted["TF-IDF + logistic regression"]),
     ("chat model", chat_theme, chat_sub),
-]:  # fmt: skip
+]  # fmt: skip
+failures = [0, 0, int(chat["format_failure"].sum())]
+if decision_tags is not None:
+    contenders.append(("decisions model",
+                       decision_tags["theme"].fillna("format failure").to_numpy(),
+                       decision_tags["subcategory"].fillna("format failure").to_numpy()))  # fmt: skip
+    failures.append(int(decision_tags["format_failure"].sum()))
+rows = {}
+for name, theme_labels, sub_labels in contenders:
     theme_score = evaluate.accuracy_interval(theme_labels == truth_theme)
     sub_score = evaluate.accuracy_interval(sub_labels == truth_sub)
     rows[name] = {
@@ -274,24 +319,52 @@ for name, theme_labels, sub_labels in [
         "subcategory high": sub_score["high"],
     }
 scores = pd.DataFrame(rows).T
-scores["format failures"] = [0, 0, int(chat["format_failure"].sum())]
+scores["format failures"] = failures
 scores
 
 # %%
 # The gap on the same items, for the theme and the subcategory.
-for level, chat_labels, word_labels, truth in [
-    ("theme", chat_theme, predicted_theme["TF-IDF + logistic regression"], truth_theme),
-    ("subcategory", chat_sub, predicted["TF-IDF + logistic regression"], truth_sub),
-]:
-    gap = evaluate.paired_difference(truth, chat_labels, word_labels)
-    print(f"{level}: chat model minus TF-IDF {gap['difference']:+.2f} "
-          f"(95% interval {gap['low']:+.2f} to {gap['high']:+.2f}); only the chat model "
-          f"right {gap['a_only']}, only TF-IDF right {gap['b_only']}, "
-          f"McNemar p = {gap['p_value']:.2g}")  # fmt: skip
+for name, model_theme, model_sub in contenders[2:]:
+    for level, model_labels, word_labels, truth in [
+        ("theme", model_theme, predicted_theme["TF-IDF + logistic regression"], truth_theme),
+        ("subcategory", model_sub, predicted["TF-IDF + logistic regression"], truth_sub),
+    ]:
+        gap = evaluate.paired_difference(truth, model_labels, word_labels)
+        print(f"{level}: {name} minus TF-IDF {gap['difference']:+.2f} "
+              f"(95% interval {gap['low']:+.2f} to {gap['high']:+.2f}); only the {name} "
+              f"right {gap['a_only']}, only TF-IDF right {gap['b_only']}, "
+              f"McNemar p = {gap['p_value']:.2g}")  # fmt: skip
 well_formed = ~chat["format_failure"].to_numpy()
 if well_formed.any():
     print(f"chat model theme accuracy on its {well_formed.sum()} well-formed answers: "
           f"{(chat_theme == truth_theme)[well_formed].mean():.1%}")  # fmt: skip
+
+# %% [markdown]
+# ### Use the probabilities
+#
+# A model that returns probabilities adds two things. Items whose confidence is under a
+# threshold, here 0.5, go to a person instead of straight into the counts. Confidence is
+# the probability of the chosen theme times that of the chosen subcategory within it.
+# And accuracy by confidence band, on the eval set, shows whether a confident answer is
+# right more often, which is how to choose that threshold. The chat model gives no
+# probabilities, so without the decisions model the cell prints one line.
+
+# %%
+with_probabilities = {
+    name: tags
+    for name, tags in [("chat model", chat), ("decisions model", decision_tags)]
+    if tags is not None and tagging.has_probabilities(tags)
+}
+if not with_probabilities:
+    print("no model here returned probabilities, so the confidence checks are skipped")
+for name, tags in with_probabilities.items():
+    review = tagging.needs_person(tags, threshold=0.5)
+    print(f"{name}: {len(review)} of {len(tags)} items need a person "
+          "(confidence under 0.5, or no answer)")  # fmt: skip
+    display(pd.concat([eval_set[["source_id", "url"]], tags], axis=1).loc[review.index,
+            ["source_id", "url", "theme", "subcategory", "confidence"]].head(10))  # fmt: skip
+    right = tags["subcategory"].fillna("format failure").to_numpy() == truth_sub
+    display(tagging.accuracy_by_band(tags["confidence"], right))
 
 # %%
 # Which themes does the chat model pick? Rows are the true themes.
@@ -337,7 +410,7 @@ example_misses.assign(text=example_misses["text"].map(lambda text: tagging.excer
 ]
 
 # %% [markdown]
-# ## Step 7: tag a sample of all the feedback, and count
+# ## Step 8: tag a sample of all the feedback, and count
 #
 # Tagging all the issues with a model on a CPU takes hours, so this step tags a random
 # sample of up to 40 items from each month, leaving out the eval items. The saved
@@ -346,10 +419,10 @@ example_misses.assign(text=example_misses["text"].map(lambda text: tagging.excer
 #
 # Both models tag the sample. The word-count model now learns from all 100 labeled
 # items. The counts, the monthly shares, and the examples then come from whichever
-# model had the higher subcategory accuracy in Step 6. Its tags carry its errors, so
-# read them next to its scores. In Step 6 the word-count model was no better than
-# always guessing the most common theme, so its theme counts and monthly theme shares
-# say little.
+# of the two had the higher subcategory accuracy in Step 7. Its tags carry its errors,
+# so read them next to its scores. The decisions model, when run, tags only the eval
+# set. In Step 7 the word-count model was no better than always guessing the most
+# common theme, so its theme counts and monthly theme shares say little.
 
 # %%
 per_month = settings.pick(5, 40)
@@ -435,6 +508,16 @@ examples.assign(text=examples["text"].map(lambda text: tagging.excerpt(text, 120
 # new misses. The committed results come from the local model only, and the metrics
 # file is only written for it. The notebook still needs the optional `finetune` group
 # installed, because its first cells check for it and pick a device.
+#
+# A decisions model has three settings of its own, read by `dskit.decisions`:
+#
+# * `DSKIT_DECISIONS_API_KEY`: the key. Step 6 runs only when it is set.
+# * `DSKIT_DECISIONS_BASE_URL`: the address that ends before `/decisions`. It defaults to
+#   OpenRouter's, `https://openrouter.ai/api/alpha`.
+# * `DSKIT_DECISIONS_MODEL`: the model name. It defaults to `typesafe/jev-1.13`.
+#
+# Any service that takes the same request and sends the same reply works by changing
+# these; `dskit.decisions` describes both shapes.
 
 # %% [markdown]
 # ## Save the metrics
@@ -460,6 +543,10 @@ metrics = {
     "tagged_sample_chat_format_failures": int(chat_tags["format_failure"].sum()),
     "counts_from": winner,
 }
+if decision_tags is not None:
+    metrics["decisions_model"] = decisions.describe()
+    metrics["decisions_format_failures"] = int(decision_tags["format_failure"].sum())
+    metrics["decisions_cost_reported"] = round(float(decision_tags["cost"].astype(float).sum()), 6)
 if llm.endpoint() is None:
     print("metrics.json written:", evaluate.save_metrics(metrics, HERE / "metrics.json"))
 print(json.dumps(metrics, indent=2))
@@ -492,6 +579,8 @@ print(json.dumps(metrics, indent=2))
 #   it. The "other" share is 1.0%, too small to judge.
 # * **The chat model fails the same way on the sample.** 409 of its 480 answers (85.2%)
 #   are format failures.
+# * **The decisions model has not been run.** Its code is built and tested against
+#   canned replies, but no key was available, so it has no scores here.
 #
 # **What this means for a decision:** do not plan from these counts. Score a larger
 # model on the same 100 items first. If none clears the word-count model by more than
@@ -510,6 +599,8 @@ print(json.dumps(metrics, indent=2))
 #
 # * **A hosted model:** point the three settings at one, rerun, and compare it with the
 #   baselines on the same 100 items.
+# * **The decisions model:** set its key, rebuild, and read its row in the Step 7 table
+#   and the accuracy by confidence band.
 # * **A second source:** map another export onto the five columns and add its rows;
 #   the counts by source then get a second column.
 # * **Long call transcripts:** split each into parts of a few hundred words, tag each
@@ -521,7 +612,8 @@ print(json.dumps(metrics, indent=2))
 # ## Reuse
 #
 # * Functions: `dskit.nlp.tagging`: `load_taxonomy`, `build_prompt`, `parse_answer`,
-#   `tag`, `summarize`; `dskit.llm.ask`;
+#   `tag`, `summarize`, `needs_person`, `accuracy_by_band`; `dskit.llm.ask`;
+#   `dskit.decisions.decide`;
 #   `dskit.finetune.evaluate.accuracy_interval`, `paired_difference`.
 # * Files: copy `taxonomy.csv`, `eval_set.csv`, and `miss_notes.csv` as the shape for
 #   your own list, eval set, and notes on the misses.

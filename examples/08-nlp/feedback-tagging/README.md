@@ -6,6 +6,7 @@ It follows the [feedback themes](../feedback-themes/README.md) example, which fi
 
 **Only the small local model has been run.**
 Hosted models are not yet tested: the code can call one with three settings, but no hosted model has scored this eval set.
+A decisions model (JEV, through OpenRouter's Decisions API) is built in and tested against canned replies, but **it has not been run**: no key was available, so it has no scores here.
 
 ## What you'll learn
 - How to put feedback from any source into one table with five columns: `source`, `source_id`, `url`, `created_at`, and `text`.
@@ -14,6 +15,7 @@ Hosted models are not yet tested: the code can call one with three settings, but
 - How to score theme and subcategory accuracy with intervals, against a majority-class baseline and a cross-validated TF-IDF model.
 - How to save every answer under a hash of the text, the taxonomy, and the model name, so a long run can stop and resume.
 - How to turn tags into counts by theme, by source, and by month, with example excerpts and links.
+- How a decisions model's probabilities can send unsure items to a person, and how to check them by confidence band (built, not yet run).
 
 ## Result
 **The small chat model cannot do this task: 83 of its 100 answers are format failures, and it gets 7 themes and 4 subcategories right.**
@@ -37,6 +39,8 @@ The next step is a larger model scored on the same 100 items, and more labeled i
 - Model: `HuggingFaceTB/SmolLM2-360M-Instruct` (Apache-2.0 license, 360M parameters), run on your own computer with no account or key.
   FAST mode uses `SmolLM2-135M-Instruct`, a smaller model from the same family, on 20 eval items.
 - Another model: set `DSKIT_LLM_BASE_URL`, `DSKIT_LLM_MODEL`, and, if needed, `DSKIT_LLM_API_KEY`, as the notebook's "Use another model" section explains.
+- Decisions model: `typesafe/jev-1.13` through OpenRouter, which needs a key; see "How to test the decisions model" below.
+  Without a key, its step prints one line and the rest of the notebook runs as before.
 - Results: [`metrics.json`](metrics.json), written only by `poe build` with the local model.
 - Run: [run an example](../../../docs/commands.md#run-an-example) shows how to open this notebook, run it in full, or check it in FAST mode.
   You need the optional `finetune` dependency group (`uv sync --all-extras`), and both models must already be in the cache.
@@ -60,6 +64,26 @@ The tool types below are examples only.
 - Where an item fits two subcategories, the label follows what the person mainly asks for, and where the excerpt is too short to tell, the label is "other".
 - These labels are a first draft for the owner to review, not a gold standard.
 
+### How to test the decisions model
+Nothing below has been run yet; the steps are what the code expects.
+1. Set the key in the environment, never in a file: `DSKIT_DECISIONS_API_KEY`.
+   `DSKIT_DECISIONS_BASE_URL` defaults to `https://openrouter.ai/api/alpha` and `DSKIT_DECISIONS_MODEL` to `typesafe/jev-1.13`, so set them only for another service with the same request and reply shape.
+2. Rebuild this notebook, as [run an example](../../../docs/commands.md#run-an-example) shows.
+   Step 6 then asks the model about the 100 eval items, and its answers are saved, so a stopped run resumes without paying twice.
+3. Expect a cost of well under one US cent.
+   Each item takes one or two requests, and a rough guess, not measured, is 1,000 to 1,500 input tokens per item, so 100,000 to 150,000 tokens in all.
+   OpenRouter listed JEV at $0.042 per million input tokens, with no charge for output, when checked in December 2026; the price may have changed.
+   The notebook prints the cost the service reports.
+4. Read these numbers:
+   - the "decisions model" row in the Step 7 table: theme and subcategory accuracy with intervals, against TF-IDF's 0.64 and 0.41;
+   - its format failures, which here are only refusals or options that were not offered;
+   - the paired gap against TF-IDF, with its McNemar p-value;
+   - in "Use the probabilities", how many items need a person, and whether accuracy rises from band to band.
+     If it does not, the probabilities do not help choose which items to check.
+
+The service receives the masked excerpt of each eval item.
+Its answers keep the probabilities of every option and the cost, in `data/outputs/feedback_tagging/answers.csv`.
+
 ### What to try next
 None of these has been built or run here.
 - A hosted model, scored on the same 100 items against the same baselines.
@@ -68,4 +92,4 @@ None of these has been built or run here.
 - A cheap classifier trained on the chat model's tags, for large volumes.
 
 ## Terms
-[LLM and prompt](../../../docs/glossary.md#patterns-time-and-text), [taxonomy](../../../docs/glossary.md#patterns-time-and-text), [eval set](../../../docs/glossary.md#patterns-time-and-text), [format failure](../../../docs/glossary.md#patterns-time-and-text), [error analysis](../../../docs/glossary.md#patterns-time-and-text), [baseline](../../../docs/glossary.md#splitting-and-validation), [cross-validation](../../../docs/glossary.md#splitting-and-validation), [TF-IDF](../../../docs/glossary.md#patterns-time-and-text), [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), [Wilson interval](../../../docs/glossary.md#statistics), [McNemar's test](../../../docs/glossary.md#statistics), [FAST mode](../../../docs/glossary.md#data-and-set-up)
+[LLM and prompt](../../../docs/glossary.md#patterns-time-and-text), [taxonomy](../../../docs/glossary.md#patterns-time-and-text), [eval set](../../../docs/glossary.md#patterns-time-and-text), [format failure](../../../docs/glossary.md#patterns-time-and-text), [decisions model](../../../docs/glossary.md#patterns-time-and-text), [error analysis](../../../docs/glossary.md#patterns-time-and-text), [baseline](../../../docs/glossary.md#splitting-and-validation), [cross-validation](../../../docs/glossary.md#splitting-and-validation), [TF-IDF](../../../docs/glossary.md#patterns-time-and-text), [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), [Wilson interval](../../../docs/glossary.md#statistics), [McNemar's test](../../../docs/glossary.md#statistics), [FAST mode](../../../docs/glossary.md#data-and-set-up)

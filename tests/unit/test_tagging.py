@@ -1,3 +1,5 @@
+import json
+
 import pandas as pd
 import pytest
 
@@ -100,3 +102,72 @@ def test_summarize_counts_format_failures_apart():
     assert counts.loc[("format failure", "format failure"), "share %"] == 25.0
     by_source = tagging.summarize(tags, by="source")
     assert by_source["a"].sum() == pytest.approx(100, abs=0.2)
+
+
+def fake_decide(text, instructions, options, **_):
+    """Answer like a decisions model: the theme Terminal, else the first option offered."""
+    choice = "Terminal" if "Terminal" in options else next(iter(options))
+    if "refuse" in text:
+        return {"choice": None, "probabilities": None, "cost": 0.5, "input_tokens": 10,
+                "failure": "refusal"}  # fmt: skip
+    probabilities = {option: 0.0 for option in options} | {choice: 0.8}
+    return {"choice": choice, "probabilities": probabilities, "cost": 1.0, "input_tokens": 10,
+            "failure": None}  # fmt: skip
+
+
+def test_decide_pair_asks_the_theme_then_its_subcategories(taxonomy_path):
+    table = tagging.load_taxonomy(taxonomy_path)
+    seen = []
+
+    def spy(text, instructions, options, **found):
+        seen.append((instructions, dict(options), found))
+        return fake_decide(text, instructions, options)
+
+    pair = tagging.decide_pair("the shell hangs", table, spy, model="m")
+    assert seen[0][1] == {"Editor": "typing: Typing and cursor.; tabs: Tabs and files.",
+                          "Terminal": "shell: The terminal.", "other": "other: None of the above."}  # fmt: skip
+    assert len(seen) == 1  # Terminal has one subcategory, so no second question
+    assert seen[0][2] == {"model": "m"}
+    assert pair["subcategory"] == "shell"
+    assert pair["cost"] == 1.0
+
+
+def test_tag_with_the_decisions_backend_saves_probabilities(tmp_path, taxonomy_path, monkeypatch):
+    monkeypatch.delenv("DSKIT_DECISIONS_API_KEY", raising=False)
+    answers = tmp_path / "answers.csv"
+    with pytest.raises(ValueError, match="DSKIT_DECISIONS_API_KEY"):
+        tagging.tag(["x"], taxonomy_path, answers, backend="decisions", decide=fake_decide)
+    monkeypatch.setenv("DSKIT_DECISIONS_API_KEY", "secret-key")
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args[0])
+        return fake_decide(*args, **kwargs)
+
+    texts = ["the shell hangs", "please refuse this"]
+    tags = tagging.tag(texts, taxonomy_path, answers, backend="decisions", decide=counted)
+    assert tags["theme"].iloc[0] == "Terminal"
+    assert tags["theme"].isna().iloc[1]
+    assert tags["format_failure"].tolist() == [False, True]
+    assert tags["confidence"].tolist()[0] == pytest.approx(0.8)  # 0.8 times 1.0
+    assert tags["cost"].tolist() == [1.0, 0.5]
+    assert json.loads(tags["answer"][0])["theme_probabilities"]["Terminal"] == 0.8
+    assert "secret-key" not in answers.read_text(encoding="utf-8")
+    again = tagging.tag(texts, taxonomy_path, answers, backend="decisions", decide=counted)
+    assert len(calls) == 2  # nothing new to ask
+    pd.testing.assert_frame_equal(tags, again)
+    chat = tagging.tag(texts[:1], taxonomy_path, answers, "m", ask=lambda p, m, **_: ["x"])
+    assert not tagging.has_probabilities(chat)  # the chat backend never mixes with these
+    assert tagging.has_probabilities(tags)
+    with pytest.raises(ValueError, match="backend"):
+        tagging.tag(texts, taxonomy_path, answers, backend="other")
+
+
+def test_needs_person_and_accuracy_by_band():
+    tags = pd.DataFrame({"confidence": [0.95, 0.6, 0.3, None]})
+    assert tagging.needs_person(tags, threshold=0.5).index.tolist() == [2, 3]
+    table = tagging.accuracy_by_band(tags["confidence"], [True, False, True, False])
+    assert table["items"].tolist() == [1, 1, 1, 1]
+    assert table.index.tolist() == ["under 0.5", "0.5 to under 0.8", "0.8 and over",
+                                    "no confidence"]  # fmt: skip
+    assert table.loc["0.8 and over", "accuracy"] == 1.0
