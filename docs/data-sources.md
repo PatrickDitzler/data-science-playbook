@@ -77,8 +77,8 @@ Last checked: December 2026.
   So the download takes the first 100 issues from six windows in each of 12 months, which takes about 8 minutes.
   The issue text belongs to its authors.
   GitHub's Acceptable Use Policies (section 7) allow research use of public, non-personal information.
-  The data is not shared here.
-  It keeps only the title, the text the person wrote, the date, and the labels.
+  The data is not shared here, except 100 short excerpts in the feedback-tagging eval set (see below).
+  It keeps only the issue number and link, the title, the text the person wrote, the date, and the labels.
   It drops @mentions, account names in pasted diagnostics (such as "Username: ..."), email addresses, links, IP and MAC addresses, folder paths, sign-off names, code, logs, request ids and hashes, and system-information tables.
   A username can still survive in free text, for example inside a repository name.
   It also drops issues marked spam or invalid, the VS Code team's own test plans, very short texts, and texts mostly in other alphabets.
@@ -89,13 +89,16 @@ Last checked: December 2026.
   They are not shared here.
 * Why not the CFPB complaint database: its bulk file (`complaints.csv.zip`, checked December 2026) has no narrative column, and its field documentation says complaint narratives "have been removed from the database".
 * `student_performance`, `mushroom`, `adult_income`: licenses confirmed on the UCI Machine Learning Repository pages as CC BY 4.0.
-* Four committed samples have terms that are not clear-cut.
+* Five committed samples have terms that are not clear-cut.
   None of the pages forbids a small sample with credit, so the samples are included.
   * `imdb_reviews`: the Stanford page (ai.stanford.edu/~amaas/data/sentiment/) states no license.
     It only asks you to cite the ACL 2011 paper, and its README link was broken.
     The reviews themselves come from IMDB.
   * `examples/08-nlp/llm-eval-first/eval_set.csv`: 100 reviews from `imdb_reviews`, 50 negative and 50 positive, committed with the example.
     The same terms apply as for `imdb_reviews`.
+  * `examples/08-nlp/feedback-tagging/eval_set.csv`: 100 VS Code issues from `customer_feedback`, each cut to an excerpt of at most 250 characters, with its issue number and link, committed with the example.
+    The excerpts are the cleaned text described above, and the link leads to each full issue.
+    The same terms apply as for `customer_feedback`.
   * `credit`: the ISLR and ISLR2 packages on CRAN are GPL-2.
     The book's site (statlearning.com) lists `Credit.csv` with no data terms, under a general "All Rights Reserved" footer.
     So this sample is GPL-2 data inside a repo whose code is MIT licensed.
