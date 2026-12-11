@@ -58,8 +58,12 @@ def feature_table(
     return table
 
 
-def _features(table: pd.DataFrame) -> list[str]:
-    return [column for column in table.columns if column != "target"]
+def _features(table: pd.DataFrame, period: int) -> list[str]:
+    # When a lag sits exactly one season back, the seasonal naive column is a copy of it.
+    skip = {"target"}
+    if f"lag_{period}" in table.columns:
+        skip.add("seasonal_naive")
+    return [column for column in table.columns if column not in skip]
 
 
 def backtest(
@@ -76,12 +80,14 @@ def backtest(
     """Forecast ``horizon`` periods ahead from ``n_origins`` start points, ``step`` apart.
 
     At each origin the model trains only on the periods before it. Returns the mean
-    absolute error (MAE) per origin for the model, the seasonal naive forecast, and the
-    naive forecast (the last value), and every forecast made, for plots.
+    absolute error (MAE) per origin and every forecast made, for plots. Both tables hold
+    the model and three baselines: the seasonal naive forecast, the same plus drift (the
+    average change from one season to the next in the training periods), and the naive
+    forecast (the last value).
     """
     step = step or horizon
     table = feature_table(series, horizon, period, n_lags, calendar)
-    features = _features(table)
+    features = _features(table, period)
     scores, forecasts = [], []
     for i in range(n_origins):
         end = len(series) - horizon - i * step
@@ -99,15 +105,20 @@ def backtest(
                 "actual": series.iloc[end : end + horizon],
                 "model": test["seasonal_naive"] + model.predict(test[features]),
                 "seasonal naive": test["seasonal_naive"],
+                "seasonal naive + drift": test["seasonal_naive"] + train["target"].mean(),
                 "naive": float(series.iloc[end - 1]),
             }
         )
         forecasts.append(forecast)
         row = {"origin": series.index[end]}
-        for name in ["model", "seasonal naive", "naive"]:
+        for name in ["model", "seasonal naive", "seasonal naive + drift", "naive"]:
             row[name] = float(np.mean(np.abs(forecast[name] - forecast["actual"])))
         scores.append(row)
-    return pd.DataFrame(scores).set_index("origin").sort_index(), pd.concat(forecasts).sort_index()
+    made = pd.concat(forecasts).rename_axis("period").reset_index()
+    # Overlapping windows forecast one period more than once: keep those in origin order.
+    made = made.sort_values(["period", "origin"]).set_index("period")
+    made.index.name = series.index.name
+    return pd.DataFrame(scores).set_index("origin").sort_index(), made
 
 
 def forecast_ahead(
@@ -116,10 +127,22 @@ def forecast_ahead(
     """Train ``model`` on the whole series and forecast the next ``horizon`` periods."""
     future = pd.Series(np.nan, index=future_index(series.index, horizon))
     extended = pd.concat([series.astype(float), future])
-    extended.index.freq = series.index.freq
+    if isinstance(series.index, pd.DatetimeIndex):
+        extended.index.freq = series.index.freq
+    elif calendar:
+        raise ValueError(
+            f"The calendar columns {list(calendar)} need dates, but the series is not indexed "
+            "by dates. Pass calendar=() or index the series by date."
+        )
     table = feature_table(extended, horizon, period, n_lags, calendar)
-    features = _features(table)
+    features = _features(table, period)
     known = table.iloc[: len(series)].dropna()
+    if known.empty:
+        raise ValueError(
+            f"The series has {len(series)} periods, and none is left to train on once the "
+            f"lags and the season of {period} periods are filled in. Use a longer series, "
+            "fewer lags, or a shorter horizon."
+        )
     model.fit(known[features], known["target"])
     ahead = table.iloc[len(series) :]
     return (ahead["seasonal_naive"] + model.predict(ahead[features])).rename("forecast")

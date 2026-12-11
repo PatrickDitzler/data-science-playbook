@@ -32,7 +32,11 @@ def forest_scores(train, X=None, n_trees: int = 200, random_state: int = setting
 
 
 def fit_pca(train, variance: float = 0.9, random_state: int = settings.SEED) -> PCA:
-    """Fit PCA keeping enough directions to hold ``variance`` of the spread in ``train``."""
+    """Fit PCA keeping enough directions to hold ``variance`` of the spread in ``train``.
+
+    Pass scaled columns. On raw columns the one with the largest numbers takes over
+    every direction.
+    """
     return PCA(n_components=variance, random_state=random_state).fit(train)
 
 
@@ -87,7 +91,8 @@ def check_methods(labels, scores: dict) -> pd.DataFrame:
     ``found in top k`` counts the known anomalies among the k highest scores, where k is
     the number of known anomalies, so a perfect method finds all k. Average precision sums
     up the whole ranking: 1 is perfect, and the share of anomalies is what random order
-    gets.
+    gets. Rows with equal scores are ranked in the order given, so ``found in top k``
+    means little for a method that gives many rows the same score.
     """
     labels = np.asarray(labels).astype(int)
     k = int(labels.sum())
@@ -110,13 +115,25 @@ def unusual_columns(frame: pd.DataFrame, rows, reference: pd.DataFrame, top: int
     """For each of ``rows``, the ``top`` columns furthest from typical, to check by hand.
 
     Distance is a robust z-score: the gap from the reference median, in units of the
-    reference spread (the interquartile range, or the standard deviation when that range
-    is 0). Only number columns are used.
+    reference spread. The spread is the interquartile range divided by 1.349, which
+    equals the standard deviation for bell-shaped data, or the standard deviation itself
+    when that range is 0. Only number columns are used. Each label in ``rows`` must
+    point at one row of ``frame``.
     """
+    rows = list(rows)
+    if frame.index[frame.index.isin(rows)].has_duplicates:
+        raise ValueError(
+            "Some of the row labels asked for appear more than once in the table, so a "
+            "label does not point at one row. Call reset_index(drop=True) on the table "
+            "first, then pass the new labels."
+        )
     numeric = reference.select_dtypes("number").columns
     median = reference[numeric].median()
-    spread = reference[numeric].quantile(0.75) - reference[numeric].quantile(0.25)
+    # 1.349 is the interquartile range of a bell curve with standard deviation 1.
+    spread = (reference[numeric].quantile(0.75) - reference[numeric].quantile(0.25)) / 1.349
     spread = spread.where(spread > 0, reference[numeric].std()).replace(0, 1)
+    if len(rows) == 0:
+        return pd.DataFrame(index=pd.Index([], name="row"))
     summaries = []
     for row in rows:
         z_scores = ((frame.loc[row, numeric] - median) / spread).astype(float)

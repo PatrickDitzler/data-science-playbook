@@ -20,12 +20,38 @@ import pandas as pd
 import seaborn as sns
 
 
+def check_can_scale(frame: pd.DataFrame, gaps: bool = True) -> None:
+    """Raise a ``ValueError`` naming the columns that cannot be put on one scale.
+
+    A column with the same value in every row has no spread to divide by. With ``gaps``,
+    a column with a missing value is refused too.
+    """
+    constant = [str(column) for column in frame.columns if frame[column].nunique() <= 1]
+    if constant:
+        raise ValueError(
+            f"These columns have the same value in every row: {constant}. A column with "
+            "no spread cannot be scaled and cannot tell rows apart. Drop them."
+        )
+    missing = [str(column) for column in frame.columns if frame[column].isna().any()]
+    if gaps and missing:
+        raise ValueError(
+            f"These columns have missing values: {missing}. The steps here cannot work "
+            "around a gap. Fill the gaps or drop those rows first."
+        )
+
+
 def standardize(X, ddof: int = 1):
-    """Return each column on one scale (0 = average), as a frame or array, as given."""
+    """Return each column on one scale (0 = average), as a frame or array, as given.
+
+    A column that never changes, or one with a missing value, raises a ``ValueError``
+    that names it.
+    """
     if isinstance(X, pd.DataFrame):
         X = X.astype(float)
+        check_can_scale(X)
         return (X - X.mean()) / X.std(ddof=ddof)
     X = np.asarray(X, dtype=float)
+    check_can_scale(pd.DataFrame(X, columns=[f"x{i}" for i in range(X.shape[1])]))
     return (X - X.mean(axis=0)) / X.std(axis=0, ddof=ddof)
 
 
@@ -74,7 +100,12 @@ def project(Z, evecs: np.ndarray, n_components: int | None = None) -> np.ndarray
 
 @dataclass
 class PCAResult:
-    """Everything :func:`pca_from_scratch` works out."""
+    """Everything :func:`pca_from_scratch` works out.
+
+    ``eigenvalues`` and ``explained_variance_ratio`` always cover every component, which
+    is what a scree plot needs. ``components`` and ``scores`` hold only the
+    ``n_components`` you asked to keep.
+    """
 
     eigenvalues: np.ndarray
     components: np.ndarray  # eigenvectors as columns, sorted, signs aligned
@@ -83,7 +114,12 @@ class PCAResult:
     feature_names: list[str]
 
     def loadings(self) -> pd.DataFrame:
-        """Return how much each column feeds each component (rows = columns; PC1, PC2, ...)."""
+        """Return how much each column feeds each component (rows = columns; PC1, PC2, ...).
+
+        These are the eigenvector weights, so each component's weights square and sum
+        to 1. Multiply a component's weights by the square root of its eigenvalue to get
+        the correlation between each column and that component.
+        """
         columns = [f"PC{i + 1}" for i in range(self.components.shape[1])]
         return pd.DataFrame(self.components, index=self.feature_names, columns=columns)
 
@@ -98,6 +134,8 @@ def pca_from_scratch(X, n_components: int | None = None, ddof: int = 1) -> PCARe
     ]  # fmt: skip
     Z = np.asarray(standardize(X, ddof=ddof))
     eigenvalues, eigenvectors = sorted_eigen(covariance_matrix(Z))
+    # Rounding can leave a spread of zero a hair below zero. A spread is never negative.
+    eigenvalues = np.clip(eigenvalues, 0, None)
     eigenvectors = align_signs(eigenvectors)
     n_kept = n_components or len(eigenvalues)
     return PCAResult(

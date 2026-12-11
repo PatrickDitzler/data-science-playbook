@@ -160,3 +160,47 @@ def test_compare_methods_table_and_stability():
 def test_unknown_cluster_method():
     with pytest.raises(ValueError, match="method must be"):
         segmentation.cluster_with("magic", np.zeros((5, 2)))
+
+
+def test_scale_frame_names_a_column_that_never_changes(employees):
+    flat = employees.assign(Flat=7)
+    with pytest.raises(ValueError, match=r"same value in every row: \['Flat'\]"):
+        segmentation.scale_frame(flat, [*VARS, "Flat"])
+
+
+def test_profile_vs_overall_refuses_averages_that_are_not_positive(scaled):
+    labels = segmentation.kmeans_clusters(scaled, 3, n_init=3)
+    # Scaled columns average 0, so a ratio to that average means nothing.
+    profile = segmentation.cluster_profile(scaled, labels)
+    with pytest.raises(ValueError, match="0 or below"):
+        segmentation.profile_vs_overall(profile)
+    profile = segmentation.cluster_profile(-(scaled + 10), labels)
+    with pytest.raises(ValueError, match="Age"):
+        segmentation.profile_vs_overall(profile)
+
+
+def test_n_init_reaches_kmeans_through_stability(monkeypatch):
+    seen = []
+    real = segmentation.KMeans
+
+    def recording(*args, **kwargs):
+        seen.append(kwargs["n_init"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(segmentation, "KMeans", recording)
+    points = np.random.default_rng(0).normal(size=(60, 2))
+    segmentation.cluster_with("k-means", points, k=2)
+    segmentation.stability("k-means", points, k=2, runs=2, n_init=4)
+    assert seen == [10, 4, 4, 4]
+
+
+def test_plot_groups_uses_the_colorblind_palette():
+    import seaborn as sns
+    from matplotlib.colors import to_rgba
+
+    points = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])
+    ax = segmentation.plot_groups(points, pd.Series([0, 1, 2, 2]))
+    palette = sns.color_palette("colorblind")
+    drawn = ax.collections[-1].get_facecolors()
+    expected = [to_rgba(palette[0]), to_rgba(palette[1]), to_rgba(palette[1])]
+    assert np.allclose(drawn, expected)
