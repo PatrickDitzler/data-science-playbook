@@ -29,14 +29,17 @@
 #    normal enough. This holds even if the Shapiro-Wilk check flags it.
 # 3. Run the test that fits. The notebook picks it for you. For bell-shaped groups it
 #    compares averages: [Welch's t-test](../../docs/glossary.md#statistics) for two
-#    groups, ANOVA for more groups with a similar spread. Otherwise it uses a rank test,
-#    Mann-Whitney or Kruskal-Wallis. A rank test asks whether one group tends to have
-#    larger values.
+#    groups, ANOVA for more groups with a similar spread, and Welch's ANOVA for more
+#    groups whose spreads differ. For groups that are not bell-shaped it uses a rank
+#    test, Mann-Whitney or Kruskal-Wallis. A rank test asks whether one group tends to
+#    have larger values.
 #    You also get the [effect size](../../docs/glossary.md#statistics), which says how
 #    big the difference is.
 # 4. Run the other test too, so you can see if the answer depends on the choice.
 # 5. For three or more groups, compare every pair with Tukey's test. It keeps the chance
-#    of a false alarm low, even across many pairs.
+#    of a false alarm low, even across many pairs. Tukey's test assumes bell-shaped
+#    groups with a similar spread. When the chosen test is not plain ANOVA, the notebook
+#    prints a note that says to read the pairs table as rough.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/02-statistics/hypothesis-testing-cookbook/`.
@@ -92,4 +95,6 @@ print(test_results["alternative"])
 
 # %%
 # Pairwise comparisons, for three or more groups only.
+if "posthoc_note" in test_results:
+    print(test_results["posthoc_note"])
 test_results.get("posthoc", "two groups: no pairwise follow-up needed")
