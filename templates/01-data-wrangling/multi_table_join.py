@@ -76,7 +76,8 @@ CONFIG = {
     "GROUP_BY": ["name_color"],
     # The number column to summarize.
     "VALUE": "quantity",
-    # The calculation, such as "sum", "mean", or "count".
+    # The calculation, such as "sum", "mean", or "count". The share of the total is
+    # shown only for "sum", "count", and "size", whose group values add up to a total.
     "AGG": "sum",
     # How many of the largest groups to show.
     "TOP": 15,
@@ -109,7 +110,9 @@ pd.DataFrame(sizes).T
 # The log shows the row count after every join. A drop means some keys found no match.
 # A rise means a key appears more than once in the new table, so rows were copied.
 # `matched_share` is the share of rows whose key found a match. `right_key_unique` says
-# whether the new table's key is unique.
+# whether the new table's key is unique. `left_missing_keys` counts the rows whose key
+# was missing before the join. pandas matches a missing key to a missing key in the new
+# table, so check those rows before you trust their match.
 #
 # In the demo, the inventories step drops rows because FILTERS keeps only version 1.
 # The sets step drops minifigure inventories, whose set_num is a fig- number.
@@ -131,10 +134,14 @@ summary = (
     .agg(CONFIG["AGG"])
     .sort_values(ascending=False)
 )
-summary_share = (summary / summary.sum() * 100).rename("share_%")
-top_groups = pd.concat([summary, summary_share], axis=1).head(CONFIG["TOP"])
+top_groups = summary.to_frame()
+# A share of the total only means something when the group values add up to the total.
+additive = CONFIG["AGG"] in {"sum", "count", "size"}
+if additive:
+    top_groups["share_%"] = summary / summary.sum() * 100
+top_groups = top_groups.head(CONFIG["TOP"])
 if settings.FAST:
-    print("FAST mode: sample or synthetic data")
+    print("FAST mode: a small sample or stand-in data")
 top_groups.round(2)
 
 # %%
@@ -143,8 +150,9 @@ fig, ax = plt.subplots(figsize=(8, 0.35 * len(top_groups) + 1.5))
 labels = top_groups.index.map(
     lambda key: " / ".join(map(str, key)) if isinstance(key, tuple) else str(key)
 )
-ax.barh(labels[::-1], top_groups["share_%"].iloc[::-1], color="tab:blue")
-ax.set_xlabel(f"% of total {CONFIG['VALUE']}")
+shown = "share_%" if additive else CONFIG["VALUE"]
+ax.barh(labels[::-1], top_groups[shown].iloc[::-1], color="tab:blue")
+ax.set_xlabel(f"% of total {CONFIG['VALUE']}" if additive else f"{CONFIG['AGG']} {CONFIG['VALUE']}")
 ax.set_title(f"{CONFIG['AGG']} of {CONFIG['VALUE']} by {', '.join(CONFIG['GROUP_BY'])}")
 plt.tight_layout()
 plt.show()

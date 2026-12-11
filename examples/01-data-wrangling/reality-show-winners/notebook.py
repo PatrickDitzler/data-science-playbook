@@ -52,7 +52,7 @@ from dskit.wrangle.merging import normalize_names, split_and_encode_letters
 # %%
 workbook = load_dataset("survivor")
 if settings.FAST:
-    print("FAST mode: synthetic stand-in, so no conclusion below applies to it")
+    print("FAST mode: stand-in data, so no conclusion below applies to it")
 
 survivor = normalize_names(workbook)
 
@@ -315,10 +315,10 @@ unanimous[unanimous["votes_against"] == 0]
 #   41 winners were 40 or over, where 10.4 were expected (p = 0.070). Mean age is 31 for
 #   winners and 33 overall. The p-value is above the 0.05 bar, and this is one of five
 #   gaps checked.
-# * **No personality gap is significant either.** Of the 39 winners with a known type,
-#   61.5% are extroverts, against 53.6% of 606 contestants. With 39 winners, an 8-point
-#   gap is about three people. The binomial tests give p = 0.20 to 1.00 across the four
-#   letters, so these gaps fit chance.
+# * **No personality gap is significant either.** Of the 39 different people who won
+#   (two of them won twice), 61.5% are extroverts, against 53.6% of 606 contestants.
+#   With 39 winners, an 8-point gap is about three people. The binomial tests give
+#   p = 0.20 to 1.00 across the four letters, so these gaps fit chance.
 # * **On the other letters, winners differ from everyone else by chance-sized gaps.**
 #   51.3% of winners are intuitive (44.9% of all contestants), 43.6% are feeling types
 #   (54.5%), and 59.0% are perceiving types (59.9%). None of these gaps passes the 0.05

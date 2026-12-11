@@ -86,8 +86,8 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
 # %%
 (
     df.query(CONFIG["ROW_FILTER"])
-    .assign(value_hours=lambda rows: (rows[value] / 60).round(2))
-    .loc[:, [group, value, "value_hours"]]
+    .assign(gap_to_mean=lambda rows: (rows[value] - rows[value].mean()).round(2))
+    .loc[:, [group, value, "gap_to_mean"]]
     .head(4)
 )
 
@@ -113,7 +113,8 @@ df.groupby(group)[value].median().round(2).to_frame(f"median_{value}")
 # The [standard deviation](../../docs/glossary.md#statistics) (std) measures how far
 # values typically sit from the average.
 # The coefficient of variation (cv) is the std divided by the average. It lets you
-# compare spread across groups whose averages differ a lot.
+# compare spread across groups whose averages differ a lot. It only makes sense for a
+# column whose values are all positive, such as a distance.
 
 # %%
 (
@@ -162,12 +163,15 @@ print("rows kept:", len(kept), "of", len(df))
 # ## 8. Group-wise transforms keep the original shape
 #
 # `transform` returns one value per row. So you can compare each row with its group.
+# A row with no value is left out of the share, so it does not count as "not above".
 
 # %%
 (
     df.assign(
         group_mean=lambda rows: rows.groupby(group)[value].transform("mean"),
-        above_group_mean=lambda rows: rows[value] > rows["group_mean"],
+        above_group_mean=lambda rows: (
+            (rows[value] > rows["group_mean"]).astype(float).where(rows[value].notna())
+        ),
     )
     .groupby(group)["above_group_mean"]
     .mean()
