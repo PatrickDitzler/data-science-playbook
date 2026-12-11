@@ -24,13 +24,16 @@ works by changing the settings::
                                 "probabilities": {"option": 0.9, ...}}},
          "usage": {"cost": 0.00002, "input_tokens": 476}}
 
-An answer of ``{"type": "refusal"}`` means the model declined. A refusal, a missing
-answer, or an option that was not offered counts as a format failure, not an error.
+An answer of ``{"type": "refusal"}`` means the model declined. A refusal, or an option
+that was not offered, counts as a format failure. A reply in any other shape stops with
+an error that quotes it, so a change in the service is not saved as answers.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import os
 import time
 import urllib.error
@@ -73,9 +76,10 @@ def _retry_wait(error: urllib.error.HTTPError, body: str) -> float | None:
     if error.code != 429 and error.code < 500 and not in_flight:
         return None
     try:
-        return min(float(error.headers.get("Retry-After", "")), 30.0)
+        value = float(error.headers.get("Retry-After", ""))
     except (AttributeError, TypeError, ValueError):
         return 0.0
+    return min(value, 30.0) if math.isfinite(value) and value > 0 else 0.0
 
 
 def decide(
@@ -96,9 +100,11 @@ def decide(
 
     The result has ``choice`` (None for a format failure), ``probabilities`` (a dict, or
     None when the service sends none), ``cost``, ``input_tokens``, and ``failure`` (why
-    there is no choice, else None). A 429 or 5xx reply is tried again up to ``retries``
-    times, waiting ``wait`` seconds and doubling, or as long as the service asks. Any
-    other error stops with the status and the service's message.
+    there is no choice, else None). A 429 or 5xx reply, OpenRouter's short-lived
+    spending cap (a 402 that names ``openrouter_in_flight_budget``), or a dropped
+    connection is tried again up to ``retries`` times, waiting ``wait`` seconds and
+    doubling, or as long as the service asks. Any other error stops with the status and
+    the service's message.
     """
     if not api_key:
         raise ValueError(
@@ -131,8 +137,19 @@ def decide(
                     f"The decisions endpoint answered {error.code}: {detail[:300]}"
                 ) from None
             sleep(pause or wait * 2**attempt)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
+            if attempt == retries:
+                raise
+            sleep(wait * 2**attempt)
     usage = reply.get("usage") or {}
     answer = (reply.get("answers") or {}).get(_QUESTION) or {}
+    if answer.get("type") not in ("choice", "refusal") or (
+        answer.get("type") == "choice" and "choice" not in answer
+    ):
+        raise RuntimeError(
+            f"The decisions endpoint sent a reply in a shape this code does not know: "
+            f"{json.dumps(reply)[:300]}"
+        )
     probabilities = answer.get("probabilities")
     result = {
         "choice": None,
@@ -141,10 +158,8 @@ def decide(
         "input_tokens": usage.get("input_tokens"),
         "failure": None,
     }
-    if answer.get("type") == "refusal":
+    if answer["type"] == "refusal":
         result["failure"] = "refusal"
-    elif answer.get("type") != "choice" or "choice" not in answer:
-        result["failure"] = "no answer"
     elif answer["choice"] not in options:
         result["failure"] = "unknown option"
     else:

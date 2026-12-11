@@ -80,11 +80,30 @@ def test_an_option_not_offered_is_a_format_failure():
     assert result["failure"] == "unknown option"
 
 
-def test_a_missing_answer_is_a_format_failure():
+def test_a_reply_in_another_shape_stops_instead_of_being_saved():
     service = FakeService(io.BytesIO(json.dumps({"answers": {}, "usage": {}}).encode()))
-    result, _ = run(service)
-    assert result["failure"] == "no answer"
-    assert result["cost"] is None
+    with pytest.raises(RuntimeError, match="shape"):
+        run(service)
+    odd = FakeService(reply({"type": "score", "score": 1.0}))
+    with pytest.raises(RuntimeError, match="shape"):
+        run(odd)
+
+
+def test_a_dropped_connection_is_tried_again():
+    answer = {"type": "choice", "choice": "bug"}
+    service = FakeService(urllib.error.URLError("reset"), TimeoutError(), reply(answer))
+    result, waits = run(service, wait=1.0)
+    assert result["choice"] == "bug"
+    assert waits == [1.0, 2.0]
+    with pytest.raises(TimeoutError):
+        run(FakeService(TimeoutError(), TimeoutError()), retries=1)
+
+
+def test_a_bad_retry_after_falls_back_to_the_wait():
+    answer = {"type": "choice", "choice": "bug"}
+    service = FakeService(http_error(429, retry_after="-1"), http_error(429, retry_after="nan"),
+                          reply(answer))  # fmt: skip
+    assert run(service, wait=1.0)[1] == [1.0, 2.0]
 
 
 def test_a_429_is_tried_again_then_succeeds():

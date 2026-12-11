@@ -76,7 +76,7 @@ Nothing below has been run yet; the steps are what the code expects.
    The notebook prints the cost the service reports.
 4. Read these numbers:
    - the "decisions model" row in the Step 7 table: theme and subcategory accuracy with intervals, against TF-IDF's 0.64 and 0.41;
-   - its format failures, which here are only refusals or options that were not offered;
+   - its format failures: a refusal, or an option that was not offered, at either question;
    - the paired gap against TF-IDF, with its McNemar p-value;
    - in "Use the probabilities", how many items need a person, and whether accuracy rises from band to band.
      If it does not, the probabilities do not help choose which items to check.
