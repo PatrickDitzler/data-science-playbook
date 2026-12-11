@@ -48,8 +48,9 @@ CONFIG = {
     # they are.
     "DATE_COLUMN": "date",
     # Messages to set aside before finding themes, as patterns (regular expressions,
-    # case ignored). Read the example messages of a first run to find them. These fit
-    # the demo: report-button text and the VS Code team's test items. [] keeps all.
+    # case ignored). These fit the demo only: report-button text and the VS Code team's
+    # test items. For your own data, set this to [] first, which keeps every message.
+    # Then read the example messages of a first run to find your own patterns.
     "SET_ASIDE": [
         r"sorry, your request failed",
         r"chat took too long to get ready",
@@ -123,7 +124,9 @@ examples
 #
 # Each theme's share of messages per month, or per period. The table lists the change
 # from the start to the end, in percentage points. With dates, the start and end are the
-# first and last three months. A share going from 10% to 15% is a rise of 5 points.
+# first and last three months, or the first and last month when there are fewer than
+# six. A share going from 10% to 15% is a rise of 5 points. Messages whose date cannot
+# be read are left out of the trend, and the cell prints how many.
 #
 # Read a change with care. Shares add up to 100%, so one growing theme pushes the others
 # down. A jump can come from a product launch or a changed form, not from what people
@@ -136,8 +139,16 @@ if date_column and date_column not in df.columns:
     print(f"There is no column called {date_column!r}, so there is no trend to show.")
 elif date_column:
     dates = pd.to_datetime(df[date_column], errors="coerce", format="mixed")
-    has_dates = dates.notna().all()
-    shares = themes.theme_trends(found.labels, dates if has_dates else df[date_column], freq="M")
+    readable = dates.notna()
+    # A few unreadable cells must not turn every date into a label of its own.
+    has_dates = readable.mean() > 0.8
+    if has_dates:
+        if not readable.all():
+            print(f"{(~readable).sum():,} messages have a date that cannot be read. "
+                  "They are left out of the trend.")  # fmt: skip
+        shares = themes.theme_trends(found.labels[readable], dates[readable], freq="M")
+    else:
+        shares = themes.theme_trends(found.labels, df[date_column], freq="M")
     shares.columns = shares.columns.map(theme_table["name"])
     if has_dates:
         ax = shares.plot(figsize=(11, 4.5), marker="o", ms=3)
@@ -149,8 +160,9 @@ elif date_column:
     plt.tight_layout()
     plt.show()
 
-    # Compare the first and last three months, or the first and last label.
-    window = 3 if has_dates else 1
+    # Compare the first and last three months, or the first and last label. With fewer
+    # than six months, three-month windows would overlap, so compare single months.
+    window = 3 if has_dates and len(shares) >= 6 else 1
     display(themes.growth_table(shares, first=window, last=window))
 else:
     print("No DATE_COLUMN set, so there is no trend to show.")

@@ -110,8 +110,12 @@ set_seed(settings.SEED)
 pd.set_option("display.precision", 3)
 
 images = load_dataset(CONFIG["DATA"])
-x_train = images["x_train"][: CONFIG["MAX_TRAIN"]]
-y_train = images["y_train"][: CONFIG["MAX_TRAIN"]].astype(int).ravel()
+# Shuffle the training images once. Images sorted by class would otherwise give a first
+# slice, and later a validation part, with only some of the classes.
+order = np.random.default_rng(settings.SEED).permutation(len(images["x_train"]))
+order = order[: CONFIG["MAX_TRAIN"]]
+x_train = images["x_train"][order]
+y_train = images["y_train"][order].astype(int).ravel()
 x_test = images["x_test"][: CONFIG["MAX_TEST"]]
 y_test = images["y_test"][: CONFIG["MAX_TEST"]].astype(int).ravel()
 class_names = CONFIG["CLASS_NAMES"]
@@ -139,7 +143,8 @@ plt.show()
 # [PCA](../../docs/glossary.md#patterns-time-and-text) shrinks each image to 50 numbers.
 # It sees colors and rough shapes, not objects. The pretrained network is only worth its
 # weight if it beats this clearly. Guessing at random gets one image in the number of
-# classes right.
+# classes right. The baseline is fitted here and scored on the test images at the end,
+# beside the network, so the test set is used once.
 
 # %%
 baseline = make_pipeline(
@@ -149,8 +154,6 @@ baseline = make_pipeline(
 )
 # Each image becomes one row of pixels scaled to 0 to 1.
 baseline.fit(x_train.reshape(len(x_train), -1) / 255, y_train)
-baseline_predicted = baseline.predict(x_test.reshape(len(x_test), -1) / 255)
-print(f"baseline test accuracy: {(baseline_predicted == y_test).mean():.3f}")
 print(f"guessing at random: {1 / len(class_names):.3f}")
 
 # %% [markdown]
@@ -181,8 +184,8 @@ print(f"features per image: {train_features.shape[1]:,}")
 #
 # One layer turns the features into a probability for each class. 10% of the training
 # images are held back as validation images, and early stopping keeps the epoch where
-# they scored best. `validation_split` takes the last 10% without shuffling, so shuffle
-# your images first if they are sorted by class.
+# they scored best. `validation_split` takes the last 10% as they come. The training
+# images were shuffled when they were loaded, so that part holds a mix of classes.
 
 # %%
 new_layer = keras.Sequential(
@@ -212,6 +215,10 @@ plt.show()
 # which classes get mixed up.
 
 # %%
+if settings.FAST:
+    print("FAST mode: the pretrained network is swapped for an untrained one and the run "
+          "is cut short, so the scores below are not results.")  # fmt: skip
+baseline_predicted = baseline.predict(x_test.reshape(len(x_test), -1) / 255)
 predicted = new_layer.predict(test_features, verbose=0).argmax(axis=1)
 
 

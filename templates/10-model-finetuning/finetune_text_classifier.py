@@ -33,7 +33,8 @@
 # 3. Train. After each [epoch](../../docs/glossary.md#patterns-time-and-text) (one pass
 #    over the training rows), the model is scored on the validation set. The best epoch
 #    is kept.
-# 4. Score the model on the test set and show where it goes wrong (a
+# 4. Score the model on the test set, beside two simple models scored on the same rows,
+#    and show where it goes wrong (a
 #    [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories)).
 # 5. Load the saved model and use it on new texts.
 #
@@ -88,7 +89,11 @@ CONFIG = {
 # %%
 # dskit: network hf-model=distilbert/distilbert-base-uncased
 import pandas as pd
+from sklearn.dummy import DummyClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
 
 from dskit import device as hardware
 from dskit import settings
@@ -174,8 +179,17 @@ run.history
 # A few hundred test rows leave room for chance. The 95%
 # [interval](../../docs/glossary.md#statistics) (a confidence interval) is a range built
 # so that it covers the true accuracy 95 times in 100.
+#
+# The table also scores two simple models, fitted on the same training rows and scored
+# on the same test rows. The first always guesses the most common label. The second is
+# a logistic regression on TF-IDF, which scores words by how special they are to a
+# text. It trains in seconds, so the fine-tuned model is worth its cost only if it
+# clearly beats that row.
 
 # %%
+if settings.FAST:
+    print("FAST mode: 64 training rows and at most 20 training steps, so the scores "
+          "below are not results.")  # fmt: skip
 predictions = classifier.predict_classifier(
     run.model, tokenizer, test_rows[CONFIG["TEXT_COLUMN"]], max_length=max_length
 )
@@ -185,7 +199,22 @@ print(f"test accuracy {interval['accuracy']:.3f} "
 scores = evaluate.classification_metrics(
     test_rows["label_id"], predictions["label"], n_labels=len(label_names)
 )
-pd.DataFrame({"test": scores}).T
+simple_models = {
+    "baseline: most common label": DummyClassifier(strategy="most_frequent"),
+    "TF-IDF + logistic regression": make_pipeline(
+        TfidfVectorizer(), LogisticRegression(max_iter=1000)
+    ),
+}
+test_scores = {}
+for name, simple_model in simple_models.items():
+    simple_model.fit(train_rows[CONFIG["TEXT_COLUMN"]], train_rows["label_id"])
+    test_scores[name] = evaluate.classification_metrics(
+        test_rows["label_id"],
+        simple_model.predict(test_rows[CONFIG["TEXT_COLUMN"]]),
+        n_labels=len(label_names),
+    )
+test_scores["fine-tuned model"] = scores
+pd.DataFrame(test_scores).T
 
 # %%
 evaluate.confusion_table(test_rows["label_id"], predictions["label"], label_names)
