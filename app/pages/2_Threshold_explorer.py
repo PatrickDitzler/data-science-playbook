@@ -3,18 +3,17 @@
 import matplotlib.pyplot as plt
 import streamlit as st
 from charts import chart_style, recolor_black
-from common import data_source, income_model
+from common import data_source, income_model, income_test
 from guide import closing, controls, data_note, look_for, opening, results, tile
 
 from dskit.eda.plots import confusion_heatmap
-from dskit.tabular.thresholds import sweep_plot, threshold_table
+from dskit.tabular.thresholds import sweep_plot
 
 opening("threshold")
 
 trained = income_model()
-y_test, scores = trained["y_test"], trained["probabilities"]
-# A model that always says "no" is right this often, because most people earn under 50K.
-always_no = 1 - float(y_test.mean())
+sweep = trained["validation"]
+always_no = trained["always_no"]
 
 with controls():
     threshold = st.slider(
@@ -27,16 +26,23 @@ with controls():
     )
     data_note(data_source("adult_income"))
 
-metrics = threshold_table(y_test, scores, [threshold]).iloc[0]
+metrics = sweep.set_index("threshold").loc[round(threshold, 2)]
+total = int(metrics[["tp", "fp", "tn", "fn"]].sum())
 
-with results():
+with results(f"Validation on {total:,} people"):
+    st.caption(
+        "These rows help you choose a threshold. Once you use them to choose, they are "
+        "no longer a fair test of that choice."
+    )
     precision_column, recall_column, f1_column, accuracy_column = st.columns(4)
     with precision_column:
         tile(
             "Precision",
-            f"{metrics['precision']:.2f}",
+            f"{metrics['precision']:.2f}" if metrics["tp"] + metrics["fp"] else "No flags",
             f"Of the people flagged, about {round(metrics['precision'] * 100)} in 100 really earn "
-            "over 50K.",
+            "over 50K."
+            if metrics["tp"] + metrics["fp"]
+            else "No one was flagged, so precision is undefined.",
         )
     with recall_column:
         tile(
@@ -79,7 +85,6 @@ with results():
             f"correctly passes {int(metrics['tn']):,}."
         )
     with sweep_column, chart_style():
-        sweep = threshold_table(y_test, scores)
         fig, ax = plt.subplots(figsize=(5.5, 4))
         sweep_plot(sweep, marker=threshold, ax=ax)
         recolor_black(ax)
@@ -87,14 +92,35 @@ with results():
         plt.close(fig)
         st.caption(
             "Each line shows one score at every threshold, with its own color and dash. "
-            "The dotted line is your choice. Lower thresholds raise recall and lower precision."
+            "The dotted line is your choice. Lowering it can add both hits and false alarms."
         )
-    st.caption(
-        "These people were held out from training. If you pick the threshold by looking at "
-        "them, they are no longer a fair test of that choice. In a real project, pick it on "
-        "separate validation rows."
+    st.download_button(
+        "Download validation scores",
+        sweep.to_csv(index=False),
+        "threshold-validation.csv",
+        mime="text/csv",
+        icon=":material/download:",
     )
 
 look_for("threshold")
+
+with results("Final check"):
+    st.markdown(
+        f"The test set contains **{len(trained['y_test']):,} other people**. "
+        "Choose once. Moving the slider afterward only changes the validation results."
+    )
+    if "income_result" not in st.session_state and st.button(
+        f"Test threshold {threshold:.2f}", type="primary"
+    ):
+        st.session_state.income_result = income_test(trained, threshold)
+    if "income_result" in st.session_state:
+        table = st.session_state.income_result
+        st.dataframe(table.style.format({"Accuracy": "{:.1%}"}), width="stretch")
+        row = table.iloc[1]
+        st.caption(
+            f"Compared with always saying no, the chosen rule finds {int(row['Found']):,} "
+            f"more high earners and raises {int(row['False alarms']):,} more false alarms. "
+            "A new session reuses the same people, so it cannot give you a fresh test."
+        )
 
 closing("threshold")

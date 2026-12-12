@@ -136,6 +136,42 @@ def test_threshold_table_worked_example():
     )
 
 
+@pytest.mark.parametrize("labels", [TRUTH, [0] * 6, [1] * 6])
+def test_threshold_sweep_matches_counts_with_ties_and_unsorted_cutoffs(labels):
+    scores = [0.5, 0.5, 0.9, 0.0, 1.0, 0.0]
+    grid = [1.0, 0.5, 0.0, 0.5, 0.9]
+    table = thresholds.threshold_table(labels, scores, iter(grid))
+    assert table["threshold"].tolist() == grid
+    for row in table.itertuples():
+        flags = metrics.apply_threshold(scores, row.threshold)
+        assert metrics.confusion_counts(labels, flags) == {
+            "tp": row.tp,
+            "fp": row.fp,
+            "fn": row.fn,
+            "tn": row.tn,
+        }
+        assert row.f1 == pytest.approx(metrics.f_score(labels, flags))
+    tied = thresholds.threshold_table([0, 1], [0, 1], [0.9, 0.2])
+    assert thresholds.best_threshold(tied)["threshold"] == 0.2
+
+
+@pytest.mark.parametrize("scores", [[0.1, np.nan], [np.inf, 0.2], [[0.5], [0.6]]])
+def test_missing_or_ambiguous_predictions_are_never_counted_as_no(scores):
+    with pytest.raises(ValueError, match="finite score"):
+        metrics.apply_threshold(scores, 0.5)
+    with pytest.raises(ValueError, match="finite score"):
+        thresholds.threshold_table([0, 1], scores)
+
+
+def test_sweep_requires_paired_rows_probabilities_and_thresholds():
+    for scores in ([], [0.1], [-0.1, 1.2]):
+        with pytest.raises(ValueError):
+            thresholds.threshold_table([0, 1], scores)
+    for grid in ([], [0.1, np.nan]):
+        with pytest.raises(ValueError, match="thresholds"):
+            thresholds.threshold_table(TRUTH, SCORES, grid)
+
+
 def test_threshold_pickers(scored):
     y, proba = scored
     table = thresholds.threshold_table(y, proba)

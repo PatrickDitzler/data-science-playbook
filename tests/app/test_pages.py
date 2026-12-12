@@ -215,6 +215,39 @@ def test_threshold_explorer():
     assert not app.exception
     assert float(app.metric[1].value) >= float(recall_default)
     assert "no longer a fair test" in texts(app)
+    assert not app.dataframe
+    app.button[0].click().run()
+    assert not app.exception
+    table = app.dataframe[0].value
+    assert list(table.index) == ["Always say no", "Threshold 0.20"]
+    assert table["False alarms"].iloc[0] == 0
+    assert (table["Found"] + table["Missed"]).nunique() == 1
+    app.slider[0].set_value(0.8).run()
+    assert not app.exception and not app.button
+    pd.testing.assert_frame_equal(table, app.dataframe[0].value)
+
+
+def test_threshold_slider_does_not_score_test_people(monkeypatch):
+    import common
+
+    trained = common.train_income_model()
+    assert len(trained["validation"]) == 91
+    calls = []
+    predict = trained["model"].predict_proba
+
+    def track(rows):
+        calls.append(rows.index)
+        return predict(rows)
+
+    monkeypatch.setattr(trained["model"], "predict_proba", track)
+    monkeypatch.setattr(common, "income_model", lambda: trained)
+    app = run("pages/2_Threshold_explorer.py")
+    app.slider[0].set_value(0.37).run()
+    assert not calls
+    app.button[0].click().run()
+    app.slider[0].set_value(0.91).run()
+    assert not app.exception
+    assert len(calls) == 1 and calls[0].equals(trained["X_test"].index)
 
 
 def test_segmentation_explorer():
@@ -259,6 +292,7 @@ def test_data_note_does_not_call_a_whole_dataset_small():
 
     note = common.data_source("air_passengers")  # the shared sample holds all 144 months
     assert "144 rows" in note and "the shared sample" in note
+    assert "FAST mode" in note and "not on this computer" not in note
     assert "small" not in note
 
 

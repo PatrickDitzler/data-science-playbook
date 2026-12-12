@@ -65,9 +65,19 @@ def _ratio(numerator, denominator) -> float:
     return numerator / denominator if denominator else 0.0
 
 
+def checked_scores(scores) -> np.ndarray:
+    """Require one finite score per row so a missing prediction never counts as a no."""
+    values = np.asarray(scores, dtype=float)
+    if values.ndim != 1 or not np.isfinite(values).all():
+        raise ValueError("Each row needs one finite score. Check for gaps or extra columns.")
+    return values
+
+
 def apply_threshold(scores, threshold):
     """Return 1 where the score is at or above ``threshold``, else 0, as a plain list."""
-    return [int(score >= threshold) for score in _as_list(scores)]
+    if np.isnan(threshold):
+        raise ValueError("The threshold is missing. Choose a number to compare scores with.")
+    return (checked_scores(scores) >= threshold).astype(int).tolist()
 
 
 def confusion_counts(y_true, y_pred) -> dict:

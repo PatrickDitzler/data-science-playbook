@@ -44,14 +44,17 @@ def data_source(name: str) -> str:
 
     # The shared sample can be the whole dataset, so it is not called small here.
     kind = "stand-in data with the same columns" if is_stand_in(frame) else "the shared sample"
+    if settings.FAST:
+        return (
+            f"FAST mode uses {kind}, {rows:,} rows. These numbers only check that the code runs. "
+            "Turn off FAST mode and restart the app to use the full data."
+        )
     how_to_get = (
         "The full data may not be shared, so bring your own copy (see docs/data-sources.md)."
         if entry.kind == "local"
         else f"For the full data, run `{entry.how_to_get()}`."
     )
-    return (
-        f"Data: {kind}, {rows:,} rows, because the full data is not on this computer. {how_to_get}"
-    )
+    return f"Data: {kind}, {rows:,} rows. Use these numbers for practice only. {how_to_get}"
 
 
 # Survival model
@@ -62,6 +65,7 @@ SURVIVAL_FEATURES = ["age", "sex", "pclass"]
 def train_survival_model():
     """Train and return a logistic regression on age, sex, and passenger class, as one Pipeline."""
     from sklearn.compose import ColumnTransformer
+    from sklearn.dummy import DummyClassifier
     from sklearn.impute import SimpleImputer
     from sklearn.linear_model import LogisticRegression
     from sklearn.model_selection import cross_val_score
@@ -87,13 +91,15 @@ def train_survival_model():
     model = Pipeline([("prep", preprocessor), ("model", LogisticRegression(max_iter=1000))])
 
     # Accuracy on passengers held out from training: 5 rounds, each holding out a fifth.
+    baseline = DummyClassifier(strategy="most_frequent")
+    baseline_accuracy = cross_val_score(baseline, X, y, cv=5, scoring="accuracy").mean()
     held_out_accuracy = cross_val_score(model, X, y, cv=5, scoring="accuracy").mean()
     model.fit(X, y)
     model.held_out_accuracy_ = held_out_accuracy
     # The baseline: always guess the more common outcome.
     survived_share = float(y.mean())
     model.baseline_guess_ = "survived" if survived_share > 0.5 else "did not survive"
-    model.baseline_accuracy_ = max(survived_share, 1 - survived_share)
+    model.baseline_accuracy_ = baseline_accuracy
     return model
 
 
@@ -180,36 +186,56 @@ INCOME_CATEGORICAL = ["workclass", "marital_status", "occupation", "relationship
 
 
 def train_income_model():
-    """Train a logistic regression for income > 50K. Return the model and held-back scores."""
+    """Prepare the slider on validation rows and reserve separate people for the final check."""
     from sklearn.linear_model import LogisticRegression
     from sklearn.model_selection import train_test_split
 
     from dskit.tabular.pipelines import build_preprocessor, make_pipeline
+    from dskit.tabular.thresholds import threshold_table
 
     adult = dataset("adult_income").copy()
-    for column in INCOME_CATEGORICAL:  # missing values become their own "nan" level
-        adult[column] = adult[column].astype("str")
-
     y = (adult["class"].astype("str").str.strip().str.rstrip(".") == ">50K").astype(int)
     X = adult[INCOME_NUMERIC + INCOME_CATEGORICAL]
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.3, random_state=settings.SEED, stratify=y
+    X_pool, X_test, y_pool, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=settings.SEED, stratify=y
     )
+    X_train, X_val, y_train, y_val = train_test_split(
+        X_pool, y_pool, test_size=0.25, random_state=settings.SEED, stratify=y_pool
+    )
+    # The baseline always says no. The slider covers every hundredth from 0.05 to 0.95.
+    always_no = 1 - float(y_val.mean())
     model = make_pipeline(
         build_preprocessor(INCOME_NUMERIC, INCOME_CATEGORICAL), LogisticRegression(max_iter=2000)
     ).fit(X_train, y_train)
     return {
         "model": model,
+        "validation": threshold_table(
+            y_val, model.predict_proba(X_val)[:, 1], [i / 100 for i in range(5, 96)]
+        ),
+        "always_no": always_no,
+        "X_test": X_test,
         "y_test": y_test.to_numpy(),
-        "probabilities": model.predict_proba(X_test)[:, 1],
     }
 
 
 @st.cache_resource(show_spinner="Training the income classifier...")
 def income_model():
-    """Return the income model and its test scores, trained once and kept in memory."""
+    """Keep the fitted income model and validation scores in memory between slider changes."""
     return train_income_model()
+
+
+def income_test(trained: dict, threshold: float) -> pd.DataFrame:
+    """Score the chosen rule and the baseline on the same untouched rows."""
+    from dskit.tabular.thresholds import threshold_table
+
+    y = trained["y_test"]
+    scores = trained["model"].predict_proba(trained["X_test"])[:, 1]
+    table = threshold_table(y, scores, [float("inf"), threshold])
+    table.index = ["Always say no", f"Threshold {threshold:.2f}"]
+    return table[["tp", "fp", "fn", "accuracy"]].rename(
+        columns={"tp": "Found", "fp": "False alarms", "fn": "Missed", "accuracy": "Accuracy"}
+    )
 
 
 # Sentiment model
@@ -252,13 +278,13 @@ def train_sentiment_model():
             ("model", LogisticRegression(max_iter=2000, C=4.0)),
         ]
     )
+    common_label = int(train["label"].astype(int).mean() > 0.5)
     model.fit(train["text"].astype(str), train["label"].astype(int))
 
     model.n_reviews_ = len(train)  # the page says how many reviews the model learned from
     model.n_test_ = len(test)
     model.test_accuracy_ = model.score(test["text"].astype(str), test["label"].astype(int))
     # The baseline: always guess the label that is more common in the training reviews.
-    common_label = int(train["label"].astype(int).mean() > 0.5)
     model.baseline_accuracy_ = float((test["label"].astype(int) == common_label).mean())
     return model
 
