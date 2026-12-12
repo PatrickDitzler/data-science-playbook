@@ -72,11 +72,16 @@ if not text.strip():
     st.info("Type a review to score it.")
     st.stop()
 
+contributions = word_contributions(model, text)
+if contributions.empty:
+    st.info("The model recognizes no words here. Try a longer review in English.")
+    st.caption("There are no words to explain in this text.")
+    st.stop()
+
 positive_chance = float(model.predict_proba([text])[0, 1])
 label = "positive" if positive_chance >= 0.5 else "negative"
 confidence = positive_chance if label == "positive" else 1 - positive_chance
 
-contributions = word_contributions(model, text)
 lime_weights = sentiment_why(text)
 # Words with a weight of about zero did not move the score, so they stay unmarked.
 marked_words = lime_weights[lime_weights["weight"].abs() > 1e-6].head(MARKED)
@@ -87,8 +92,8 @@ with results():
         tile(
             "Predicted sentiment",
             label,
-            f"In plain words: the model is about {round(confidence * 100)}% sure this review "
-            f"is {label}.",
+            f"The model gives {label} a score of {confidence:.0%}. "
+            "This score cannot tell you how the writer felt.",
         )
     with review_column:
         st.markdown("**Your review, with the words that pushed the score most marked**")
@@ -137,16 +142,13 @@ with panel("Why this score?", ":material/help:"):
             "then rescored each copy. Right of zero pushed toward positive."
         )
     with own_tab:
-        if contributions.empty:
-            st.caption("None of these words appear in the model's vocabulary.")
-        else:
-            st.bar_chart(contributions.set_index("term")["contribution"], height=260)
-            st.caption(
-                "Each bar is a word or word pair from your review, times the model's weight for "
-                "it. Above zero pushed toward positive. These are exact for this model."
-            )
-            st.dataframe(contributions.round(3), hide_index=True, width="stretch")
-    if not contributions.empty and not lime_weights.empty:
+        st.bar_chart(contributions.set_index("term")["contribution"], height=260)
+        st.caption(
+            "Each bar is a word or word pair from your review, times the model's weight for "
+            "it. Above zero pushed toward positive. These are exact for this model."
+        )
+        st.dataframe(contributions.round(3), hide_index=True, width="stretch")
+    if not lime_weights.empty:
         # Compare single words only, since LIME does not score word pairs.
         single_words = contributions[~contributions["term"].str.contains(" ")]
         by_size = single_words["contribution"].abs().sort_values(ascending=False).index

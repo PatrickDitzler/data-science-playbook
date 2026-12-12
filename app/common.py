@@ -314,7 +314,7 @@ def word_contributions(model, text: str, top: int = 10) -> pd.DataFrame:
     return picked.sort_values("contribution", ascending=False).reset_index(drop=True)
 
 
-@st.cache_data(show_spinner="Working out which words mattered...")
+@st.cache_data(show_spinner="Working out which words mattered...", scope="session", max_entries=8)
 def sentiment_why(text: str) -> pd.DataFrame:
     """Return LIME's word weights for one review. Positive weights push toward positive."""
     from dskit.explain import lime_text

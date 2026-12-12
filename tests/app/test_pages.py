@@ -355,6 +355,10 @@ def test_sentiment_text_with_no_words_gets_a_plain_sentence():
     app.text_area[0].set_value("!!! ... ???").run()
     assert not app.exception
     assert "There are no words to explain in this text." in texts(app)
+    assert not app.metric
+    app.text_area[0].set_value("zzzxxyyzz").run()
+    assert not app.exception and not app.metric
+    assert "recognizes no words" in app.info[0].value
 
 
 def test_sentiment_why_panel_marks_the_words_and_changes_with_the_text():
@@ -454,6 +458,18 @@ def test_feedback_themes_reads_a_latin_1_file():
     app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode("latin-1"))
     assert not app.error
     assert len(app.dataframe[0].value) == 6
+
+
+def test_feedback_trend_accepts_mixed_offsets_and_reports_coverage():
+    from dskit.data import synthetic
+
+    sample = synthetic.make("customer_feedback", n=400)
+    sample["date"] = ["2025-01-10T12:00:00-05:00", "2025-05-01T12:00:00+02:00"] * 200
+    sample.loc[0, "date"] = "unknown"
+    app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode())
+    app.selectbox[1].set_value("date").run()
+    assert not app.exception and len(app.dataframe) == 3
+    assert "399 of 400 messages" in texts(app)
 
 
 def test_theme_names_do_not_repeat_words():

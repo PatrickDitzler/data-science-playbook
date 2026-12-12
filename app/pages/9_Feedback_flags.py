@@ -89,7 +89,9 @@ with panel("Flag this tag as wrong", ":material/flag:"):
             key="right_node",
         )
         new_name = st.text_input("Name for a new node, if none fits")
-        who = st.text_input("Your name", value="someone")
+        who = st.text_input(
+            "Nickname", value="someone", help="Other users of this app can see saved flags."
+        )
         sent = st.form_submit_button("Flag")
     if sent and item is not None:
         correct = None if right_node == NEW else right_node
