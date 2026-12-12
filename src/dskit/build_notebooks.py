@@ -89,7 +89,9 @@ def main(argv: list[str] | None = None) -> int:
             staged.replace(target)
             if metrics.exists():
                 metrics.replace(source.parent / metrics.name)
-            print(f"  wrote {target.relative_to(settings.ROOT).as_posix()} in {result.seconds:.0f}s")
+            print(
+                f"  wrote {target.relative_to(settings.ROOT).as_posix()} in {result.seconds:.0f}s"
+            )
     if not matched:
         problems.append(
             f"no notebook path contains {args.only!r}, so nothing was built. Check the "

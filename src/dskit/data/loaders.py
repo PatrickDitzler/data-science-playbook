@@ -249,7 +249,9 @@ def _fetch_customer_feedback(**_) -> pd.DataFrame:
         return github_issues.fetch_issues(date(*FEEDBACK_FIRST_MONTH, 1), months=12)
     except Exception as exc:
         if settings.STRICT:
-            raise DataUnavailable("Could not download the VS Code issues. Retry the fetch.") from exc
+            raise DataUnavailable(
+                "Could not download the VS Code issues. Retry the fetch."
+            ) from exc
         print(
             f"[dskit] GitHub issues could not be downloaded ({exc}). Using 20 Newsgroups "
             "posts instead. Run the fetch again later to get the VS Code issues."
@@ -449,7 +451,9 @@ def fetch(name: str, **kwargs):
     # A fallback is not the dataset, so it is not saved, and the next load tries again.
     if getattr(data, "attrs", {}).get("fallback"):
         if settings.STRICT:
-            raise DataUnavailable(f"Only substitute data was available for {name}. Retry the fetch.")
+            raise DataUnavailable(
+                f"Only substitute data was available for {name}. Retry the fetch."
+            )
         return data
     _write(dataset, data, dataset.raw_path)
     return data
