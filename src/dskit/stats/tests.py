@@ -21,10 +21,12 @@ that cannot be worked out is labeled undefined.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
 from scipy import stats
+from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.oneway import anova_oneway
 
 from dskit import settings
@@ -46,6 +48,7 @@ class HypothesisResult:
     @property
     def significant(self) -> bool:
         """Return True when the p-value is below ``alpha``."""
+        _check_p_values(self.p_value, self.alpha)
         return self.p_value < self.alpha
 
     def to_series(self) -> pd.Series:
@@ -69,6 +72,15 @@ def results_table(results: list[HypothesisResult]) -> pd.DataFrame:
 # Helpers
 
 
+def _check_p_values(values, alpha: float) -> None:
+    """An undefined p-value cannot support either side of a decision."""
+    p = np.asarray(values)
+    if not np.all(np.isfinite(p) & (p >= 0) & (p <= 1)):
+        raise ValueError("The test gave no valid p-value. Check the sample sizes and spread.")
+    if not 0 < alpha < 1:
+        raise ValueError("Alpha must be between 0 and 1. Enter 0.05 for 5%.")
+
+
 def _fmt_p(p_value: float) -> str:
     """Return the p-value as text, such as ``p < 0.001`` or ``p = 0.042``."""
     return "p < 0.001" if p_value < 0.001 else f"p = {p_value:.3f}"
@@ -82,7 +94,26 @@ def _num(value: float) -> str:
 def _clean(values) -> np.ndarray:
     """Return ``values`` as a float array with missing values dropped."""
     values = np.asarray(values, dtype=float)
+    if values.ndim != 1 or np.isinf(values).any():
+        raise ValueError("Pass one column of finite measurements. Check for infinite values.")
     return values[~np.isnan(values)]
+
+
+def _pairs(before, after) -> tuple[np.ndarray, np.ndarray]:
+    """Keep complete pairs only. Reject mismatches before NumPy can repeat a single row."""
+    if (
+        isinstance(before, pd.Series)
+        and isinstance(after, pd.Series)
+        and not before.index.equals(after.index)
+    ):
+        raise ValueError("Paired rows have different indexes. Match both columns by ID first.")
+    a, b = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
+    if a.ndim != 1 or a.shape != b.shape:
+        raise ValueError("Paired tests need two columns of equal length. Match the rows by ID.")
+    if np.isinf(a).any() or np.isinf(b).any():
+        raise ValueError("Paired tests need finite measurements. Check for infinite values.")
+    keep = ~(np.isnan(a) | np.isnan(b))
+    return a[keep], b[keep]
 
 
 def _magnitude(value: float, cutoffs: tuple[float, float, float]) -> str:
@@ -115,6 +146,9 @@ def _decide(
 
     A one-sided test gets a note, because its p-value says nothing about the other direction.
     """
+    _check_p_values(p_value, alpha)
+    if alternative != "two-sided":
+        if_not = "The data do not establish a difference in the tested direction"
     if size == "undefined":
         effect = "The effect size is undefined for this data."
     elif p_value < alpha:
@@ -228,9 +262,7 @@ def paired_t(
 
     Effect size: d_z, the mean difference divided by the spread of the differences.
     """
-    before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
-    keep = ~(np.isnan(before) | np.isnan(after))
-    before, after = before[keep], after[keep]
+    before, after = _pairs(before, after)
     differences = before - after
     _need_spread(differences, f"The list of differences between {labels[0]} and {labels[1]}")
     outcome = stats.ttest_rel(before, after, alternative=alternative)
@@ -258,6 +290,8 @@ def mann_whitney(
 ) -> HypothesisResult:  # fmt: skip
     """Run the rank-based version of the two-sample t-test. Effect size: rank-biserial r."""
     a, b = _clean(a), _clean(b)
+    if not len(a) or not len(b):
+        raise ValueError("Each group needs at least one measurement. Check for missing data.")
     outcome = stats.mannwhitneyu(a, b, alternative=alternative)
     r = 2 * outcome.statistic / (len(a) * len(b)) - 1  # P(a > b) - P(a < b)
     # Keep each median next to its own label when the order flips.
@@ -287,9 +321,8 @@ def wilcoxon_signed_rank(
     Pairs with no difference take no part in the test, but they count toward the median
     difference in the sentence. ``details`` gives the number of each kind.
     """
-    before, after = np.asarray(before, dtype=float), np.asarray(after, dtype=float)
+    before, after = _pairs(before, after)
     all_differences = before - after
-    all_differences = all_differences[~np.isnan(all_differences)]
     differences = all_differences[all_differences != 0]
     if len(differences) == 0:
         raise ValueError(
@@ -316,19 +349,35 @@ def wilcoxon_signed_rank(
 # Chi-square tests: compare counts in categories
 
 
-def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> HypothesisResult:
+def chi_square_gof(
+    observed, expected_proportions=None, alpha: float = 0.05, *, as_counts: bool | None = None
+) -> HypothesisResult:
     """Test whether category counts match the shares you expect.
 
     With no ``expected_proportions``, every category is expected to be equally common.
-    ``observed`` can be raw category values, or a Series of counts whose index holds the
-    category names. A number Series with the default 0, 1, 2 index is read as raw values.
+    Use ``as_counts=True`` for counts and ``as_counts=False`` for raw observations.
+    By default, the ``count`` Series from ``value_counts()`` holds counts. Numeric
+    row indexes, including those left after filtering, indicate observations.
+    For other unique labels such as respondent IDs, specify ``as_counts`` explicitly.
 
     ``expected_proportions`` can be a dict or Series keyed by category, or a plain list in
     the same order as the counts. A keyed category that was never seen counts as 0.
     Effect size: Cohen's w.
     """
-    counts = observed if _is_counts(observed) else pd.Series(observed).value_counts().sort_index()
+    if as_counts is None:
+        as_counts = _is_counts(observed)
+    counts = observed if as_counts else pd.Series(observed).value_counts().sort_index()
     counts = pd.Series(counts, dtype=float)
+    if (
+        not counts.index.is_unique
+        or not np.isfinite(counts).all()
+        or (counts < 0).any()
+        or (counts != np.floor(counts)).any()
+    ):
+        raise ValueError("Give each category one finite, nonnegative whole count.")
+    n = counts.sum()
+    if n <= 0:
+        raise ValueError("No observations to compare. Check for missing data or all-zero counts.")
     if expected_proportions is None:
         probs = np.full(len(counts), 1 / len(counts))
     elif isinstance(expected_proportions, (dict, pd.Series)):
@@ -343,13 +392,18 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
         probs = shares.to_numpy()
     else:
         probs = np.asarray(expected_proportions, dtype=float)
+        if probs.ndim != 1:
+            raise ValueError("Give a list with one expected share per category.")
         if len(probs) != len(counts):
             raise ValueError(
                 f"expected_proportions has {len(probs)} value(s) but the data has {len(counts)} "
                 f"categories ({list(counts.index)}). Give one share per category, in that "
                 "order, or pass a dict keyed by category."
             )
-    n = counts.sum()
+    if not counts.index.is_unique or len(counts) < 2:
+        raise ValueError("A comparison needs at least two distinct categories. Check their labels.")
+    if not np.isfinite(probs).all() or (probs <= 0).any():
+        raise ValueError("Give a positive, finite expected share for each category.")
     if expected_proportions is not None:
         probs = probs / probs.sum()
     expected = probs * n
@@ -361,6 +415,11 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
         "The category counts are consistent with the expected proportions",
         _magnitude(w, R_CUTOFFS),
     )  # fmt: skip
+    if (expected < 5).any():
+        conclusion += (
+            " Some expected counts are below 5. The p-value may be unreliable. "
+            "Consider an exact test for small counts."
+        )
     table = pd.DataFrame({"observed": counts, "expected": expected})
     return HypothesisResult("chi-square goodness of fit", float(outcome.statistic),
                             float(outcome.pvalue), float(w), "Cohen's w", conclusion, alpha,
@@ -368,16 +427,19 @@ def chi_square_gof(observed, expected_proportions=None, alpha: float = 0.05) -> 
 
 
 def _is_counts(obj) -> bool:
-    """Return True when ``obj`` is already a Series of counts, one per category.
-
-    Counts carry the category names in the index. A default 0, 1, 2 index means raw values.
-    """
-    return (
-        isinstance(obj, pd.Series)
-        and pd.api.types.is_numeric_dtype(obj)
-        and obj.index.is_unique
-        and not isinstance(obj.index, pd.RangeIndex)
-    )
+    """Recognize pandas counts without treating unique respondent IDs as categories."""
+    if not isinstance(obj, pd.Series) or not pd.api.types.is_numeric_dtype(obj):
+        return False
+    if isinstance(obj.index, pd.RangeIndex) or not obj.index.is_unique:
+        return False
+    if obj.name == "count":
+        return True
+    if not pd.api.types.is_numeric_dtype(obj.index.dtype):
+        raise ValueError(
+            "These labels could identify respondents or categories. Set as_counts=False "
+            "for individual answers or as_counts=True for counts by category."
+        )
+    return False
 
 
 def cramers_v(table) -> float:
@@ -430,9 +492,7 @@ def chi_square_independence(
 def _groups(df: pd.DataFrame, group: str, value: str) -> dict:
     """Return the ``value`` array of each group, with missing rows dropped."""
     data = df[[group, value]].dropna()
-    return {
-        name: rows[value].to_numpy(dtype=float) for name, rows in data.groupby(group, observed=True)
-    }
+    return {name: _clean(rows[value]) for name, rows in data.groupby(group, observed=True)}
 
 
 def _eta_squared(groups: dict, value: str) -> float:
@@ -497,7 +557,10 @@ def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> 
     """Compare every pair of groups and return a table, with p-values adjusted for many tests."""
     groups = _groups(df, group, value)
     names = list(groups)
+    if not any(np.ptp(values) > 0 for values in groups.values()):
+        raise ValueError("Tukey's test needs spread within groups. Check the measurements.")
     outcome = stats.tukey_hsd(*groups.values())
+    _check_p_values(outcome.pvalue, alpha)
     interval = outcome.confidence_interval(confidence_level=1 - alpha)
     rows = []
     for i in range(len(names)):
@@ -509,6 +572,25 @@ def tukey_hsd(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05) -> 
                 "p_adj": outcome.pvalue[i, j], "reject": outcome.pvalue[i, j] < alpha,
             })  # fmt: skip
     return pd.DataFrame(rows)
+
+
+def _holm_pairs(groups: dict, *, ranks: bool, alpha: float) -> pd.DataFrame:
+    """Use the same question for every pair, adjusting for all pairs together."""
+    rows = []
+    for a, b in combinations(groups, 2):
+        x, y = groups[a], groups[b]
+        if ranks:
+            result = stats.mannwhitneyu(x, y, alternative="two-sided")
+            effect = {"rank_biserial_r": 2 * result.statistic / (len(x) * len(y)) - 1}
+        else:
+            result = stats.ttest_ind(x, y, equal_var=False)
+            effect = {"mean_diff": x.mean() - y.mean()}
+        rows.append({"group_a": a, "group_b": b, **effect, "p_value": result.pvalue})
+    table = pd.DataFrame(rows)
+    _check_p_values(table["p_value"], alpha)
+    table["p_adj"] = multipletests(table["p_value"], alpha=alpha, method="holm")[1]
+    table["reject"] = table["p_adj"] < alpha
+    return table
 
 
 def kruskal_wallis(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05):
@@ -538,7 +620,7 @@ def normality_by_group(
 
     With ``group`` set to None, the whole column is checked. Large groups get flagged for
     tiny departures, so look at a histogram too. Groups over 5,000 rows are sampled down.
-    A group under 3 rows cannot be tested, so its ``looks_normal`` is missing, not False.
+    A group with fewer than 3 rows or no spread has a missing ``looks_normal`` value.
     """
     if group is None:
         groups = {"all": _clean(df[value])}
@@ -549,10 +631,13 @@ def normality_by_group(
     for name, values in groups.items():
         if len(values) > 5000:
             values = rng.choice(values, 5000, replace=False)
-        outcome = stats.shapiro(values) if len(values) >= 3 else None
+        can_test = len(values) >= 3 and np.ptp(values) > 0
+        outcome = stats.shapiro(values) if can_test else None
+        if outcome is not None:
+            _check_p_values(outcome.pvalue, alpha)
         rows.append({
             "group": name, "n": len(values),
-            "skew": float(stats.skew(values)) if len(values) > 2 else np.nan,
+            "skew": float(stats.skew(values)) if can_test else np.nan,
             "shapiro_W": outcome.statistic if outcome else np.nan,
             "p_value": outcome.pvalue if outcome else np.nan,
             "looks_normal": bool(outcome.pvalue >= alpha) if outcome else pd.NA,
@@ -568,9 +653,18 @@ def equal_variance(df: pd.DataFrame, group: str, value: str, alpha: float = 0.05
     Effect size: the largest group variance divided by the smallest.
     """
     groups = _groups(df, group, value)
+    if len(groups) < 2 or any(len(values) < 2 for values in groups.values()):
+        raise ValueError("Levene's test needs at least two groups with two or more values each.")
+    # Levene divides by the variation in distances from each group's median.
+    if all(np.ptp(np.abs(values - np.median(values))) == 0 for values in groups.values()):
+        raise ValueError(
+            "Levene's test is undefined because distances from the median never vary "
+            "within a group. Check the measurements or collect more observations."
+        )
     outcome = stats.levene(*groups.values(), center="median")
+    _check_p_values(outcome.pvalue, alpha)
     variances = [values.var(ddof=1) for values in groups.values()]
-    ratio = max(variances) / min(variances)
+    ratio = max(variances) / min(variances) if min(variances) > 0 else np.nan
     if outcome.pvalue < alpha:
         conclusion = (f"The groups differ in spread ({_fmt_p(outcome.pvalue)}). Welch's t-test "
                       "and Welch's ANOVA allow for this; plain ANOVA and Tukey pairs assume "
@@ -624,8 +718,8 @@ def compare_groups(
     means-based and a rank-based test back, so you can see whether the choice changes the
     answer.
 
-    ``posthoc`` is always the Tukey pairs table, which assumes equal spread. When the
-    chosen test is not plain ANOVA, ``posthoc_note`` says how far to trust that table.
+    ``posthoc`` compares pairs using Tukey after plain ANOVA. Otherwise it uses Welch
+    or Mann-Whitney tests with Holm's correction across all pairs.
     """
     groups = _groups(df, group, value)
     if len(groups) < 2:
@@ -658,11 +752,18 @@ def compare_groups(
         use_parametric = use_welch or (normal and not variance.significant)
         results["chosen"] = parametric if use_parametric else rank
         results["alternative"] = rank if use_parametric else parametric
-        results["posthoc"] = tukey_hsd(df, group, value, alpha)
-        if results["chosen"].test != "one-way ANOVA":
+        if results["chosen"].test == "one-way ANOVA":
+            results["posthoc"] = tukey_hsd(df, group, value, alpha)
+        else:
+            ranks = results["chosen"] is rank
+            results["posthoc"] = _holm_pairs(groups, ranks=ranks, alpha=alpha)
+            explanation = (
+                "Mann-Whitney compares ranks. Positive rank_biserial_r favors higher values in A."
+                if ranks
+                else "Welch compares means. mean_diff is A minus B."
+            )
             results["posthoc_note"] = (
-                f"The chosen test is {results['chosen'].test}, but the pairs table is Tukey's "
-                "test, which assumes bell-shaped groups with equal spread. Read its p-values "
-                "as rough, and check any pair that matters with its own two-group test."
+                f"The chosen test is {results['chosen'].test}. Tukey assumes bell-shaped groups "
+                f"with equal spread. {explanation} Read p_adj for the Holm correction across pairs."
             )
     return results

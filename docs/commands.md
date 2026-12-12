@@ -12,7 +12,9 @@ The [README](../README.md) shows how to open one.
 | `uv run dskit list` | lists the templates | no |
 | `uv run dskit find <words>` | searches templates and worked examples | no |
 | `uv run dskit new <category>/<template> <name>` | copies a template into a new project folder | no |
-| `uv run dskit run <file>` | runs a notebook `.py` file and saves the `.ipynb` | depends on the notebook |
+| `uv run dskit run <file>` | runs your project and saves the notebook | depends on the notebook |
+| `uv run dskit run <file> --fast` | checks the project in FAST mode | depends on the notebook |
+| `uv run dskit status <file>` | checks a saved run against its source | no |
 | `uv run poe test` | runs the fast tests | no |
 | `uv run poe test-notebooks` | runs every template and worked example in FAST mode | no |
 | `uv run poe check` | runs every test plus the style checks | no |
@@ -56,17 +58,37 @@ You can also run `uv run poe build --only income-threshold --fast` to check the 
 
 ## FAST mode
 
-With `DSKIT_FAST=1`, every notebook uses a small sample, or [stand-in data](glossary.md#data-and-set-up) with the same columns, instead of the full dataset.
-It also trains smaller models.
-That way everything runs offline in a few minutes.
-The tests always work this way.
-The numbers it produces only show that the code runs.
-They are not results.
+Use `dskit run <file> --fast` or set `DSKIT_FAST=1` for a code check.
+The loader uses shared samples or [stand-in data](glossary.md#data-and-set-up), invented records with the expected columns, for registered names.
+Your own file can still be read in full.
+Some notebooks still need pretrained models or run the final scoring cell.
+Use separate practice inputs to avoid seeing the final test answers.
+FAST mode numbers are never results.
+
+A project check writes `<name>.fast.ipynb` and leaves the standard notebook alone.
+The default output folder for a project is `data/outputs/projects/<name>/`.
+FAST mode adds a `fast/` subfolder for helpers using that output folder.
+Check any custom save paths separately.
+
+## Check a saved project run
+
+Pass the project's Python file to `uv run dskit status <file>`.
+It checks the source, the library versions recorded in `uv.lock`, saved cells and outputs, execution counts, and Python warning messages.
+It shows when the run finished and which settings changed for that run.
+It cannot confirm the file contents of your data, helper versions, or whether the method fits the question.
+Record those details in the project README.
+
+A failed run leaves the previous notebook in place.
+Check the timestamp before using it.
+A standard project run stops if the requested registered dataset is unavailable.
+A template can still use invented data by design, so check its settings.
+Use `dskit new` before running a template and the [build command](#run-an-example) for published notebooks.
 
 ## Change a setting without editing the file
 
 `uv run dskit run <file> --set KEY=VALUE` changes one CONFIG value for that run.
 The environment variable `DSKIT_SET_<KEY>` does the same.
+The notebook records the values of these settings, so keep secrets out of them.
 `DSKIT_DATA_DIR`, `DSKIT_OUTPUT_DIR`, and `DSKIT_DEVICE` set the data folder, the output folder, and the device.
 See [local or cloud](local-vs-cloud.md).
 
@@ -101,7 +123,7 @@ The [problem-type index](index.md) says which template fits your question.
 
 Each template runs on a demo dataset.
 Each worked example folder holds `notebook.py` (code), `notebook.ipynb` (with results), and `README.md`.
-The dskit package has helpers for the data registry, exploring data, wrangling, tabular models, clustering, PCA, time series, statistics, text, Keras, fine-tuning, anomaly detection, experiment logs, model explanations, chat models, and decisions models.
+The dskit package has helpers for the data registry, exploring data, wrangling, tabular models, clustering, PCA, time series, statistics, text, Keras, fine-tuning, anomaly detection, experiment logs, model explanations, chat models, and decision models.
 It also runs the commands above.
 In `data/`, only `data/sample` is committed.
 Downloads, processed files, and run outputs are git-ignored.

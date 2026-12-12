@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import tomllib
 from functools import cache
@@ -20,6 +21,10 @@ import pytest
 from dskit import settings
 
 ROOT = settings.ROOT
+if not (ROOT / ".git").exists() or shutil.which("git") is None:
+    pytest.skip(
+        "Git file and history checks require a clone. See docs/setup.md.", allow_module_level=True
+    )
 MAX_BYTES = 5 * 1024 * 1024
 PRIVATE_TERMS = ROOT / "tests" / "private_terms.txt"
 

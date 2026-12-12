@@ -32,8 +32,8 @@
 #    -1 to 1, higher is better.
 # 3. Find the groups with k-means, which puts each row with the nearest of k center
 #    points. Then describe each group.
-# 4. Check the split against shuffled columns. Each column is mixed up on its own, so
-#    no groups remain. Real groups beat it by about 0.1 in silhouette or more.
+# 4. Shuffle each column separately to break the links between columns.
+#    Compare the scores. A single shuffle gives only a rough reference.
 # 5. Find groups a second way, with Ward hierarchical clustering. It merges the closest
 #    rows step by step and draws the merges as a tree (a dendrogram). When the two
 #    methods agree, the split does not depend on one method. That alone does not make
@@ -44,12 +44,18 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/05-clustering/workforce-segments/`.
+#
+# The saved plots and scores come from the earlier demo run. The input checks
+# below also apply when you switch to your own file.
 
 # %%
 CONFIG = {
     # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
     # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "penguins",
+    # The penguins demo leaves out rows with missing inputs and reports how many.
+    # For your file, agree on the exclusions before setting this to True.
+    "DROP_INCOMPLETE": False,
     # The number columns to group on. Each is put on one scale first (z-scored), so
     # columns with big numbers do not decide the groups alone. Pick a handful of columns
     # that matter for how you would treat each group.
@@ -77,10 +83,15 @@ import pandas as pd
 from dskit import settings
 from dskit.cluster import segmentation
 from dskit.data import load_table
+from dskit.data.validation import exploration_rows
 
 table = load_table(CONFIG["DATA"])
-# A row with a gap in any feature cannot be placed, so it is left out. Check the count.
-df = table.dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
+df = exploration_rows(
+    table,
+    CONFIG["FEATURES"],
+    label=CONFIG["COMPARE_WITH"],
+    drop_incomplete=CONFIG["DATA"] == "penguins" or CONFIG["DROP_INCOMPLETE"],
+)
 scaled = segmentation.scale_frame(df, CONFIG["FEATURES"])
 n_init = settings.pick(3, CONFIG["N_INIT"])  # FAST mode uses 3
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} features")
@@ -151,6 +162,9 @@ plt.show()
 # %%
 # Compare the groups with the known groups, if you named a column.
 if CONFIG["COMPARE_WITH"]:
+    missing_labels = df[CONFIG["COMPARE_WITH"]].isna().sum()
+    if missing_labels:
+        print(f"Rows left out of the comparison for missing labels: {missing_labels:,}")
     known = segmentation.cross_tab(
         labels, df[CONFIG["COMPARE_WITH"]], ("k-means", CONFIG["COMPARE_WITH"])
     )

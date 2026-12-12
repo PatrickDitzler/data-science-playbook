@@ -11,8 +11,9 @@
 #
 # Did the new version of a page, email, or button change how often people act? In an
 # A/B test, visitors are split at random between the current version (A, the control)
-# and a new one (B). Because the split is random, a real gap in the rates can be put
-# down to the change. This [template](../../docs/glossary.md#data-and-set-up) is a
+# and a new one (B). Use this only for a planned 50/50 split with independent visitors,
+# consistent tracking, and the same follow-up time in both groups.
+# This [template](../../docs/glossary.md#data-and-set-up) is a
 # notebook you copy and point at your own data. It covers a rate: the share of visitors
 # who sign up, click, or buy.
 #
@@ -48,7 +49,9 @@ CONFIG = {
     # Your data: a path to a CSV, Parquet, or Excel file with one row per visitor, or
     # None to make up a demo test.
     "DATA": None,
-    # The column that says which version each visitor saw, and its two values.
+    # If available, use a unique visitor ID to check for duplicate or missing IDs.
+    "VISITOR_ID": None,
+    # Compare visitors as originally assigned, including those who never saw the page.
     "GROUP": "group",
     "CONTROL": "A",
     "TREATMENT": "B",
@@ -70,12 +73,11 @@ CONFIG = {
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.stats import binomtest
 from statsmodels.stats.proportion import confint_proportions_2indep
 
 from dskit import settings
 from dskit.data import load_table
-from dskit.stats.ab import detectable_lift, sample_size, two_proportion_p
+from dskit.stats.ab import check_assignments, detectable_lift, sample_size, two_proportion_p
 
 pd.set_option("display.precision", 4)
 plan = {"alpha": CONFIG["ALPHA"], "power": CONFIG["POWER"]}
@@ -90,11 +92,15 @@ plan = {"alpha": CONFIG["ALPHA"], "power": CONFIG["POWER"]}
 # %%
 baseline_rate = CONFIG["BASELINE_RATE"]
 lift = CONFIG["SMALLEST_LIFT"]
+if lift <= 0:
+    raise ValueError(
+        "SMALLEST_LIFT must be a rise above zero. Enter 0.01 for one percentage point."
+    )
 needed = sample_size(baseline_rate, lift, **plan)
 print(f"to find a rise from {baseline_rate:.1%} to {baseline_rate + lift:.1%}: "
       f"{needed:,} visitors per group, {2 * needed:,} in all")  # fmt: skip
 
-nearby_lifts = [lift * scale for scale in (0.5, 1, 1.5, 2)]
+nearby_lifts = [lift * scale for scale in (0.5, 1, 1.5, 2) if baseline_rate + lift * scale < 1]
 pd.DataFrame(
     {
         "lift": nearby_lifts,
@@ -105,12 +111,12 @@ pd.DataFrame(
 # %% [markdown]
 # ## 2. Load the test and check the split
 #
-# A 50/50 random split rarely gives exactly equal groups, but a big gap means visitors
-# were lost or sorted wrongly. That is called a sample ratio mismatch, and it makes the
-# result untrustworthy. The check below is a binomial test: a p-value under 0.001 is a
-# warning sign, and the notebook then marks the result as not to be trusted.
+# A large imbalance can signal lost visitors or an assignment error.
+# A binomial test checks whether the assigned counts fit a 50/50 split.
+# A p-value under 0.001 stops the comparison. Passing this check cannot prove random assignment.
 #
-# Rows with no outcome are left out, and the outcome must be 0 or 1 in every other row.
+# Keep every assigned visitor. If any outcome is missing, check the missing counts by
+# group and investigate before drawing conclusions. Never treat a missing record as a failure.
 
 # %%
 if CONFIG["DATA"] is None:
@@ -125,37 +131,12 @@ if CONFIG["DATA"] is None:
 else:
     df = load_table(CONFIG["DATA"])
 
-missing_outcome = df[CONFIG["OUTCOME"]].isna()
-if missing_outcome.any():
-    print(f"rows left out because {CONFIG['OUTCOME']} is missing: {missing_outcome.sum():,}")
-    df = df[~missing_outcome]
-if not df[CONFIG["OUTCOME"]].isin([0, 1]).all():
-    odd_values = df.loc[~df[CONFIG["OUTCOME"]].isin([0, 1]), CONFIG["OUTCOME"]].unique()[:5]
-    raise ValueError(
-        f"{CONFIG['OUTCOME']} holds values other than 0 and 1, such as {list(odd_values)}. "
-        "The rates are worked out by adding up this column, so they would be wrong. "
-        "Recode it to 1 for visitors who did the thing you count and 0 for the rest."
-    )
-labels_wanted = [CONFIG["CONTROL"], CONFIG["TREATMENT"]]
-labels_missing = [label for label in labels_wanted if label not in set(df[CONFIG["GROUP"]])]
-if labels_missing:
-    raise ValueError(
-        f"{CONFIG['GROUP']} has no rows with the value(s) {labels_missing}. "
-        f"It holds {sorted(df[CONFIG['GROUP']].dropna().unique(), key=str)[:10]}. "
-        "Set CONTROL and TREATMENT in CONFIG to two of those values."
-    )
-
-groups = df.groupby(CONFIG["GROUP"])[CONFIG["OUTCOME"]].agg(visitors="size", conversions="sum")
-groups = groups.loc[labels_wanted]
-groups["rate"] = groups["conversions"] / groups["visitors"]
-
+groups, split_p_value = check_assignments(
+    df, CONFIG["GROUP"], CONFIG["OUTCOME"], CONFIG["CONTROL"], CONFIG["TREATMENT"],
+    visitor_id=CONFIG["VISITOR_ID"] if CONFIG["DATA"] is not None else None,
+)  # fmt: skip
 n_a, n_b = groups["visitors"]
-split_p_value = binomtest(int(n_a), int(n_a + n_b), 0.5).pvalue
 print(f"split: {n_a:,} and {n_b:,} visitors; p-value for an even split {split_p_value:.3f}")
-split_failed = split_p_value < 0.001
-if split_failed:
-    print("warning: the groups are too uneven for a 50/50 random split (sample ratio "
-          "mismatch). Find out where visitors were lost before you trust any number below.")  # fmt: skip
 if n_a < needed or n_b < needed:
     print(f"warning: fewer visitors than the {needed:,} per group the plan needs")
 groups
@@ -163,7 +144,7 @@ groups
 # %% [markdown]
 # ## 3. Read the result
 #
-# The lift is B's rate minus A's. The 95% confidence interval is the range of true lifts
+# The lift is B's rate minus A's. The confidence interval is the range of true lifts
 # that fit the data. The detectable lift is the smallest real lift these visitor counts
 # find with the planned power; a smaller one may well go unseen.
 #
@@ -197,20 +178,18 @@ plt.show()
 # %% [markdown]
 # ## 4. Decide
 #
-# * **The whole interval is above zero:** B raised the rate. If it is also above the
+# * **The whole interval is above zero:** B has a higher rate. If it is also above the
 #   smallest lift worth having, the gain is big enough to matter.
-# * **The whole interval is below zero:** B lowered the rate.
+# * **The whole interval is below zero:** B has a lower rate.
 # * **The interval covers zero:** the test cannot tell. It does not show that B has no
 #   effect; a lift up to the top of the interval still fits the data.
 
 # %%
 if low > 0:
-    verdict = "B raised the rate"
+    verdict = "B has a higher rate"
     verdict += " by at least the smallest lift worth finding" if low >= lift else ""
 elif high < 0:
-    verdict = "B lowered the rate"
+    verdict = "B has a lower rate"
 else:
     verdict = f"no clear answer: the true lift could be anywhere from {low:+.2%} to {high:+.2%}"
-if split_failed:
-    verdict = f"split check failed, do not trust this result: {verdict}"
 print(verdict)

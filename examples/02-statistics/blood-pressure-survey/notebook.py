@@ -7,23 +7,20 @@
 # ---
 
 # %% [markdown]
-# # Which everyday factors go with a high-blood-pressure diagnosis?
+# # Which everyday factors go with reports of high or borderline blood pressure?
 #
-# **Do body weight, household income, and fried-potato habits go with a
-# high-blood-pressure diagnosis?** A phone survey can ask all three in seconds. If they
-# line up with the diagnosis, a health campaign knows whom to reach first.
+# **How do body weight, household income, and fried-potato habits relate to reports of
+# high or borderline blood pressure?** This survey records what respondents recall
+# being told. It cannot tell us who would benefit from a particular intervention.
 #
-# About one in three US adults says a health professional has told them their blood
-# pressure is high. Among the people who answered this survey, it is about four in ten.
-# The weights section at the end explains the gap.
-#
-# Each of the three has a reason to be on the list. Lower income may mean cheaper, less
-# healthy food. Higher income may mean eating out more. Weight may reflect both.
+# Throughout the output, "high blood pressure" and "diagnosed" refer to the survey
+# outcome defined below. It includes borderline and elevated readings, excludes
+# pregnancy-only reports, and does not establish a clinical diagnosis.
 #
 # The survey stores answers as number codes. So most of the work is turning codes into
 # real values with the codebook, the guide that says what each code means. Next you
 # check extreme values. Only then do you fit logistic regressions, models that estimate
-# the chance of a yes/no outcome. Age turns out to be a stronger guide than any of the three.
+# the chance of a yes/no outcome. Check how the links change when you add age and sex.
 #
 # **Data:** CDC Behavioral Risk Factor Surveillance System (BRFSS) 2021, public domain.
 # 438,693 phone interviews. The loader keeps only the columns used here.
@@ -71,7 +68,7 @@ brfss.head()
 #
 # * **`BPHIGH6`** (ever told blood pressure is high) becomes a 0/1 outcome. "Yes" and
 #   "borderline, pre-hypertensive, or elevated" count as 1. "No" and "only during
-#   pregnancy" count as 0, because a pregnancy-only reading is temporary.
+#   pregnancy" count as 0. These choices define the question asked here.
 # * **`WEIGHT2`** is stored in pounds (50-776) or as 9000 + kilograms (9023-9352).
 #   You convert kilograms to whole pounds.
 # * **`INCOME3`** has eleven income brackets, in order.
@@ -196,8 +193,9 @@ print(f"share diagnosed outside the fence: {survey.loc[outside_fence, 'BPHIGH6']
 print(f"share diagnosed inside the fence:  {survey.loc[~outside_fence, 'BPHIGH6'].mean():.1%}")  # fmt: skip
 
 # %% [markdown]
-# The fence would remove mostly heavy people, and far more of them have a diagnosis. That
-# is the very link you want to study. So the main analysis keeps every weight the
+# The fence would remove mostly heavy people, and far more of them report high or
+# borderline blood pressure. That is the very link you want to study.
+# So the main analysis keeps every weight the
 # codebook allows (50 to 776 lbs). Later you refit the main model with the fence
 # applied, to see whether it changes the answer.
 #
@@ -288,8 +286,7 @@ plt.show()
 # %% [markdown]
 # ### Three variables at once
 #
-# Each panel is one income bracket. It compares the weight of people with and without
-# a diagnosis.
+# Each panel compares weights by survey outcome within one income bracket.
 
 # %%
 fig, axes = plt.subplots(3, 4, figsize=(18, 13), sharey=True)
@@ -342,7 +339,7 @@ survey.groupby("BPHIGH6").agg(
 # %% [markdown]
 # ## A logistic regression
 #
-# Model 1 predicts the 0/1 diagnosis from weight, fried potatoes, and income.
+# Model 1 predicts the 0/1 survey outcome from weight, fried potatoes, and income.
 #
 # Income goes in as **treatment-coded** groups. Each bracket gets its own coefficient
 # (its weight in the model), measured against the lowest bracket (< $10K). So read
@@ -360,7 +357,7 @@ print(model_1.summary().tables[1])
 # ### Odds ratios with 95% confidence intervals
 #
 # Odds are the chance something happens divided by the chance it does not. An odds
-# ratio compares the odds of a diagnosis for people one unit apart. A value of 2 means
+# ratio compares the odds of a positive answer for people one unit apart. A value of 2 means
 # twice the odds, and 1 means the same odds. For an income bracket, it compares that
 # bracket with the lowest one. The model works on a log scale, so the table converts
 # each coefficient back to an odds ratio.
@@ -400,10 +397,10 @@ print(f"odds ratio per 10 lbs: {np.exp(10 * weight_coef):.3f} "
       f"(95% CI {np.exp(10 * ci_low):.3f} to {np.exp(10 * ci_high):.3f})")  # fmt: skip
 
 # %% [markdown]
-# ### A check: does age explain the fried-potato sign?
+# ### How does the link change when we add age and sex?
 #
-# Model 1 does not include age, yet diagnoses rise steeply with age. If older adults also
-# eat fewer fried potatoes, more fried potatoes would go with lower odds of a diagnosis.
+# Model 1 leaves out age. Positive answers are more common at older ages. If older adults
+# eat fewer fried potatoes, eating them more often may appear linked with lower odds.
 # This is called confounding: a hidden third factor creates a misleading link. Income
 # estimates could shift too, since income also changes with age.
 #
@@ -499,7 +496,7 @@ print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * wei
 # %% [markdown]
 # ## How well do the models discriminate?
 #
-# A model always fits its own data better than new data. So you score each model on
+# A model can fit its own data better than new data. So you score each model on
 # people it never saw.
 # You set 20% of the people aside as a test set and compare the four models by
 # [cross-validation](../../../docs/glossary.md#splitting-and-validation) on the other
@@ -509,16 +506,16 @@ print(f"weight, adjusted for age and sex: odds ratio per 10 lbs {np.exp(10 * wei
 # Comparing on the test set would make the best of four scores look better than it is.
 # The test set then scores the full model once, as a check.
 #
-# The models above describe everyone who answered, so they use all rows on purpose.
+# The descriptive models above use all retained respondents on purpose.
 # The four formulas compared here were chosen after seeing all rows, test rows
 # included, so read the test score as a check on the comparison and not as a fresh
 # result.
 #
 # The score is ROC AUC (area under the receiver operating characteristic curve). It is
-# the chance the model ranks a random person with a diagnosis above one without. 0.5
+# the chance the model ranks a random positive answer above a random negative one. 0.5
 # is a coin flip and 1.0 is perfect.
 #
-# The splits are stratified: every part keeps the same share of people with a diagnosis.
+# The splits are stratified. Each part keeps about the same share of positive answers.
 
 # %%
 train, test = train_test_split(survey_age, test_size=0.2, stratify=survey_age["BPHIGH6"],
@@ -595,10 +592,10 @@ pd.DataFrame(
 # groups get extra people on purpose. So each person carries a weight (`_LLCPWT`)
 # saying how many US adults they stand for.
 #
-# Everything above is **unweighted**. It describes the people who answered, not US
-# adults as a whole. The standard errors (how uncertain each estimate is) also ignore
-# how the survey picked people. The links you found still tell you something. But to
-# make claims about all US adults, use the weights and a method built for survey data.
+# Everything above is **unweighted**. It describes the retained respondents.
+# The standard errors (how uncertain each estimate is) also ignore how the survey
+# picked people. Population claims require checking who was excluded and accounting
+# for the survey design. Weighting the remaining rows alone cannot settle that.
 #
 # Here is how much the headline share changes with weights.
 
@@ -628,46 +625,45 @@ pd.DataFrame(
 #   often hold back (85,566 "don't know" or "refused"). The people kept may differ from
 #   those who held back their income.
 # * **The fried-potato range removes very few people.** The 0-3 times a day range removes
-#   another 928 (0.3%), which leaves 306,715 adults. Of these, 40.6% report a diagnosis.
-# * **The skewness rule would have removed the people most at risk.** It picks the IQR
+#   another 928 (0.3%), which leaves 306,715 adults. Of these, 40.6% report high or
+#   borderline blood pressure.
+# * **The skewness rule would remove many positive answers.** It picks the IQR
 #   fence for weight (60 to 300 lbs), which removes 5,385 people, nearly all heavy. Of
-#   them, 66.1% are diagnosed, against 40.1% of everyone else. So the main analysis keeps
+#   them, 66.1% answer positively, against 40.1% of everyone else. So the main analysis keeps
 #   them.
 # * **Applying the weight fence barely moves the answer.** With the fence, the odds ratio
 #   is 1.135 per 10 lbs instead of 1.126, and 0.378 instead of 0.381 for $200K+ income.
 #   So the choice of fence does not change any conclusion here.
-# * **Weight goes with higher odds of a diagnosis, even after adjusting for age.** In the
-#   model with age, sex, income, and fried potatoes, each extra 10 lbs goes with odds 1.126
-#   times higher (95% CI 1.124-1.128), where 1 would mean no link. On average, people
-#   with a diagnosis weigh 196 lbs and people without weigh 177 lbs. The interval ignores
-#   how the survey picked people, so the real uncertainty is wider.
-# * **Once age is in the model, richer people have lower odds of a diagnosis.** Against
+# * **Weight goes with higher odds of a positive answer.** In the model with age, sex,
+#   income, and fried potatoes, each extra 10 lbs goes with about 13% higher odds
+#   (odds ratio 1.126, 95% CI 1.124-1.128). The mean weights are 196 lbs for positive
+#   answers and 177 lbs for negative answers. The interval ignores how the survey
+#   picked people, so it may misstate uncertainty.
+# * **Higher income goes with lower odds after adjustment for age and sex.** Against
 #   the lowest bracket (< $10K), the odds ratio is 0.57 at $50-75K and 0.38 at $200K+
 #   (95% CI 0.36-0.40). So the richest group has about 38% of the poorest group's odds.
-# * **Income adds little to prediction once age is known.** Cross-validated ROC AUC on
+# * **Income adds little to prediction once age and sex are included.** Cross-validated ROC AUC on
 #   the training part rises only from 0.763 to 0.769 when income joins age, sex, weight,
 #   and fried potatoes, where 0.5 is a coin flip and weight with fried potatoes alone
-#   gives 0.622. The model ranks a diagnosed person
-#   above an undiagnosed one 76.3% of the time without income, and 76.9% with it. The
-#   test set, scored once, gives the full model 0.769. So age is the better guide to
-#   whom a health campaign should reach.
-# * **The $10-15K bracket looks riskier only when age is left out.** Without age, its odds
-#   ratio is 1.32, but with age in the model it is 0.95 (95% CI 0.89-1.01). That bracket
+#   gives 0.622. The model ranks a positive answer above a negative one 76.3% of
+#   the time without income, and 76.9% with it. The full model scores 0.769 on test
+#   rows already seen in exploration, so this is an exploratory check.
+# * **The $10-15K bracket looks different after adjustment.** Without age and sex, its odds
+#   ratio is 1.32, but with both in the model it is 0.95 (95% CI 0.89-1.01). That bracket
 #   is older: 42% are 65 or over, against 24% of the lowest bracket. The interval
 #   includes 1, so this bracket may not differ from the lowest at all.
-# * **The fried-potato link flips sign once age is in the model.** Without age, each
+# * **The fried-potato link flips sign after adding age and sex.** Without either, each
 #   extra daily serving goes with lower odds (odds ratio 0.69). With age group and sex,
-#   it goes with slightly higher odds: 1.087 (95% CI 1.054-1.121). The diagnosis may be
-#   years old while the diet question is about the present, so people already diagnosed
-#   may have cut fried food since.
-# * **Age is the confounder behind the flip.** Adults aged 18-24 eat fried potatoes 0.32
-#   times a day, and those 80+ only 0.17. The 80+ group has 27 times the odds of a
-#   diagnosis of the 18-24 group. So leaving age out makes fried potatoes look like they
-#   go with lower odds.
-# * **These numbers describe the people who answered, not all US adults.** The
-#   unweighted share with a diagnosis is 40.6%. With the survey weights it is 34.1%, or
+#   it goes with slightly higher odds (1.087, 95% CI 1.054-1.121). People may have
+#   changed their diet since hearing about their blood pressure.
+# * **Age is one possible explanation for the change.** Adults aged 18-24 eat fried
+#   potatoes 0.32 times a day, and those 80+ only 0.17. The 80+ group has 27 times
+#   the odds of a positive answer compared with the 18-24 group. The models add age
+#   and sex together, so this comparison cannot isolate age.
+# * **These estimates cover the respondents kept in the analysis.** The
+#   unweighted share with a positive answer is 40.6%. With the survey weights it is 34.1%, or
 #   about one in three. Age is one visible difference: adults aged 65 and over are 34.0%
-#   of the people analyzed, but 21.1% of the weighted population.
+#   of the people analyzed, but 21.1% after weighting.
 #
 # ## Reuse
 #

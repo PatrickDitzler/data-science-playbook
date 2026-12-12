@@ -74,29 +74,28 @@ credit_df = credit_df.assign(
     Gender=(credit_df["Gender"] == "Female").astype(int),
     Married=(credit_df["Married"] == "Yes").astype(int),
 ).drop(columns="Ethnicity")
-credit_df.head()
-
-# %%
-credit_df.describe().T
-
-# %%
-print(f"cardholders: {len(credit_df)}, of whom students: {credit_df['Student'].sum()}")
 
 # %% [markdown]
-# ## Split into training and validation halves
+# ## Split before exploring
 #
-# The table is small, so split it 50/50. Build models on the training half. Use the
-# validation half once, at the end, to check that the chosen model holds up on new
-# customers. A model can look great on rows it studied and still fail on new ones. That
-# is called overfitting, and a held-back half is how you catch it.
+# The saved model scores come from a run that displayed whole-table summaries.
+# These summaries now use the training half only. The same seed keeps the split fixed.
 
 # %%
 rng = np.random.default_rng(settings.SEED)
 in_train = rng.choice([True, False], size=len(credit_df), p=[0.5, 0.5])
-
 train_credit = credit_df[in_train]
 validate_credit = credit_df[~in_train]
 print(f"training: {len(train_credit)} rows, validation: {len(validate_credit)} rows")
+train_credit.head()
+
+# %%
+train_credit.describe().T
+
+# %%
+print(
+    f"training cardholders: {len(train_credit)}, of whom students: {train_credit['Student'].sum()}"
+)
 
 # %% [markdown]
 # ## Correlations among the quantitative predictors

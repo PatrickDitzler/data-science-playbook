@@ -94,7 +94,7 @@ CONFIG = {
     # unless you have a reason.
     "SKEW_LIMIT": 0.5,
     # The survey weight column. Each weight says how many people one answer stands for.
-    # This lets the sample speak for the whole population.
+    # Check which population the weights cover and who is missing from the analysis.
     # Set to None if your survey has no weights.
     "WEIGHT": "_LLCPWT",
 }
@@ -182,11 +182,12 @@ for column in category_columns:
 # %% [markdown]
 # ## Weighted versus unweighted
 #
-# Unweighted numbers describe the people who answered.
+# Unweighted numbers describe the respondents kept in the table.
 # [Weighted estimates](../../docs/glossary.md#statistics) count each answer by how many
-# people it stands for. So they describe the whole population the survey covers. A large
-# gap means the people who answered differ from the population on that measure. Report
-# the weighted number for the population.
+# people it stands for. Both columns use the same rows with usable weights.
+# The weights may miss differences between retained and excluded respondents.
+# For population claims, check the survey's coverage and reasons for missing answers.
+# Use a method that accounts for how the survey sampled people when estimating uncertainty.
 
 # %%
 if CONFIG["WEIGHT"]:

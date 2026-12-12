@@ -32,6 +32,75 @@ def test_feature_table_guards(monthly):
         features.feature_table(monthly, horizon=3, period=12, n_lags=2, calendar=("week",))
 
 
+@pytest.mark.parametrize(
+    "name,value",
+    [("horizon", 0), ("horizon", -1), ("n_lags", 0), ("period", -2), ("horizon", 1.5)],
+)
+def test_lags_can_only_use_past_values(monthly, name, value):
+    options = {"horizon": 6, "period": 12, "n_lags": 3}
+    with pytest.raises(ValueError, match=name):
+        features.feature_table(monthly, **{**options, name: value})
+
+
+@pytest.mark.parametrize("name,value", [("step", 0), ("step", -2), ("n_origins", 0)])
+def test_backtest_rejects_invalid_start_points(monthly, name, value):
+    options = {"horizon": 6, "period": 12, "n_lags": 3, "n_origins": 3}
+    with pytest.raises(ValueError, match=name):
+        features.backtest(monthly, LinearRegression, **{**options, name: value})
+
+
+def test_backtest_rejects_missing_periods_and_reversed_time(monthly):
+    options = {"horizon": 6, "period": 12, "n_lags": 3, "n_origins": 3}
+    with pytest.raises(ValueError, match="earliest"):
+        features.backtest(monthly[::-1], LinearRegression, **options)
+    with pytest.raises(ValueError, match="evenly spaced"):
+        features.backtest(monthly.drop(monthly.index[30]), LinearRegression, **options)
+    monthly.iloc[-1] = np.nan
+    with pytest.raises(ValueError, match="missing"):
+        features.backtest(monthly, LinearRegression, **options)
+    with pytest.raises(ValueError, match="missing"):
+        features.forecast_ahead(monthly, LinearRegression(), horizon=6, period=12, n_lags=3)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_every_model_must_predict_every_period(monthly, bad):
+    class MissingLast:
+        def fit(self, X, y):
+            return self
+
+        def predict(self, X):
+            return np.array([0.0] * (len(X) - 1) + [bad])
+
+    options = {"horizon": 6, "period": 12, "n_lags": 3}
+    with pytest.raises(ValueError, match="one finite change"):
+        features.backtest(monthly, MissingLast, n_origins=3, **options)
+    with pytest.raises(ValueError, match="one finite change"):
+        features.forecast_ahead(monthly, MissingLast(), **options)
+
+
+def test_backtest_and_live_forecast_use_the_same_history(monthly):
+    # Unequal seasonal changes expose inconsistent drift estimates.
+    monthly = monthly**2
+    options = {"horizon": 12, "period": 12, "n_lags": 12}
+    history = monthly.iloc[:-12]
+    ahead = features.forecast_ahead(history, DummyRegressor(), include_baselines=True, **options)
+    drift = history.diff(12).iloc[23:].mean()
+    assert np.allclose(ahead["seasonal naive + drift"] - ahead["seasonal naive"], drift)
+    # Nothing in the forecast should change if future outcomes change.
+    monthly.iloc[-12:] += 100_000
+    _, forecasts = features.backtest(monthly, DummyRegressor, n_origins=1, **options)
+    pd.testing.assert_frame_equal(ahead, forecasts[ahead.columns], check_freq=False)
+
+
+def test_backtest_rejects_predictions_labeled_with_other_dates(monthly):
+    class WrongDates(DummyRegressor):
+        def predict(self, X):
+            return pd.Series(super().predict(X), index=X.index[::-1])
+
+    with pytest.raises(ValueError, match="different periods"):
+        features.backtest(monthly, WrongDates, horizon=6, period=12, n_lags=3, n_origins=1)
+
+
 def test_a_model_that_learns_nothing_is_the_seasonal_naive(monthly):
     scores, forecasts = features.backtest(
         monthly, lambda: DummyRegressor(strategy="constant", constant=0.0),

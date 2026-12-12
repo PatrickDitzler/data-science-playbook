@@ -476,6 +476,10 @@ print(json.dumps(metrics["test_metrics"], indent=2))
 # %% [markdown]
 # ## Findings
 #
+# The official test subset includes four reviews whose text also appears in the full
+# training pool. These scores describe this split. A test of entirely new texts
+# would need to keep repeat copies together throughout selection and evaluation.
+#
 # The numbers below come from the full-data run (the executed notebook in this folder).
 # It trains on 4,000 reviews of at most 256 tokens for 2 epochs.
 # Scores can vary slightly from one build to the next.

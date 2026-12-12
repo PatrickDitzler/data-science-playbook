@@ -27,7 +27,7 @@
 #    similar spread (variance)? A group of 30 or more rows with mild
 #    [skew](../../docs/glossary.md#statistics), a longer tail on one side, counts as
 #    normal enough. This holds even if the Shapiro-Wilk check flags it.
-# 3. Run the test that fits. The notebook picks it for you. For bell-shaped groups it
+# 3. Treat the suggested test as a guide for exploration. For bell-shaped groups it
 #    compares averages: [Welch's t-test](../../docs/glossary.md#statistics) for two
 #    groups, ANOVA for more groups with a similar spread, and Welch's ANOVA for more
 #    groups whose spreads differ. For groups that are not bell-shaped it uses a rank
@@ -35,11 +35,13 @@
 #    have larger values.
 #    You also get the [effect size](../../docs/glossary.md#statistics), which says how
 #    big the difference is.
-# 4. Run the other test too, so you can see if the answer depends on the choice.
-# 5. For three or more groups, compare every pair with Tukey's test. It keeps the chance
-#    of a false alarm low, even across many pairs. Tukey's test assumes bell-shaped
-#    groups with a similar spread. When the chosen test is not plain ANOVA, the notebook
-#    prints a note that says to read the pairs table as rough.
+# 4. Check the other test too. Means and ranks answer different questions.
+#    Decide which one matters before you read the results. Use independent rows.
+#    Repeated measurements on the same person need a paired analysis.
+# 5. For three or more groups, read `p_adj` for each pair. Plain ANOVA uses Tukey's
+#    test. Welch's ANOVA uses Welch's t-test for pairs. Kruskal-Wallis uses Mann-Whitney
+#    for pairs. Both alternatives use the [Holm correction](../../docs/glossary.md#statistics)
+#    to limit false alarms across the pairs.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/02-statistics/hypothesis-testing-cookbook/`.

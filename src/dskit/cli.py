@@ -11,9 +11,14 @@ CONFIG value for that run, without editing the file.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import os
 import shutil
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from dskit import catalog, extras, settings
 
@@ -22,12 +27,25 @@ README = """# {name}
 Started from `templates/{template}.py` in the data-science-playbook.
 
 1. Fill in `decision_brief.md` with the person who owns the decision, before you open the data.
-2. Edit the `CONFIG` cell at the top of `{file}` to point at your data.
-3. Run `uv run dskit run {path}` from the playbook folder.
-   This saves `{stem}.ipynb`, with every output, next to the file.
-   You can also open the file in VS Code or Jupyter and run it there.
-   If this folder is outside the playbook folder, add `--project <playbook folder>` after `uv run`.
-4. Replace this README with your question, data source, and findings.
+2. Read `templates/{category}/AGENTS.md` in the playbook and check that this template fits.
+   For prediction, reserve the final test rows before exploring the training rows.
+3. Edit the `CONFIG` cell at the top of `{file}`.
+   Check every demo setting, especially file paths, column names, filters, and row limits.
+   A relative data path starts in this folder.
+4. Run `uv run dskit run {path}` from the playbook folder.
+   This replaces `{stem}.ipynb` after a successful run.
+   Keep edits in the source file and check `uv run dskit status {path}` before reporting.
+   For prediction, settle your choices before running the final test.
+5. Use `ai/skills/review-analysis.md` to check the notebook against the brief.
+   Back up the project privately and check outputs for identifying details before sharing.
+
+## Record what you found
+
+- What question did you ask, and who needs the answer?
+- Which file version, dates, people, and rows does it cover?
+- Which rows or columns changed, how many, and why?
+- What did you compare against, and which notebook cell supports each number?
+- What is still uncertain, and what should the owner do next?
 """
 
 
@@ -98,6 +116,7 @@ def new(template: str, dest: str) -> Path:
     readme = README.format(
         name=target.name,
         template=template,
+        category=source.parent.name,
         file=source.name,
         path=_quoted(_show(target / source.name)),
         stem=source.stem,
@@ -106,16 +125,83 @@ def new(template: str, dest: str) -> Path:
     return target
 
 
-def run(file: str, timeout: int, settings_to_change: list[str] | None = None) -> Path:
-    """Run a notebook source in its own folder and return the ``.ipynb`` saved next to it."""
-    import nbformat
-
-    from dskit import nbrun
-
+def _source(file: str) -> Path:
     source = Path(file).resolve()
     if not source.is_file() or source.suffix.lower() != ".py":
         raise SystemExit(
             f"Expected a notebook source file at {file!r}. Pass the path to the .py file."
+        )
+    return source
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _cell_digest(notebook) -> str:
+    """Detect later edits, including output changes and injected CONFIG overrides."""
+    contents = [
+        (cell.cell_type, cell.source, cell.get("execution_count"), cell.get("outputs"))
+        for cell in notebook.cells
+    ]
+    return hashlib.sha256(json.dumps(contents, sort_keys=True).encode()).hexdigest()
+
+
+def status(file: str) -> None:
+    """Check the saved project run for stale code and warnings without running any cells."""
+    import nbformat
+
+    from dskit import nbrun
+
+    source = _source(file)
+    target = source.with_suffix(".ipynb")
+    if not target.is_file():
+        raise SystemExit("No saved run. A FAST mode check writes only a .fast.ipynb file.")
+    notebook = nbformat.read(target, as_version=4)
+    record = notebook.metadata.get("dskit")
+    if not isinstance(record, dict) or record.get("fast") is not False:
+        raise SystemExit(
+            "No standard project run recorded. Check the source and run with dskit run."
+        )
+    print(f"Saved {_show(target)} at {record.get('finished_utc', 'unknown time')}")
+    if record.get("source_sha256") != _digest(source):
+        raise SystemExit("The source changed after this run. Review the changes before using it.")
+    if record.get("lock_sha256") != _digest(settings.ROOT / "uv.lock"):
+        raise SystemExit("The library versions in uv.lock changed. Check the run environment.")
+    code = [cell for cell in notebook.cells if cell.cell_type == "code"]
+    if (
+        not code
+        or any(cell.execution_count is None for cell in code)
+        or any(out.output_type == "error" for cell in code for out in cell.outputs)
+    ):
+        raise SystemExit("The saved notebook has an error or unrun code. Check every cell.")
+    warnings = nbrun.find_warnings(notebook)
+    if warnings:
+        raise SystemExit("Review the warnings before relying on this run.\n" + "\n".join(warnings))
+    if record.get("cells_sha256") != _cell_digest(notebook):
+        raise SystemExit("Notebook cells or outputs changed after execution. Check the saved run.")
+    if record.get("override_keys"):
+        print("Review CONFIG overrides in the notebook:", ", ".join(record["override_keys"]))
+    print("Source and uv.lock match the saved run. The notebook cells are unchanged.")
+    print("This does not verify the data, helper code, installed libraries, or conclusions.")
+
+
+def run(
+    file: str, timeout: int, settings_to_change: list[str] | None = None, *, fast: bool = False
+) -> Path:
+    """Run a project in its own folder, keeping practice output separate."""
+    import nbformat
+
+    from dskit import nbrun
+
+    source = _source(file)
+    if any(
+        source.is_relative_to((settings.ROOT / folder).resolve())
+        for folder in ("templates", "examples")
+    ):
+        raise SystemExit(
+            "This is a published notebook. Use dskit new for a project copy or "
+            "uv run poe build --only <name> to rebuild it."
         )
     missing = nbrun.missing_optional(source)
     blocked = [extras.no_build(extra) for extra in missing if extras.no_build(extra)]
@@ -127,10 +213,48 @@ def run(file: str, timeout: int, settings_to_change: list[str] | None = None) ->
             f"uv sync --inexact --extra {' --extra '.join(missing)}"
         )
     overrides = nbrun.parse_overrides(settings_to_change)
-    print(f"Running {source.name}; this can take a minute or two.", flush=True)
-    result = nbrun.execute(source, fast=settings.FAST, timeout=timeout, overrides=overrides)
-    target = source.with_suffix(".ipynb")
-    nbformat.write(result.notebook, target)
+    fast = fast or settings.FAST
+    target = source.with_suffix(".fast.ipynb" if fast else ".ipynb")
+    if (fast and target.with_suffix(".py").exists()) or (
+        not fast and source.stem.endswith(".fast")
+    ):
+        raise SystemExit("The .fast name is reserved for FAST mode. Rename the .fast.py source.")
+    output_dir = settings.OUTPUT_DIR
+    if source.is_relative_to(projects_dir().resolve()) and not os.getenv("DSKIT_OUTPUT_DIR"):
+        output_dir = output_dir / "projects" / source.parent.relative_to(projects_dir().resolve())
+    if fast:
+        output_dir = output_dir / "fast"
+        print("FAST mode checks the code only. Its numbers are not results.")
+    print(f"Running {source.name}. If it fails, any previous notebook stays in place.", flush=True)
+    record = {
+        "source_sha256": _digest(source),
+        "lock_sha256": _digest(settings.ROOT / "uv.lock"),
+        "fast": fast,
+        "seed": settings.SEED,
+        "override_keys": sorted(overrides),
+    }
+    result = nbrun.execute(
+        source, fast=fast, timeout=timeout, overrides=overrides, strict=True, output_dir=output_dir
+    )
+    if record["source_sha256"] != _digest(source):
+        raise SystemExit("The source changed during execution. No notebook was replaced.")
+    record["finished_utc"] = datetime.now(UTC).isoformat(timespec="seconds")
+    result.notebook.metadata["dskit"] = record
+    if fast:
+        result.notebook.cells.insert(
+            0,
+            nbformat.v4.new_markdown_cell(
+                "**FAST mode checks the code only. These numbers are not results.**"
+            ),
+        )
+    # Notebook writers can split long text into lines. Hash the form readers will see.
+    result.notebook.metadata.dskit["cells_sha256"] = _cell_digest(
+        nbformat.reads(nbformat.writes(result.notebook), as_version=4)
+    )
+    with TemporaryDirectory(dir=source.parent) as directory:
+        staged = Path(directory) / target.name
+        nbformat.write(result.notebook, staged)
+        staged.replace(target)
     print(f"Ran {source.name} in {result.seconds:.0f} seconds.")
     for line in result.warnings:
         print(f"Warning in {line}")
@@ -154,6 +278,13 @@ def main(argv: list[str] | None = None) -> None:
     )
     run_parser = commands.add_parser("run", help="run a notebook .py file and save it as .ipynb")
     run_parser.add_argument("file", help="e.g. projects/my-project/tabular_regression.py")
+    run_parser.add_argument(
+        "--fast", action="store_true", help="check code and save .fast.ipynb separately"
+    )
+    status_parser = commands.add_parser(
+        "status", help="check the saved run against its source and uv.lock"
+    )
+    status_parser.add_argument("file", help="path to the project .py file")
     run_parser.add_argument(
         "--timeout", type=int, default=3600, help="seconds one cell may run (default 3600)"
     )
@@ -179,7 +310,9 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{item.kind} | {item.title}")
             print("  " + (item.path if item.kind == "Worked example" else item.command))
     elif args.command == "run":
-        print(f"Saved {_show(run(args.file, args.timeout, args.set))}")
+        print(f"Saved {_show(run(args.file, args.timeout, args.set, fast=args.fast))}")
+    elif args.command == "status":
+        status(args.file)
     else:
         target = new(args.template, args.dest)
         file = _quoted(

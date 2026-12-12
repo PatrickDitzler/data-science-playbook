@@ -44,6 +44,9 @@
 #    draw.
 #
 # `docs/explaining-models.md` shows how to read each chart.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -86,6 +89,7 @@ from sklearn.model_selection import train_test_split
 from dskit import explain, settings
 from dskit._progress import plain_progress_bars
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.stats.tests import cramers_v
 from dskit.tabular.metrics import to_binary
 from dskit.tabular.model_selection import classifiers, compare_models
@@ -96,7 +100,7 @@ from dskit.tabular.thresholds import ranking_scores
 plain_progress_bars()
 
 df = load_table(CONFIG["DATA"])
-df = df.dropna(subset=[CONFIG["TARGET"]])
+check_model_table(df, CONFIG)
 
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
 X = df[features]

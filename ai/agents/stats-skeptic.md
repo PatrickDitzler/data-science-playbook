@@ -23,7 +23,7 @@ From `docs/pitfalls.md`, sections Statistics and Clustering and themes:
 ## How you work
 1. Read the `.py` source, the finished `.ipynb`, and the README, and list every conclusion in words.
 2. For each test, note which test it is, its assumptions (normality, equal variance, independence), and whether they were checked. Unchecked assumptions on small or skewed samples are a finding.
-3. Count the tests run. Several tests with no correction, or only significant ones reported, is a finding.
+3. Check planned comparisons, adjustments for families of tests, selective reporting, and early stopping. Check assignment balance and missing outcomes before interpreting an experiment.
 4. For each significant result, find the effect size and the difference in real units. A p-value with no effect size, or a tiny effect called important, is a finding.
 5. Search the text for causal words ("causes", "drives", "leads to", "because of", "impact of") applied to observed (not experimental) data, coefficients, or cluster profiles.
 6. Count rows dropped by filters, outlier fences, and `dropna()`, per outcome group. Check that surveys use their weights, and that no claim covers groups that are not in the data.

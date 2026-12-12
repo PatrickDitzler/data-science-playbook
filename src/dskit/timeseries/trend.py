@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
@@ -57,11 +58,37 @@ def seasonal_means(series: pd.Series, period: int) -> pd.Series:
     return means
 
 
+def check_counts(**counts: int) -> None:
+    """Require a positive whole number for each count of periods or rows."""
+    for name, count in counts.items():
+        if isinstance(count, bool) or not isinstance(count, Integral) or count < 1:
+            raise ValueError(f"{name} is {count!r}. Use a positive whole number of periods.")
+
+
+def _check_order(index: pd.Index) -> None:
+    if index.empty or index.hasnans:
+        raise ValueError("A forecast needs dated or numbered rows. Check for missing periods.")
+    if index.has_duplicates:
+        repeated = index[index.duplicated()]
+        raise ValueError(
+            f"{repeated.nunique()} period(s) appear more than once, the first being "
+            f"{repeated[0]}. A forecast needs one row per period. Check how the repeated "
+            "rows should be combined."
+        )
+    if not index.is_monotonic_increasing:
+        raise ValueError(
+            "The periods are out of order. Sort from earliest to latest before forecasting."
+        )
+
+
 def future_index(index, steps: int) -> pd.Index:
     """Return the next ``steps`` periods after ``index``.
 
     Dates continue at the same frequency. Numbers continue at the last step size.
     """
+    check_counts(steps=steps)
+    index = pd.Index(index)
+    _check_order(index)
     if isinstance(index, pd.DatetimeIndex):
         freq = index.freq or pd.DatetimeIndex(index, freq="infer").freq
         if freq is None:
@@ -75,36 +102,48 @@ def future_index(index, steps: int) -> pd.Index:
     return pd.Index(values[-1] + step * np.arange(1, steps + 1), name=index.name)
 
 
-def check_periods(series: pd.Series, need_every_period: bool = True) -> None:
+def check_periods(
+    series: pd.Series, need_every_period: bool = True, *, freq: str | None = None
+) -> None:
     """Raise a plain ``ValueError`` when the periods of ``series`` cannot be forecast from.
 
-    A period that appears twice always raises. With ``need_every_period``, a missing
-    value or unevenly spaced periods raise too, because a smoother or a trend line cannot
-    skip a gap.
+    Periods must be present, unique, and in time order. With ``need_every_period``,
+    also check for gaps and uneven spacing. Pass ``freq`` to check the dates against
+    a known schedule before changing the frequency could discard any observations.
     """
     index = series.index
-    if index.has_duplicates:
-        repeated = index[index.duplicated()]
+    _check_order(index)
+    if freq is not None and (
+        not isinstance(index, pd.DatetimeIndex)
+        or not index.equals(pd.date_range(index[0], periods=len(index), freq=freq))
+    ):
         raise ValueError(
-            f"{repeated.nunique()} period(s) appear more than once, the first being "
-            f"{repeated[0]}. A forecast needs one row per period. Add up, average, or "
-            "remove the repeated rows first."
+            f"The dates do not match FREQ={freq!r}. Check the start date, gaps, and "
+            "spacing. Changing the frequency could add or discard rows."
         )
     if not need_every_period:
         return
     if series.isna().any():
         raise ValueError(
             f"{int(series.isna().sum())} value(s) are missing, the first at "
-            f"{series.index[series.isna()][0]}. These methods cannot skip a gap. Fill the "
-            "missing values, or start the series after the last gap."
+            f"{series.index[series.isna()][0]}. Check the source before forecasting. "
+            "Never fill a gap with future values."
         )
+    if not np.isfinite(series.to_numpy(dtype=float)).all():
+        raise ValueError("The series contains infinity. Check the source for invalid values.")
     if isinstance(index, pd.DatetimeIndex):
-        even = len(index) < 3 or pd.DatetimeIndex(index, freq="infer").freq is not None
+        even = (
+            freq is not None
+            or len(index) < 3
+            or pd.DatetimeIndex(index, freq="infer").freq is not None
+        )
+    elif isinstance(index, pd.PeriodIndex):
+        even = index.equals(pd.period_range(index[0], periods=len(index), freq=index.freq))
     elif pd.api.types.is_numeric_dtype(index):
         steps = np.diff(np.asarray(index, dtype=float))
         even = len(steps) < 2 or bool(np.allclose(steps, steps[0]))
     else:
-        even = True
+        raise ValueError("Use dates or numbered periods so the spacing can be checked.")
     if not even:
         raise ValueError(
             "The periods are not evenly spaced, so the next period cannot be worked out. "
@@ -199,8 +238,9 @@ def fit_trend(
     if series.isna().any():
         raise ValueError(
             f"The series has {int(series.isna().sum())} missing value(s), so no trend can be "
-            "fitted. Fill or remove them first, and keep the periods evenly spaced."
+            "fitted. Check the source and keep the periods evenly spaced."
         )
+    check_periods(series)
     time = np.arange(1, len(series) + 1)
     seasons = reference_season = None
     if kind == "seasonal":

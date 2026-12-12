@@ -38,6 +38,9 @@
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/12-anomaly-detection/autoencoder-anomalies/`. It compares this method
 # with PCA and an autoencoder on the same data.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -48,7 +51,7 @@ CONFIG = {
     # lodgepole pine (type 2) and cottonwood or willow (type 4), which is 1% of the rows.
     "ROWS": "cover_type in [2, 4]",
     # Columns to leave out: identifiers, dates, and any label. Every other number column
-    # is used.
+    # is used. CHECK_COLUMN is always excluded.
     "IGNORE": ["cover_type"],
     # Optional, only to check the flags: the column and value that mark a known anomaly.
     # Set both to None when you have no labels. They are never used to choose the flags.
@@ -72,7 +75,7 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 from dskit import settings
-from dskit.anomaly import flag_table, flag_top, forest_scores, unusual_columns
+from dskit.anomaly import anomaly_inputs, flag_table, flag_top, forest_scores, unusual_columns
 from dskit.data import load_table
 
 pd.set_option("display.precision", 3)
@@ -83,7 +86,9 @@ if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 df = df.reset_index(drop=True)
 
-numbers = df.drop(columns=CONFIG["IGNORE"]).select_dtypes("number")
+numbers, labels = anomaly_inputs(
+    df, CONFIG["IGNORE"], CONFIG["CHECK_COLUMN"], CONFIG["CHECK_VALUE"]
+)
 # A column with a missing value cannot be scored, so it is left out. Check the names.
 features = numbers.dropna(axis=1)
 left_out = [column for column in numbers.columns if column not in features.columns]
@@ -94,9 +99,6 @@ if features.shape[1] == 0:
         "Every number column has a missing value, so no column is left to score. Fill "
         "the gaps in your data, or remove the rows that have them, then run this again."
     )
-labels = None
-if CONFIG["CHECK_COLUMN"]:
-    labels = (df[CONFIG["CHECK_COLUMN"]] == CONFIG["CHECK_VALUE"]).astype(int).to_numpy()
 print(f"{len(df):,} rows, {features.shape[1]} number columns used")
 if labels is not None:
     print(f"known anomalies (for checking only): {labels.sum():,} ({labels.mean():.2%})")

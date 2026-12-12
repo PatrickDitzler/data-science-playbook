@@ -6,8 +6,7 @@ Example: "Are there distinct kinds of employees in our workforce data?"
 
 ## Your data needs
 - One row per case, and numeric columns that describe the cases. Leave categories out, or use them afterward to describe the groups.
-- At least a few hundred rows, and a handful of meaningful features rather than dozens.
-- No target: if you have one, you probably want classification instead.
+- Enough cases to compare the groups on fresh rows and describe each group without identifying individuals.
 
 ## Steps
 1. Pick a template.
@@ -16,16 +15,19 @@ Example: "Are there distinct kinds of employees in our workforce data?"
    | Find groups with k-means | `segmentation` |
    | Not sure which method fits | `compare_clustering` (scores four methods with `compare_methods`) |
 2. Run `uv run dskit new 05-clustering/<template> projects/<name>` and fill in `CONFIG` (the feature list).
+   Keep comparison labels separate and agree on how to handle gaps before turning on `DROP_INCOMPLETE`.
 3. Put the features on one scale with `dskit.cluster.segmentation.scale_frame`, since [k-means](../../docs/glossary.md#patterns-time-and-text) groups by distance and a column with big numbers would decide the groups alone.
 4. Choose k, the number of groups, two ways: `elbow_data` and `elbow_plot`, then `silhouette_by_k`. The [silhouette](../../docs/glossary.md#patterns-time-and-text), from -1 to 1, compares each row's distance to its own group and the next one.
 5. Fit `kmeans_clusters` (each row joins the nearest of k center points), then describe each group with `cluster_profile` and `profile_vs_overall`.
-6. Check the groups beat shuffled columns (each column mixed up on its own, so no groups remain). Then compare with a second method, `hierarchical_linkage` and `cut_tree`, using `cross_tab` and `best_match_overlap`. Agreement shows the split does not depend on one method; it does not show the groups are real.
-7. Draw them on a 2D map with `pca_cluster_scatter`.
-8. Give each cluster a plain-language name from its profile.
+6. Compare with shuffled columns, which break links between columns while keeping each column's distribution.
+   Compare with a second method, `hierarchical_linkage` and `cut_tree`, using `cross_tab` and `best_match_overlap`.
+   Check whether the groups hold up on fresh data.
+7. Draw a 2D map with `pca_cluster_scatter` and name each group from its profile.
 
 ## A good result looks like
-- Silhouette above about 0.25 (higher means better separated groups) is needed but not enough: shuffled columns, which hold no groups, score 0.28 in `examples/05-clustering/workforce-segments/`.
-- Silhouette about 0.1 above shuffled columns or more (0.31 against 0.28 is too close).
+- Compare separation with several shuffles and report the spread.
+  In [workforce segments](../../examples/05-clustering/workforce-segments/), even shuffled columns score 0.28.
+  No single score proves that the groups are useful.
 - [Stability](../../docs/glossary.md#patterns-time-and-text) higher on your data than on shuffled columns.
 - Groups you can describe in one sentence each, none with only a handful of rows.
 - Suspicious: clusters that only split one feature (high income / low income), or that change completely with a different [seed](../../docs/glossary.md#data-and-set-up) (the random starting point).

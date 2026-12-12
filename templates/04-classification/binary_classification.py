@@ -32,7 +32,7 @@
 #    the most common answer. It is the
 #    [baseline](../../docs/glossary.md#splitting-and-validation) every real model must
 #    beat.
-# 4. Try every threshold on predictions for rows each model did not train on
+# 4. Try a grid of thresholds on predictions for rows left out of training
 #    ([out-of-fold predictions](../../docs/glossary.md#splitting-and-validation)), and
 #    pick one.
 # 5. Score the model on the test set, at the default threshold of 0.5 and at yours.
@@ -41,6 +41,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/04-classification/income-threshold/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -85,6 +88,7 @@ from sklearn.model_selection import cross_val_predict, train_test_split
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.eda.plots import confusion_heatmap
 from dskit.tabular.metrics import (
     apply_threshold,
@@ -105,9 +109,11 @@ from dskit.tabular.thresholds import (
 )
 
 df = load_table(CONFIG["DATA"])
+check_model_table(df, CONFIG)
+if "dummy" not in CONFIG["MODELS"]:
+    raise ValueError("Include dummy in MODELS to measure the gain over the baseline.")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
-df = df.dropna(subset=[CONFIG["TARGET"]])
 
 ordinal_columns = list(CONFIG["ORDINAL"])
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
@@ -136,6 +142,9 @@ for column in CONFIG["CATEGORICAL"] + ordinal_columns:
 
 # %% [markdown]
 # ## Compare models
+#
+# First place sets which model to try. A small gap compared with the variation
+# between folds gives little reason to expect that order on new data.
 #
 # ROC AUC measures how well a model ranks "yes" cases above "no" cases. It is 0.5 for
 # guessing and 1 for perfect. Take one "yes" and one "no" case at random. With ROC AUC

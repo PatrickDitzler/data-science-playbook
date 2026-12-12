@@ -3,7 +3,10 @@
 Every template in `templates/` is a notebook saved as a `.py` file: plain Python where each `# %%` line starts a cell.
 The finished `.ipynb` sits next to it.
 It runs top to bottom on a demo dataset.
-To use it on your own data, you edit one cell, `CONFIG`, and nothing else.
+Start with `CONFIG`, the settings cell.
+Check whether the template's assumptions fit before you run the rest.
+A recipe illustrates code to adapt.
+For a different split or study design, change the project copy and document the difference.
 
 ```powershell
 uv run dskit list
@@ -26,7 +29,8 @@ uv run dskit run projects/my-project/tabular_regression.py
 
 ## Where your own work lives
 
-Each project you create with `dskit new` lives in `projects/<name>/` inside the playbook folder.
+A plain project name creates `projects/<name>/` inside the playbook folder.
+An explicit path such as `./work` goes where you specify and can be tracked by Git.
 Git ignores `projects/`, so nothing in it is committed or pushed, and `git pull` never touches it.
 That keeps your data and results off GitHub, but it also means git does not back them up.
 
@@ -40,10 +44,10 @@ That keeps your data and results off GitHub, but it also means git does not back
 
 1. **Title and purpose:** the question it answers, the steps it takes, and the worked example that uses the same methods on real data.
 2. **`CONFIG`:** a dictionary with every setting, each with a comment.
-   The first key is always `DATA`.
+   Check how the template loads data. Some recipes, simulations, and image templates use special inputs.
 3. **Imports:** standard libraries, then `dskit`.
-   Templates call `dskit` functions and do not define their own helpers, so a fix reaches every template at once.
-4. **Load and split:** `dskit.data.load_table` loads the data.
+   Templates share `dskit` helpers and may also define steps specific to the question.
+4. **Load and split.** Most tables use `dskit.data.load_table`.
    If the template fits a model, it splits the data into training and test sets before looking at it.
 5. **Work sections:** explore, compare against a baseline, and tune or choose, in that order.
 6. **Final evaluation:** the test set is used once, in the last section, so its score is a fair preview of how the model does on new data.
@@ -93,15 +97,25 @@ More on some keys:
    Never commit your data.
 3. **Point `CONFIG["DATA"]` at it:** `"DATA": "C:/path/to/my_data.csv"`.
    A relative path is read from the notebook's own folder.
+   If you set `DSKIT_DATA_DIR` to a different folder, the loader also looks there for missing files.
 4. **Set the column lists.**
    Every column you list must exist.
    Columns you leave out are ignored.
    Leave out identifiers (customer numbers, names) and anything only known after the outcome you are predicting.
-5. **Run it once with a small `MAX_ROWS`** to check that it works end to end.
-   Then set it to `None` for the real run.
-6. **Check before you trust it.**
-   Ask your AI assistant to follow `ai/skills/check-data.md` on the data first, then `ai/skills/review-analysis.md` on the finished notebook (see [ai/README.md](../ai/README.md)).
-   Compare every score with the baseline row.
+5. **Choose the split before you explore.**
+   If you will predict future cases, train on past records and test on later ones.
+   If you will predict for new people or sites, keep their records together at every split.
+   Check the [validation plan](../ai/skills/plan-validation.md) and adapt the copied code if its split differs.
+   For a descriptive question, use `01-data-wrangling/explore_table` directly.
+   For prediction, give that template a file of training rows only.
+6. **Check before fitting.**
+   Follow the [data checks](../ai/skills/check-data.md) and agree on any exclusions.
+   For a practice run, use separate practice records.
+   A smaller row limit can still expose test answers.
+7. **Compare and report.**
+   Choose settings on validation rows and use the test set once.
+   Run the [saved project checks](commands.md#check-a-saved-project-run) and [review the evidence](../ai/skills/review-analysis.md).
+   Report the baseline, uncertainty, and where the answer may fail.
 
 Take care with personal data.
 Keep it out of the repository.

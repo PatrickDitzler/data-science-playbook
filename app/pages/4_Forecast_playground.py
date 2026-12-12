@@ -47,7 +47,7 @@ with controls():
         series = series.groupby(series.index.year).sum()
         period, holdout, trend_kind = None, 3, "linear"
 
-    # Hold back the end of the series. The methods never see it, so the test is fair.
+    # These periods become validation data if a reader uses the sliders to choose a method.
     train, test = series.iloc[:-holdout], series.iloc[-holdout:]
 
     # A window longer than the training values has nothing to average, so it is cut.
@@ -108,12 +108,13 @@ with results():
     st.dataframe(scores.round(2), width="stretch")
     best = scores["MAE"].idxmin()
     st.caption(
-        "MAE and RMSE are the typical miss in thousand passengers. MAPE is the typical miss as a "
-        "percentage. Lower is better."
+        "MAE is the average size of a miss, in thousands of passengers. RMSE gives large "
+        "misses more weight. MAPE averages the percentage misses. Lower is better."
     )
     st.markdown(
-        f"In plain words: **{best}** did best here. It was typically off by about "
-        f"{scores.loc[best, 'MAPE %']:.0f}% over the last {holdout} values."
+        f"In plain words: **{best}** had the lowest MAE here. It missed by about "
+        f"{scores.loc[best, 'MAE'] * 1_000:,.0f} passengers on average over the last "
+        f"{holdout} values."
     )
     st.caption(
         "The naive rows repeat a past value. A method that cannot beat them is not "

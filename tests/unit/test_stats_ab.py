@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from dskit.stats import ab
@@ -22,6 +23,47 @@ def test_two_proportion_p_matches_a_chi_square_test():
     expected = chi2_contingency(table, correction=False).pvalue
     assert ab.two_proportion_p(120, 1000, 150, 1000) == pytest.approx(expected)
     assert ab.two_proportion_p(0, 10, 0, 10) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    "successes,total",
+    [(12, 10), (-1, 10), (0, 0), (1.5, 10), (1, 4.5), (np.nan, 10), (1, np.inf)],
+)
+def test_proportions_reject_invalid_counts_in_any_group(successes, total):
+    with pytest.raises(ValueError, match="whole counts"):
+        ab.two_proportion_p(4, 10, [3, successes], [10, total])
+
+
+def test_assignments_preserve_control_order_and_check_missingness_by_arm():
+    visits = pd.DataFrame({"arm": list("ABAB"), "clicked": [0, 1, 1, 1]})
+    table, split_p = ab.check_assignments(visits, "arm", "clicked", "B", "A")
+    assert table.index.tolist() == ["B", "A"]
+    assert table["rate"].tolist() == [1.0, 0.5]
+    assert split_p == 1.0
+    boolean_arms = visits.assign(arm=visits["arm"].eq("B"))
+    table, _ = ab.check_assignments(boolean_arms, "arm", "clicked", True, False)
+    assert table["rate"].tolist() == [1.0, 0.5]
+    visits["clicked"] = [np.nan, 1, 1, np.nan]
+    with pytest.raises(ValueError, match="A: 1 of 2, B: 1 of 2"):
+        ab.check_assignments(visits, "arm", "clicked", "A", "B")
+
+
+def test_assignments_reject_invalid_groups_duplicate_visitors_and_failed_split():
+    visits = pd.DataFrame({"arm": list("AB"), "clicked": [0, 1], "visitor": [1, 1]})
+    with pytest.raises(ValueError, match="distinct"):
+        ab.check_assignments(visits, "arm", "clicked", "A", "A")
+    with pytest.raises(ValueError, match="repeated"):
+        ab.check_assignments(visits, "arm", "clicked", "A", "B", visitor_id="visitor")
+    for bad in ("C", None):
+        with pytest.raises(ValueError, match="unexpected"):
+            ab.check_assignments(visits.assign(arm=["A", bad]), "arm", "clicked", "A", "B")
+    with pytest.raises(ValueError, match="no visitors"):
+        ab.check_assignments(visits.head(1), "arm", "clicked", "A", "B")
+    with pytest.raises(ValueError, match="0 and 1"):
+        ab.check_assignments(visits.assign(clicked=[0, 2]), "arm", "clicked", "A", "B")
+    imbalanced = pd.DataFrame({"arm": ["A"] * 100 + ["B"], "clicked": 0})
+    with pytest.raises(ValueError, match="Split check failed"):
+        ab.check_assignments(imbalanced, "arm", "clicked", "A", "B")
 
 
 def test_peeking_raises_false_alarms_and_one_look_does_not():
@@ -47,6 +89,8 @@ def test_detectable_lift_stops_when_no_lift_fits_below_100_percent():
         (lambda: ab.sample_size(1.2, 0.01), "baseline"),
         (lambda: ab.sample_size(0.1, 0.01, alpha=1.5), "alpha"),
         (lambda: ab.sample_size(0.1, 0.01, power=0), "power"),
+        (lambda: ab.sample_size(0.1, 0), "nonzero lift"),
+        (lambda: ab.sample_size(0.1, 0.01, power=0.01), "power above alpha"),
         (lambda: ab.detectable_lift(1.5, 100), "baseline"),
         (lambda: ab.detectable_lift(0.1, 0), "n_per_group"),
         (lambda: ab.detectable_lift(0.1, 100, ratio=0), "ratio"),

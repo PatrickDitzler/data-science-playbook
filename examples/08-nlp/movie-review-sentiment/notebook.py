@@ -345,8 +345,8 @@ refit_and_test["TF-IDF + logistic regression"] = lambda: tfidf_on_all_training()
 # first half drags, but..."), and phrasing that a bag of words misses.
 #
 # It was trained on single sentences from movie reviews, not on this dataset. So this
-# is a zero-shot test: the model never saw an example from this data. So the
-# training reviews are as new to it as the test reviews, and it joins the comparison on
+# comparison uses no further training on these reviews. The model's earlier exposure
+# to individual texts is unknown. It joins the comparison on
 # validation. To save time, it runs on 1,000 validation reviews, half positive and half
 # negative. Long reviews are cut at the model's limit of 512 word pieces. FAST mode skips
 # this step because it needs the model download.
@@ -668,7 +668,9 @@ plt.show()
 #   **90.6%**, the best of the classic models, so it is
 #   the one chosen. Refit on all 25,000 training reviews and scored once on the 25,000
 #   test reviews, it gets **90.4%** right, against 50% for a coin flip. So it sorts about
-#   9 reviews in 10 correctly, and it is cheap and hard to beat.
+#   9 reviews in 10 correctly. Some validation and test reviews exactly repeat training
+#   text. See the README for the overlap counts. This does not measure accuracy on
+#   entirely new text.
 # * **The simpler bag-of-words models do a little worse on validation.** The scores are
 #   87.6% for scikit-learn's perceptron,
 #   86.5% for NLTK's Naive Bayes,
@@ -678,9 +680,8 @@ plt.show()
 # * **The zero-shot transformer only ties the best classic model here.** On the same
 #   1,000 validation reviews, DistilBERT scores
 #   **89.3%** against
-#   89.1% for TF-IDF. That gap is too small to matter on 1,000 reviews. It is also far slower
-#   per review, and its speed depends a lot on the computer. It never saw IMDB, reads only
-#   the start of a long review, and learned from single sentences.
+#   89.1% for TF-IDF. Two more correct predictions leave the ranking uncertain.
+#   DistilBERT reads only the start of long reviews and takes longer per review here.
 # * **Fine-tuning reaches about the same level as TF-IDF.** This is an outside reference,
 #   not part of the validation comparison. The fine-tuning example trains DistilBERT on
 #   4,000 IMDb reviews and scores **91.2%** on its own 1,000 test reviews. On those same

@@ -67,6 +67,15 @@ with controls():
         f"held-out reviews it is right {model.test_accuracy_:.0%} of the time. Always "
         f"guessing the more common label would be right {model.baseline_accuracy_:.0%} of the time."
     )
+    if model.practice_split_:
+        st.caption("The shared sample has only test rows. This random split is for practice only.")
+    else:
+        st.caption("The training and test rows keep their original assignments.")
+    if model.repeated_reviews_:
+        st.caption(
+            f"{model.repeated_reviews_:,} test reviews exactly match training text. "
+            "The score may differ on entirely new text."
+        )
 
 if not text.strip():
     st.info("Type a review to score it.")

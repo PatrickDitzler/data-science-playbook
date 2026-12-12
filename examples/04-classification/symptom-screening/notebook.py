@@ -179,7 +179,7 @@ print(f"{len(covid):,} tests after cleaning")
 # back the last 20% as the test set. The cuts fall between
 # days, so no day is split. The test set plays no part in training or in any choice.
 # Every model below is scored on the validation weeks.
-# Only the last section scores a model on the test weeks, once, for the chosen screen.
+# Score the chosen screen once before comparing the weeks and the random split.
 
 # %%
 features = symptom_cols + ["Sex", "Sex_unknown", "Known_contact"]
@@ -195,28 +195,11 @@ x_train, y_train = parts["train"][features], parts["train"]["Corona"]
 x_val, y_val = parts["validation"][features], parts["validation"]["Corona"]
 x_test, y_test = parts["test"][features], parts["test"]["Corona"]
 
-print(f"positive share, all tests: {covid['Corona'].mean():.1%}")
-positives = covid[covid["Corona"] == 1]
-pd.DataFrame(
-    {
-        name: {
-            "first date": part["Test_date"].min().strftime("%d %b"),
-            "last date": part["Test_date"].max().strftime("%d %b"),
-            "tests": len(part),
-            "positive share": round(part["Corona"].mean(), 4),
-            "positives with any symptom": round(
-                positives.loc[positives["period"] == name, symptom_cols].max(axis=1).mean(), 4
-            ),
-        }
-        for name, part in parts.items()
-    }
-).T
-
 # %% [markdown]
-# The validation and test weeks have a lower positive share than the training weeks.
-# Fewer of their positives report any symptom, which suggests symptoms were recorded
-# less fully for later tests. A model learns from the training weeks, so expect it to
-# do worse on later weeks than a random split would suggest.
+# The original run displayed the later weeks here. The comparison now follows the
+# final score, so readers can make choices before looking at test outcomes.
+# The archived scores come from that earlier run. Only validation costs select
+# the screen, but this is a retrospective exercise.
 
 # %% [markdown]
 # ## Explore the training weeks
@@ -378,52 +361,6 @@ print(
 print(f"missed positives with no known exposure:   {(missed['Known_contact'] == 0).mean():.1%}")
 
 # %% [markdown]
-# ### What a random split would have shown
-#
-# Many tutorials split rows at random instead of by date. Train the same weighted
-# network that way and score it on its own random 20% of tests. Then compare it with
-# the weighted network above on the validation weeks, the weeks right after its
-# training weeks.
-
-# %%
-x_rest, x_test_random, y_rest, y_test_random = train_test_split(
-    covid[features],
-    covid["Corona"],
-    test_size=0.2,
-    stratify=covid["Corona"],
-    random_state=settings.SEED,
-)
-x_train_random, x_val_random, y_train_random, y_val_random = train_test_split(
-    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=settings.SEED
-)
-set_seed(settings.SEED)
-random_model = build_dense_classifier(num_features, hidden=(128,), name="random_split")
-random_model.fit(
-    x_train_random, y_train_random,
-    validation_data=(x_val_random, y_val_random),
-    epochs=settings.pick(2, 20),
-    batch_size=64,
-    class_weight=balanced_class_weights(y_train_random.astype(int)),
-    callbacks=[early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)],
-    verbose=0,
-)  # fmt: skip
-y_predicted_random = (predict_proba(random_model, x_test_random) >= 0.5).astype(int)
-pd.DataFrame(
-    {
-        "random split (random hold-out)": {
-            "scored rows": len(y_test_random),
-            "positive share": y_test_random.mean(),
-            **screening_metrics(y_test_random, y_predicted_random),
-        },
-        "date split (validation weeks)": {
-            "scored rows": len(y_val),
-            "positive share": y_val.mean(),
-            **screening_metrics(y_val, y_predicted_weighted),
-        },
-    }
-).T
-
-# %% [markdown]
 # ## Choose the threshold from a cost
 #
 # The 0.5 cut-off is a default, not a choice. Say instead what each error costs. Here
@@ -568,6 +505,77 @@ chosen_source = screens[chosen_screen][0]
 if chosen_source in test_proba:
     print(f"chosen screen, test ROC AUC: {safe_auc(y_test, test_proba[chosen_source]):.4f}")
 test_comparison
+
+# %% [markdown]
+# ## Check how the weeks differ after the final score
+#
+# Fewer positives report symptoms in later weeks. A change in reporting could
+# explain part of the drop in recall. The random split below mixes dates, so
+# its training data includes information from the later weeks.
+
+# %%
+print(f"positive share, all tests: {covid['Corona'].mean():.1%}")
+positives = covid[covid["Corona"] == 1]
+pd.DataFrame(
+    {
+        name: {
+            "first date": part["Test_date"].min().strftime("%d %b"),
+            "last date": part["Test_date"].max().strftime("%d %b"),
+            "tests": len(part),
+            "positive share": round(part["Corona"].mean(), 4),
+            "positives with any symptom": round(
+                positives.loc[positives["period"] == name, symptom_cols].max(axis=1).mean(), 4
+            ),
+        }
+        for name, part in parts.items()
+    }
+).T
+
+# %% [markdown]
+# ### What a random split would have shown
+#
+# Many tutorials split rows at random instead of by date. Train the same weighted
+# network that way and score it on its own random 20% of tests. Then compare it with
+# the weighted network above on the validation weeks, the weeks right after its
+# training weeks.
+
+# %%
+x_rest, x_test_random, y_rest, y_test_random = train_test_split(
+    covid[features],
+    covid["Corona"],
+    test_size=0.2,
+    stratify=covid["Corona"],
+    random_state=settings.SEED,
+)
+x_train_random, x_val_random, y_train_random, y_val_random = train_test_split(
+    x_rest, y_rest, test_size=0.2, stratify=y_rest, random_state=settings.SEED
+)
+set_seed(settings.SEED)
+random_model = build_dense_classifier(num_features, hidden=(128,), name="random_split")
+random_model.fit(
+    x_train_random, y_train_random,
+    validation_data=(x_val_random, y_val_random),
+    epochs=settings.pick(2, 20),
+    batch_size=64,
+    class_weight=balanced_class_weights(y_train_random.astype(int)),
+    callbacks=[early_stopping(monitor="val_loss", patience=5, restore_best_weights=True)],
+    verbose=0,
+)  # fmt: skip
+y_predicted_random = (predict_proba(random_model, x_test_random) >= 0.5).astype(int)
+pd.DataFrame(
+    {
+        "random split (random hold-out)": {
+            "scored rows": len(y_test_random),
+            "positive share": y_test_random.mean(),
+            **screening_metrics(y_test_random, y_predicted_random),
+        },
+        "date split (validation weeks)": {
+            "scored rows": len(y_val),
+            "positive share": y_val.mean(),
+            **screening_metrics(y_val, y_predicted_weighted),
+        },
+    }
+).T
 
 # %% [markdown]
 # ## Findings

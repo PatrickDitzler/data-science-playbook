@@ -43,6 +43,55 @@ def test_measurements_are_repeatable():
     assert first.equals(second)
 
 
+@pytest.mark.parametrize("hold_back", [0, -1, 2, 3, 0.5])
+def test_holdout_requires_training_and_check_rows(hold_back):
+    with pytest.raises(ValueError, match="HOLD_BACK"):
+        pinn.holdout_index([0, 1, 2], hold_back, 3)
+
+
+def test_holdout_keeps_times_together_and_checks_horizon():
+    assert pinn.holdout_index([0, 1, 2, 2], 2, 3) == 2
+    with pytest.raises(ValueError, match="same time"):
+        pinn.holdout_index([0, 1, 2, 2], 1, 3)
+    with pytest.raises(ValueError, match="T_MAX"):
+        pinn.holdout_index([0, 1, 2], 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"unknowns": {"friction": 1.0}}, "cannot learn"),
+        (
+            {
+                "equation": pinn.oscillator_equation(),
+                "unknowns": {"friction": 1.0},
+                "physics_weight": 0,
+            },
+            "cannot learn",
+        ),
+        ({"physics_weight": -1}, "physics_weight"),
+        ({"physics_weight": np.nan}, "physics_weight"),
+        ({"steps": 0}, "whole step"),
+        ({"learning_rate": 0}, "learning rate"),
+        ({"t_max": 0.5}, "t_max"),
+    ],
+)
+def test_bad_fit_settings_fail_before_training(monkeypatch, options, message):
+    monkeypatch.setattr(pinn, "_Network", lambda *args: pytest.fail("unexpected network"))
+    with pytest.raises(ValueError, match=message):
+        pinn.fit([0, 1], [1, 0], **options)
+
+
+@pytest.mark.parametrize(
+    ("times", "values"),
+    [([], []), ([0, 0], [1, 2]), ([0, 1], [1]), ([0, 1], [1, np.nan]), ([[0, 1]], [[1, 2]])],
+)
+def test_bad_measurements_fail_before_training(monkeypatch, times, values):
+    monkeypatch.setattr(pinn, "_Network", lambda *args: pytest.fail("unexpected network"))
+    with pytest.raises(ValueError):
+        pinn.fit(times, values)
+
+
 def test_physics_keeps_the_curve_closer_beyond_the_data():
     data = pinn.measurements()
     grid = np.linspace(0, 1, 200)

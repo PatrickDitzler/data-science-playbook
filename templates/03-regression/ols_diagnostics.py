@@ -51,6 +51,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/03-regression/credit-balance-diagnostics/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -86,6 +89,7 @@ from sklearn.model_selection import KFold, train_test_split
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.eda.plots import correlation_heatmap
 from dskit.tabular.diagnostics import (
     iqr_outliers,
@@ -98,6 +102,7 @@ from dskit.tabular.diagnostics import (
 from dskit.tabular.metrics import regression_report
 
 df = load_table(CONFIG["DATA"])
+check_model_table(df, CONFIG)
 columns = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + [CONFIG["TARGET"]]
 bad_names = [name for name in columns if not name.isidentifier() or keyword.iskeyword(name)]
 if bad_names:

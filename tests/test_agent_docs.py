@@ -16,8 +16,21 @@ AGENTS_DIR = AI / "agents"
 SKILLS_DIR = AI / "skills"
 PITFALLS = ROOT / "docs" / "pitfalls.md"
 
-SKILLS = {"start-project", "check-data", "review-analysis", "explain-results", "write-clearly"}
-REVIEWERS = {"leakage-auditor", "fit-auditor", "evaluation-skeptic", "stats-skeptic"}
+SKILLS = {
+    "start-project",
+    "plan-validation",
+    "check-data",
+    "review-analysis",
+    "explain-results",
+    "write-clearly",
+}
+REVIEWERS = {
+    "evidence-auditor",
+    "leakage-auditor",
+    "fit-auditor",
+    "evaluation-skeptic",
+    "stats-skeptic",
+}
 LOCAL_HEADINGS = [
     "Use this when",
     "Your data needs",
@@ -201,7 +214,7 @@ def test_references_exist(path):
     for task in re.findall(r"uv run poe ([a-z-]+)", text):
         assert task in poe_tasks, f"{relative(path)}: no poe task {task!r}"
     for command in re.findall(r"uv run dskit ([a-z]+)", text):
-        assert command in {"new", "list", "find", "run", "doctor"}, (
+        assert command in {"new", "list", "find", "run", "status", "doctor"}, (
             f"{relative(path)}: no dskit command {command!r}"
         )
     for tool in re.findall(r"uv run (?:--[a-z-]+ \S+ )*([a-z][\w-]*)", text):

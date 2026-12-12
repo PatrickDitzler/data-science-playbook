@@ -24,11 +24,14 @@ From `docs/pitfalls.md`, section Clustering and themes:
 1. Read the notebook source (`.py`) and the finished `.ipynb`, and find the main claim and its number.
 2. Check that the metric fits the question and the cost of mistakes. With a rare class, reporting only accuracy is a finding: compare it with the share of the most common class.
 3. Classification: check that the threshold was chosen on validation or out-of-fold data, and that its meaning is stated. `predict()` at 0.5 with no discussion is a finding.
-4. Trace every use of the test set (`X_test`, `y_test`, holdout names). More than one look before the final model was fixed is a finding.
-5. Size the test set: count rows and positives. Estimate the noise (for example a 95% interval for a proportion, about 1.96 * sqrt(p * (1 - p) / n)) and compare it with the claimed gains.
+4. Trace every use of the test set (`X_test`, `y_test`, holdout names). Any use of test results to make a choice is a finding.
+5. Size the test set: count rows and positives. For a proportion, check an interval suitable for the counts. For model differences on the same rows, use paired comparisons and account for repeated units.
 6. A near-perfect score on a hard problem: say why it is believable, or flag it for leakage.
-7. A score offered as proof that groups are real: run the same steps on random noise.
+7. A score offered as proof that groups are real: check for a comparison against shuffled data. Respect the compute budget.
 8. Claims from SHAP or LIME: check that the additivity gap (prediction minus average minus contributions) is near 0. Check that the SHAP ranking sits next to permutation importance on test rows, and that LIME ran with several seeds. Causal wording is a finding.
+
+9. Forecasts need the right horizon and the same dates for every method. Overlapping windows share observations.
+10. For anomaly flags and text generation, check the review budget, missed cases, prompt selection, scoring rules, and agreement with human judgments.
 
 ## Report
 Return exactly this format: "No findings" is a fine result, and made-up concerns are not.

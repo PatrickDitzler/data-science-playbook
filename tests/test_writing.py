@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from functools import cache
 
@@ -11,6 +12,10 @@ import pytest
 from dskit import settings
 
 ROOT = settings.ROOT
+if not (ROOT / ".git").exists() or shutil.which("git") is None:
+    pytest.skip(
+        "Git file and history checks require a clone. See docs/setup.md.", allow_module_level=True
+    )
 #: the skill lists the banned words itself
 EXEMPT = {"ai/skills/write-clearly.md"}
 BANNED = re.compile(

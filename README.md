@@ -1,40 +1,43 @@
 # Data Science Playbook
 
-You have a question and a table of data.
-This playbook shows how to get an answer and how to tell whether to trust it.
+Start with a question, follow a worked example from the question to the evidence, or copy a template for your own data.
+You can read the saved notebooks on GitHub without installing Python.
+A [notebook](docs/glossary.md#tools-and-set-up) puts the explanation, code, and output together.
 
-It has four parts:
+## Choose a starting point
+
+| I want to | Start here |
+|---|---|
+| Learn how to read a table | [Check what's recorded in a student table](templates/01-data-wrangling/explore_table.ipynb) |
+| See a complete analysis | [Can earlier grades flag students who might need help?](examples/03-regression/early-warning-grades/) |
+| Explore my own file | [Make a first project](#make-a-first-project) |
+| Choose a method | [Find a template by question](docs/index.md#find-a-template-by-question) |
+| Check a model or study | [Audit the evidence](ai/skills/review-analysis.md) and [look for pitfalls](docs/pitfalls.md) |
+| Work with an AI assistant | [Give it a goal and limits](#work-with-an-ai-assistant) |
+
+For a first read, look for the question, the rows used to answer it, and what the author compared against.
+For example, [forecasting with features](examples/07-time-series/forecast-with-features/) shows when a more complex model loses to a simple rule.
+The [glossary](docs/glossary.md) explains the terms as you go.
+
+## If you already work with data
+
+Browse the [method index](docs/index.md), [shared Python helpers](src/dskit/), [data sources](docs/data-sources.md), and [tests](tests/).
+Use the [decision brief](templates/decision_brief.md) to agree on the population, split, baseline, metric, and decision rule before modeling.
+Read the [validation pitfalls](docs/pitfalls.md) before adapting a random split to repeated observations or time series.
 
 - 36 worked examples.
-  Most use real data, and a few teaching examples use simulated data and say so.
-  Each one starts with a real question and ends by saying what the result means.
-  One exception: the [feedback context pipeline](examples/13-experimental/feedback-context-pipeline/) is an experiment and a work in progress, built on invented data, and it may change without notice.
-- 34 templates.
-  Copy one, point it at your own data, and change one settings cell.
-- An app where you can try a technique and watch what changes.
-  For example, move the cut-off for a prediction and count how many cases you miss.
-- Guides for AI assistants.
-  Rules and reviewers that check an analysis for common mistakes.
-
-To begin, read the [blood pressure survey](examples/02-statistics/blood-pressure-survey/).
-It goes from a question to a checked answer, and you can read it on GitHub without installing anything.
-
-## Who it is for
-
-It is for anyone who can open a spreadsheet and wants to answer questions with data.
-You do not need to know Python to read the examples.
-To run them, you type a few commands in a [terminal](docs/glossary.md#tools-and-set-up), the window where you type commands.
-The steps below show how.
-
-Data science uses many acronyms and special terms.
-The [glossary](docs/glossary.md) explains each one in plain words.
+  Most use real data, and the simulated examples identify their inputs.
+  The [feedback context pipeline](examples/13-experimental/feedback-context-pipeline/) is an experiment and a work in progress on invented data that may change without notice.
+- 35 templates.
+  Each has a Python source file and a notebook with saved output.
+  Some are recipes to adapt, and others run on your data by changing one settings cell.
 
 ## Set it up
 
 1. Get the code.
    On the GitHub page, click **Code**, then **Download ZIP**, and unzip it.
    Or, if you have git, run `git clone https://github.com/PatrickDitzler/data-science-playbook.git`.
-2. Open a terminal in that folder.
+2. Open a [terminal](docs/glossary.md#tools-and-set-up), a window for typing commands, in the folder containing the setup scripts.
    * Windows: open the folder in File Explorer, click the address bar, type `powershell`, and press Enter.
    * macOS: right-click the folder in Finder and choose **New Terminal at Folder**.
    * Linux: right-click inside the folder and choose **Open in Terminal**.
@@ -53,25 +56,54 @@ The [glossary](docs/glossary.md) explains each one in plain words.
    ```
 
 The script asks before it installs [uv](docs/glossary.md#tools-and-set-up), a tool that installs Python and libraries.
-Then it sets up Python, installs every library into a folder inside the project, checks the result, and prints the next steps.
-The first run takes 5 to 10 minutes and needs under 1 GB.
+Then it sets up Python, installs the standard libraries into a folder inside the project, checks the result, and prints the next steps.
+For neural networks or installation problems, see [setup details](docs/setup.md).
 If the script installed uv, open a new terminal in the folder before the next steps.
 
-## What to do next
+## Make a first project
 
-1. Read a worked example.
-   Open a `notebook.ipynb` in `examples/` on GitHub, or in VS Code with the Jupyter extension.
-   After the blood pressure survey, try [income threshold](examples/04-classification/income-threshold/notebook.ipynb).
-2. Open the app in your browser with `uv run poe app`.
-   [`poe`](docs/glossary.md#tools-and-set-up) runs the project's saved commands, and `uv run` runs them with the project's Python.
-   Stop it with Ctrl+C.
-3. Start your own project from a template.
-   Try `uv run dskit find forecast` to search templates and worked examples, or `uv run dskit list` for all templates.
-   Then `uv run dskit new 04-classification/binary_classification my-project` copies one into the projects folder.
-   Its README says what to change.
-   Git ignores that folder, so [where your own work lives](docs/templates.md#where-your-own-work-lives) says how to keep it safe.
-4. If something is wrong, run `uv run poe doctor`.
-   It says what is missing and how to fix it.
+Try this offline after setup.
+The practice question is whether every student row has a recorded number of absences.
+You are deciding whether to ask the data provider about missing entries.
+Run these commands in the playbook folder.
+
+```shell
+uv run dskit new 01-data-wrangling/explore_table attendance
+uv run dskit run projects/attendance/explore_table.py
+uv run dskit status projects/attendance/explore_table.py
+```
+
+Open `projects/attendance/explore_table.ipynb` in a notebook viewer such as VS Code with the Jupyter extension.
+You can also [read the same demonstration on GitHub](templates/01-data-wrangling/explore_table.ipynb).
+Look for `absences` in the first table.
+All 395 practice rows have a value, so there are no blanks to ask about.
+That does not tell you whether every absence was recorded correctly.
+
+For your own question, fill in the copied `decision_brief.md` before opening the data.
+Edit the settings called `CONFIG` in the copied `.py` file.
+Set `DATA` to your file path, then run the last two commands again.
+For a prediction project, [set aside test rows first](docs/templates.md#bring-your-own-data).
+Git ignores `projects/`, so [back up your work privately](docs/templates.md#where-your-own-work-lives).
+
+To find another project, try `uv run dskit find forecast` or `uv run dskit list`.
+To explore interactively, run `uv run poe app` and stop it with Ctrl+C.
+If setup fails, run `uv run poe doctor` for the next step.
+
+## Work with an AI assistant
+
+Open this folder in your assistant and adapt this request.
+
+> Read `AGENTS.md` and follow `ai/skills/start-project.md`.
+> Our support lead needs to decide whether the queue needs more weekend coverage.
+> Each row is a ticket. We have opening and first reply times.
+> Help me define what counts as a late reply before reading any records.
+> Check data quality, including tickets still waiting for a reply.
+> Keep the records private. Ask before removing any data.
+> Show the counts behind each comparison, what could change the answer, and which checks you could not complete.
+
+Ask for a [review of the finished notebook](ai/skills/review-analysis.md) before acting.
+Check the cited cells yourself.
+A successful run shows that the code ran, and the review should explain whether the evidence answers your question.
 
 ## What is where
 

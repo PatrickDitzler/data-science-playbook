@@ -21,6 +21,24 @@ from sklearn.metrics import average_precision_score
 from dskit import settings
 
 
+def anomaly_inputs(
+    frame: pd.DataFrame, ignore: list[str], check_column: str | None, check_value
+) -> tuple[pd.DataFrame, np.ndarray | None]:
+    """Keep check labels out of the inputs even when the user leaves them out of IGNORE."""
+    if (check_column is None) != (check_value is None):
+        raise ValueError("Set CHECK_COLUMN and CHECK_VALUE together, or set both to None.")
+    excluded = set(ignore)
+    labels = None
+    if check_column is not None:
+        if check_column not in frame or frame[check_column].isna().any():
+            raise ValueError(
+                "CHECK_COLUMN is absent or incomplete. Check the labels before scoring."
+            )
+        labels = frame[check_column].eq(check_value).to_numpy(dtype=int)
+        excluded.add(check_column)
+    return frame.drop(columns=list(excluded)).select_dtypes("number"), labels
+
+
 def forest_scores(train, X=None, n_trees: int = 200, random_state: int = settings.SEED):
     """Fit an isolation forest on ``train`` and score ``X`` (``train`` itself if None).
 
@@ -61,6 +79,8 @@ def flag_top(scores, share: float) -> tuple[np.ndarray, float]:
     if not 0 < share < 1:
         raise ValueError(f"share is {share}; pass a share between 0 and 1, such as 0.01")
     scores = np.asarray(scores, dtype=float)
+    if scores.ndim != 1 or not scores.size or not np.isfinite(scores).all():
+        raise ValueError("Pass one finite score per row. Check for missing or infinite scores.")
     cutoff = float(np.quantile(scores, 1 - share))
     return scores >= cutoff, cutoff
 

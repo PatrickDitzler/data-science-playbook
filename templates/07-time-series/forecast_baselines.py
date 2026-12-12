@@ -21,10 +21,10 @@
 # first.
 #
 # The steps:
-# 1. Plot the series.
-# 2. Hold out the last periods (the
+# 1. Hold out the last periods (the
 #    [holdout](../../docs/glossary.md#splitting-and-validation)) as the test. Leave
 #    them alone until the end.
+# 2. Plot the earlier periods to see the pattern.
 # 3. Pick a method by a
 #    [rolling origin](../../docs/glossary.md#splitting-and-validation) on the periods
 #    before the test: forecast from several earlier start points with each method.
@@ -86,7 +86,7 @@ from dskit.data import load_table
 from dskit.eda.plots import forecast_comparison_plot
 from dskit.timeseries.errors import accuracy_table
 from dskit.timeseries.smoothing import exponential_smoothing, flat_forecast, moving_average
-from dskit.timeseries.trend import check_periods, fit_trend, future_index
+from dskit.timeseries.trend import check_counts, check_periods, fit_trend, future_index
 
 pd.set_option("display.precision", 2)
 df = load_table(CONFIG["DATA"])
@@ -95,11 +95,25 @@ if not pd.api.types.is_numeric_dtype(df[CONFIG["TIME"]]):
 series = df.sort_values(CONFIG["TIME"]).set_index(CONFIG["TIME"])[CONFIG["VALUE"]].astype(float)
 # The methods need one row per period, evenly spaced, with no missing value.
 check_periods(series)
+check_counts(
+    HOLDOUT=CONFIG["HOLDOUT"], ORIGINS=CONFIG["ORIGINS"],
+    HORIZON=CONFIG["HORIZON"], MA_N=CONFIG["MA_N"],
+)  # fmt: skip
+if CONFIG["PERIOD"] is not None:
+    check_counts(PERIOD=CONFIG["PERIOD"])
+train_part = series.iloc[: -CONFIG["HOLDOUT"]]
+test_part = series.iloc[-CONFIG["HOLDOUT"] :]
+min_history = max(CONFIG["PERIOD"] or 0, CONFIG["MA_N"]) + 2
+if len(train_part) < min_history + CONFIG["HOLDOUT"]:
+    raise ValueError(
+        "There is too little history for both a practice forecast and a final test. "
+        "Use more data or shorten HOLDOUT."
+    )
 # The seasonal trend needs a PERIOD.
 trends = [kind for kind in CONFIG["TRENDS"] if kind != "seasonal" or CONFIG["PERIOD"]]
 print(f"{len(series)} periods, {series.index[0]} to {series.index[-1]}")
 
-ax = forecast_comparison_plot(series, {}, title=CONFIG["VALUE"])
+ax = forecast_comparison_plot(train_part, {}, title=f"{CONFIG['VALUE']} before the test")
 plt.show()
 
 
@@ -135,9 +149,6 @@ def forecasts_for(history, index):
 # You pick the method with the lowest mean RMSE over the origins.
 
 # %%
-train_part = series.iloc[: -CONFIG["HOLDOUT"]]
-test_part = series.iloc[-CONFIG["HOLDOUT"] :]
-min_history = max(CONFIG["PERIOD"] or 0, CONFIG["MA_N"]) + 2
 rolling_rows = {}
 for i in range(CONFIG["ORIGINS"], 0, -1):
     end = len(train_part) - i * CONFIG["HOLDOUT"]
@@ -146,8 +157,6 @@ for i in range(CONFIG["ORIGINS"], 0, -1):
     history, ahead_part = train_part.iloc[:end], train_part.iloc[end : end + CONFIG["HOLDOUT"]]
     origin_scores = accuracy_table(ahead_part, forecasts_for(history, ahead_part.index))
     rolling_rows[str(ahead_part.index[0])] = origin_scores["RMSE"]
-if not rolling_rows:
-    raise ValueError("No origin has enough history. Lower HOLDOUT or ORIGINS, or use more data.")
 rolling_rmse = pd.DataFrame(rolling_rows)  # one row per method, one column per origin
 rolling_rmse["mean"] = rolling_rmse.mean(axis=1)
 rolling_rmse = rolling_rmse.sort_values("mean")

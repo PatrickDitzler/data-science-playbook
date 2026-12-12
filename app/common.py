@@ -1,8 +1,7 @@
 """Shared helpers for the Streamlit pages: data loading and model training.
 
-Models use scikit-learn only, so the app runs on a free host without TensorFlow or
-PyTorch. Each one trains in seconds on first use, then Streamlit keeps it in memory
-(``st.cache_resource``) for every later visitor.
+Streamlit caches these scikit-learn models in memory after the first visit.
+Restart the app after downloading a dataset to use it for training.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ if str(ROOT / "src") not in sys.path:  # allow `streamlit run` without an instal
 from dskit import settings
 from dskit.data import load_dataset, registry
 from dskit.data.loaders import is_stand_in
+from dskit.data.validation import marked_split
 
 
 @st.cache_data(show_spinner=False)
@@ -39,7 +39,10 @@ def data_source(name: str) -> str:
     entry = registry.get(name)
     frame = dataset(name)
     rows = len(frame)
-    if not settings.FAST and entry.is_cached() and not is_stand_in(frame):
+    if frame.attrs.get("fallback"):
+        return f"Substitute data, {rows:,} rows, for practice only. Retry the download before reporting results."
+    # A later download does not change the data already in Streamlit's cache.
+    if not settings.FAST and not is_stand_in(frame) and not frame.attrs.get("shared_sample"):
         return f"Data: the full dataset, {rows:,} rows, saved on this computer in data/raw."
 
     # The shared sample can be the whole dataset, so it is not called small here.
@@ -49,11 +52,12 @@ def data_source(name: str) -> str:
             f"FAST mode uses {kind}, {rows:,} rows. These numbers only check that the code runs. "
             "Turn off FAST mode and restart the app to use the full data."
         )
-    how_to_get = (
-        "The full data may not be shared, so bring your own copy (see docs/data-sources.md)."
-        if entry.kind == "local"
-        else f"For the full data, run `{entry.how_to_get()}`."
-    )
+    if entry.is_cached():
+        how_to_get = "Restart the app to use the full data now on disk."
+    elif entry.kind == "local":
+        how_to_get = "Bring your own copy (see docs/data-sources.md), then restart the app."
+    else:
+        how_to_get = f"For the full data, run `{entry.how_to_get()}`, then restart the app."
     return f"Data: {kind}, {rows:,} rows. Use these numbers for practice only. {how_to_get}"
 
 
@@ -251,21 +255,31 @@ def clean_review(text: str) -> str:
     return LINE_BREAK_TAG.sub(" ", text).lower()
 
 
-def train_sentiment_model():
-    """Train and return TF-IDF plus logistic regression on movie reviews, a standard method.
+def split_reviews(reviews: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Keep official assignments intact and cap the app's workload on each side."""
+    if reviews.attrs.get("shared_sample"):
+        # The shipped practice sample contains only reviews marked test.
+        from sklearn.model_selection import train_test_split
 
-    A fifth of the reviews is held back to measure accuracy, which the page shows.
-    """
+        shuffled = reviews.sample(frac=1, random_state=settings.SEED)
+        return train_test_split(
+            shuffled, test_size=0.2, random_state=settings.SEED, stratify=shuffled["label"]
+        )
+    train, test = marked_split(reviews, "split")
+    return (
+        train.sample(n=min(len(train), 16_000), random_state=settings.SEED),
+        test.sample(n=min(len(test), 4_000), random_state=settings.SEED),
+    )
+
+
+def train_sentiment_model():
+    """Train the word model and measure accuracy and text overlap on the same test rows."""
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.linear_model import LogisticRegression
-    from sklearn.model_selection import train_test_split
     from sklearn.pipeline import Pipeline
 
     reviews = dataset("imdb_reviews")
-    reviews = reviews.sample(n=min(len(reviews), 20_000), random_state=settings.SEED)
-    train, test = train_test_split(
-        reviews, test_size=0.2, random_state=settings.SEED, stratify=reviews["label"]
-    )
+    train, test = split_reviews(reviews)
 
     model = Pipeline(
         [
@@ -283,6 +297,8 @@ def train_sentiment_model():
 
     model.n_reviews_ = len(train)  # the page says how many reviews the model learned from
     model.n_test_ = len(test)
+    model.practice_split_ = bool(reviews.attrs.get("shared_sample"))
+    model.repeated_reviews_ = int(test["text"].isin(train["text"]).sum())
     model.test_accuracy_ = model.score(test["text"].astype(str), test["label"].astype(int))
     # The baseline: always guess the label that is more common in the training reviews.
     model.baseline_accuracy_ = float((test["label"].astype(int) == common_label).mean())

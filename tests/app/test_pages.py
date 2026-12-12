@@ -296,6 +296,55 @@ def test_data_note_does_not_call_a_whole_dataset_small():
     assert "small" not in note
 
 
+def test_data_note_keeps_the_old_sample_label_after_a_download(monkeypatch):
+    import common
+
+    from dskit.data import loaders, registry
+
+    sample = loaders.load_dataset("imdb_reviews", fast=True)
+    assert sample.attrs["shared_sample"]
+    monkeypatch.setattr(settings, "FAST", False)
+    monkeypatch.setattr(common, "dataset", lambda name: sample)
+    monkeypatch.setattr(registry.Dataset, "is_cached", lambda self: True)
+    note = common.data_source("imdb_reviews")
+    assert "the shared sample" in note and "practice only" in note and "Restart" in note
+    assert "Data: the full dataset" not in note
+
+
+def test_substitute_data_is_never_reported_as_the_full_dataset(monkeypatch):
+    import common
+
+    substitute = pd.DataFrame({"text": ["a forum post"]})
+    substitute.attrs["fallback"] = True
+    monkeypatch.setattr(settings, "FAST", False)
+    monkeypatch.setattr(common, "dataset", lambda name: substitute)
+    assert "practice only" in common.data_source("customer_feedback")
+
+
+def test_sentiment_split_keeps_official_assignments_and_caps_each_pool():
+    import common
+
+    reviews = pd.DataFrame({"split": ["train"] * 16_005 + ["test"] * 4_005})
+    train, test = common.split_reviews(reviews)
+    assert len(train) == 16_000 and train["split"].eq("train").all()
+    assert len(test) == 4_000 and test["split"].eq("test").all()
+    again_train, again_test = common.split_reviews(reviews)
+    assert train.equals(again_train) and test.equals(again_test)
+    with pytest.raises(ValueError, match="SPLIT_COLUMN"):
+        common.split_reviews(test)
+
+
+def test_sentiment_split_uses_the_bundled_test_only_file_for_practice():
+    import common
+
+    reviews = common.dataset("imdb_reviews")
+    assert reviews.attrs["shared_sample"] and set(reviews["split"]) == {"test"}
+    train, test = common.split_reviews(reviews)
+    assert not train.index.intersection(test.index).size
+    assert len(train) + len(test) == len(reviews)
+    assert set(train["label"]) == set(test["label"]) == {0, 1}
+
+
 def test_fetch_hint_names_the_extra_the_download_needs(monkeypatch):
     import importlib.util
 
@@ -336,6 +385,7 @@ def test_sentiment():
     app.text_area[0].set_value("awful boring waste, the worst").run()
     assert app.metric[0].value == "negative"
     assert "held-out reviews" in texts(app)
+    assert "random split is for practice only" in texts(app)
     assert "Always guessing the more common label would be right" in texts(app)  # the baseline
 
 

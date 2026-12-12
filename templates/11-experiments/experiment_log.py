@@ -38,6 +38,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/11-experiments/experiment-log/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -98,12 +101,14 @@ from sklearn.model_selection import train_test_split
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.experiments import ExperimentLog, best_of_many
 from dskit.tabular.model_selection import classifiers
 from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 pd.set_option("display.precision", 3)
-df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TARGET"]])
+df = load_table(CONFIG["DATA"])
+check_model_table(df, CONFIG)
 X = df[CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]]
 y = (df[CONFIG["TARGET"]] == CONFIG["POSITIVE_LABEL"]).astype(int)
 

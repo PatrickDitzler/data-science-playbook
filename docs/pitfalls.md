@@ -266,9 +266,8 @@ A last line, "In this repo", names the code and the reviewer for that entry, so 
 - **Why it hurts:** groups that change between reruns are not real enough to act on.
 - **How to spot it:** one run, one seed, no agreement score between runs.
 - **How to fix it:** report [cluster stability](glossary.md#patterns-time-and-text), the [adjusted Rand index](glossary.md#patterns-time-and-text) (agreement between two groupings) across reruns on a random 90% of the rows, each with a new seed.
-  Stability below about 0.8 means the groups change too much between runs, so don't act on them.
-  A score above 0.8 is not proof either.
-  Shuffled columns with no real groups can also score high.
+  Decide how much change is acceptable for the intended use.
+  Compare with shuffled columns, which can also score high, and check whether the groups recur on fresh data.
 - **In this repo:** `stability` reports this score.
   The `fit-auditor` reviewer checks for this.
 

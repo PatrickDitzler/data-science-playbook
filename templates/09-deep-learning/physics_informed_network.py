@@ -23,13 +23,14 @@
 # Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
 # the top) and the `equation` function below it. Then run every cell from the top. The
 # demo uses ten simulated measurements of a swing slowed by friction.
+# The saved outputs come from the original simulation, before the new input checks.
 #
 # The steps:
-# 1. Train a plain [neural network](../../docs/glossary.md#patterns-time-and-text) and a
-#    PINN on your measurements.
-# 2. Hold back your last few measurements, train again, and score both on them. This is
-#    the honest check of a prediction past the data.
-# 3. Plot both curves up to `T_MAX` and print any unknown the PINN learned.
+# 1. Hold back the last few measurements before fitting either model.
+# 2. Compare a plain [neural network](../../docs/glossary.md#patterns-time-and-text)
+#    and a PINN on those later measurements.
+# 3. Fit both to all measurements, plot their curves up to `T_MAX`, and print the
+#    unknowns the PINN estimated.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/09-deep-learning/physics-informed-network/`.
@@ -57,7 +58,7 @@ CONFIG = {
     # How much obeying the equation counts against fitting the data. Try 1, 10, and 100.
     # Too low ignores the equation. Too high ignores the data.
     "PHYSICS_WEIGHT": 10.0,
-    # How many of the last measurements to keep back for the check in step 2.
+    # How many of the last measurements to keep back for the check.
     "HOLD_BACK": 3,
     # "auto" uses a GPU if PyTorch can, else the CPU. "cpu" or "gpu" forces one.
     # The DSKIT_DEVICE environment variable overrides it.
@@ -93,9 +94,12 @@ DEVICE = device.pick(CONFIG["DEVICE"], "torch")
 STEPS = settings.pick(300, 10_000)  # training steps (FAST mode uses 300)
 
 df = pinn.measurements() if CONFIG["DATA"] is None else load_table(CONFIG["DATA"])
-df = df.dropna(subset=[CONFIG["TIME"], CONFIG["VALUE"]]).sort_values(CONFIG["TIME"])
+if df[[CONFIG["TIME"], CONFIG["VALUE"]]].isna().any().any():
+    raise ValueError("Some measurements lack a time or value. Check those rows before fitting.")
+df = df.sort_values(CONFIG["TIME"])
 times = df[CONFIG["TIME"]].to_numpy()
 values = df[CONFIG["VALUE"]].to_numpy()
+n_seen = pinn.holdout_index(times, CONFIG["HOLD_BACK"], CONFIG["T_MAX"])
 print(f"{len(df)} measurements from {times.min():g} to {times.max():g}")
 
 # Both models share these settings. Only the PINN gets the equation and the unknowns.
@@ -115,10 +119,12 @@ pinn_fit = partial(
 # error is the root mean squared error
 # ([RMSE](../../docs/glossary.md#scores-for-predicting-numbers)): the typical size of a
 # miss. The first row is the simplest possible guess: it repeats the last measurement the
-# models saw. Trust a PINN here only if it clearly beats that row and the plain network.
+# models saw. Check that the PINN beats both this guess and the plain network.
+# If you try several physics weights, these rows become a
+# [validation set](../../docs/glossary.md#splitting-and-validation), the rows used to
+# choose settings. Save fresh measurements for the final test.
 
 # %%
-n_seen = len(times) - CONFIG["HOLD_BACK"]
 last_value_misses = values[n_seen - 1] - values[n_seen:]
 held_back_errors = {
     "repeat the last value": {

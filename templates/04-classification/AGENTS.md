@@ -37,4 +37,4 @@ Example: "Which customers are likely to file an insurance claim next year?"
 - [Test set reused for tuning](../../docs/pitfalls.md#test-set-reused-for-tuning)
 - [Scores that are too good to be true](../../docs/pitfalls.md#scores-that-are-too-good-to-be-true)
 - [Explanations read as causes](../../docs/pitfalls.md#explanations-read-as-causes): check additivity, permutation importance, and LIME stability.
-- Run `evaluation-skeptic` and `leakage-auditor`, or `review-analysis` for all four.
+- Run `evaluation-skeptic` and `leakage-auditor`, or `review-analysis` for all applicable checks.

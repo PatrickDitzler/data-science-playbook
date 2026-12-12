@@ -38,6 +38,9 @@
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/11-experiments/experiment-log/`, whose last tries tune a model the
 # same way.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -76,17 +79,21 @@ CONFIG = {
 
 # %%
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyClassifier
 from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import RandomizedSearchCV, cross_val_score, train_test_split
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.tabular.model_selection import classifiers
 from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 pd.set_option("display.precision", 4)
-df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TARGET"]])
+df = load_table(CONFIG["DATA"])
+check_model_table(df, CONFIG)
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 
@@ -116,13 +123,20 @@ def test_score(model):
 # %% [markdown]
 # ## Default settings first
 #
-# The default settings are the baseline for tuning. The spread between folds shows how
-# much a score moves by chance alone, from which rows land in which fold.
+# Start with a dummy model that gives every row the training class shares.
+# Then compare the default settings with the search. The spread shows how
+# much the score varies across folds. It is not a test of the gain.
 
 # %%
-default_scores = cross_val_score(
-    new_pipeline(), X_train, y_train, scoring=CONFIG["METRIC"], cv=n_folds
+dummy = DummyClassifier(strategy="prior").fit(X_train, y_train)
+dummy_scores = cross_val_score(
+    dummy, X_train, y_train, scoring=CONFIG["METRIC"], cv=n_folds, error_score="raise"
 )
+default_scores = cross_val_score(
+    new_pipeline(), X_train, y_train, scoring=CONFIG["METRIC"], cv=n_folds, error_score="raise"
+)
+if not np.isfinite([dummy_scores, default_scores]).all():
+    raise ValueError("Undefined score. Check that every fold has both classes.")
 print(f"default settings: {CONFIG['METRIC']} {default_scores.mean():.4f} "
       f"(fold spread, standard deviation {default_scores.std():.4f})")  # fmt: skip
 
@@ -141,9 +155,12 @@ search = RandomizedSearchCV(
     n_iter=settings.pick(3, CONFIG["N_TRIES"]),
     scoring=CONFIG["METRIC"],
     cv=n_folds,
+    error_score="raise",
     random_state=settings.SEED,
 )
 search.fit(X_train, y_train)
+if not np.isfinite(search.cv_results_["mean_test_score"]).all():
+    raise ValueError("A search score is undefined. Check the metric and folds.")
 
 
 def short_name(column):
@@ -174,7 +191,8 @@ plt.show()
 #
 # The tuned score is the best of many tries, so it is a little flattered (the
 # `11-experiments/experiment_log` template shows why). Compare the gain with the fold
-# spread of the default settings. A gain smaller than that spread is not worth trusting.
+# spread of the default settings as a rough check. The folds share training rows,
+# so the spread cannot establish whether the gain will hold on new data.
 
 # %%
 gain = search.best_score_ - default_scores.mean()
@@ -194,15 +212,17 @@ else:
 #
 # Fit the default model on all the training rows, and score both models on the test
 # rows. `search.best_estimator_` is already refit on all the training rows.
+# The saved demo retains the original default and tuned scores alongside
+# the dummy comparison added later on the same split.
 
 # %%
 default_model = new_pipeline().fit(X_train, y_train)
 scores = pd.DataFrame(
     {
-        "cross-validated": [default_scores.mean(), search.best_score_],
-        "test": [test_score(default_model), test_score(search.best_estimator_)],
+        "cross-validated": [dummy_scores.mean(), default_scores.mean(), search.best_score_],
+        "test": [test_score(dummy), test_score(default_model), test_score(search.best_estimator_)],
     },
-    index=pd.Index(["default settings", "tuned settings"], name=CONFIG["METRIC"]),
+    index=pd.Index(["dummy", "default settings", "tuned settings"], name=CONFIG["METRIC"]),
 )
 scores.loc["tuned minus default"] = scores.loc["tuned settings"] - scores.loc["default settings"]
 scores

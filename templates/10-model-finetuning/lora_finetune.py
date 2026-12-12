@@ -19,6 +19,10 @@
 # add-on, called an adapter, instead of changing the whole model. That keeps training
 # cheap and the saved file small.
 #
+# **Practice only.** The saved demo uses a new random split across IMDb partitions.
+# Its scores cannot be compared with an official test result. Set SPLIT_COLUMN
+# to respect an existing split. Keep related texts together in validation too.
+#
 # Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
 # the top), then run every cell from the top. Set `DATA`, `PROMPT_COLUMN`, and
 # `RESPONSE_COLUMN` first. The demo turns labeled movie reviews into pairs whose answer
@@ -39,6 +43,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/10-model-finetuning/lora-instruction-tuning/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -54,6 +61,10 @@ CONFIG = {
     # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
     # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "imdb_reviews",
+    # Column with train/test assignments. None requests a new random split.
+    # The saved demo mixes both IMDb partitions, so it is for practice only.
+    # Use "split" on full IMDb data to keep the official test rows separate.
+    "SPLIT_COLUMN": None,
     # The column with the prompts.
     "PROMPT_COLUMN": "prompt",
     # The column with the response you want for each prompt.
@@ -96,6 +107,7 @@ import pandas as pd
 from dskit import device as hardware
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_columns, marked_split
 from dskit.finetune import data, device, evaluate, lora
 
 DEVICE = hardware.pick(CONFIG["DEVICE"], "torch")
@@ -105,22 +117,38 @@ print(device.describe_device(DEVICE))
 df = load_table(CONFIG["DATA"])
 if CONFIG["DATA"] == "imdb_reviews":
     # Demo only: turn labeled reviews into prompt and response pairs.
-    df = data.make_sentiment_pairs(df.sample(n=min(len(df), 2_000), random_state=settings.SEED))
-df = df.dropna(subset=[CONFIG["PROMPT_COLUMN"], CONFIG["RESPONSE_COLUMN"]])
+    if CONFIG["SPLIT_COLUMN"] is None:
+        df = data.make_sentiment_pairs(df.sample(n=min(len(df), 2_000), random_state=settings.SEED))
+    else:
+        marked_split(df, CONFIG["SPLIT_COLUMN"])
+        df = data.make_sentiment_pairs(df).join(df[[CONFIG["SPLIT_COLUMN"]]])
+prompt_column, response_column = CONFIG["PROMPT_COLUMN"], CONFIG["RESPONSE_COLUMN"]
+check_columns(df, [prompt_column], response_column)
+if CONFIG["SPLIT_COLUMN"] in (prompt_column, response_column):
+    raise ValueError("Use separate prompt, response, and split columns.")
+if df[[prompt_column, response_column]].isna().any().any():
+    raise ValueError("Check missing prompts or responses before deciding which rows to use.")
 print(f"{len(df):,} pairs")
-df[[CONFIG["PROMPT_COLUMN"], CONFIG["RESPONSE_COLUMN"]]].head(3)
+practice = CONFIG["SPLIT_COLUMN"] is None and CONFIG["DATA"] == "imdb_reviews"
+df[[prompt_column, response_column]].head(3) if practice else None
 
 # %% [markdown]
 # ## Hold out evaluation pairs and estimate the run time
 #
 # The notebook times one training step and scales it up to the whole run. This tells
-# you how long to wait. Writing the answers before and after training adds a little more.
-# [FAST mode](../../docs/commands.md#fast-mode) uses 64 training pairs and 32 held-out
-# pairs.
+# you how long to wait for training. A full run also generates two answers for every
+# assigned test prompt, which can take longer than training.
+# [FAST mode](../../docs/commands.md#fast-mode) uses up to 64 training pairs and
+# up to 32 held-out pairs.
 
 # %%
-held_out = df.sample(n=settings.pick(32, min(200, len(df) // 5)), random_state=settings.SEED)
-train_pool = df.drop(index=held_out.index)
+if CONFIG["SPLIT_COLUMN"] is None:
+    held_out = df.sample(n=settings.pick(32, min(200, len(df) // 5)), random_state=settings.SEED)
+    train_pool = df.drop(index=held_out.index)
+else:
+    train_pool, held_out = marked_split(
+        df, CONFIG["SPLIT_COLUMN"], test_limit=settings.pick(32, None)
+    )
 max_new_tokens = settings.pick(12, CONFIG["MAX_NEW_TOKENS"])
 prompts = held_out[CONFIG["PROMPT_COLUMN"]]
 expected = held_out[CONFIG["RESPONSE_COLUMN"]]
@@ -211,12 +239,17 @@ pd.DataFrame(
         "before": answers_before[:5],
         "after": answers_after[:5],
     }
-)
+) if practice else None
 
 # %% [markdown]
 # ## Reload the base model plus adapter to use it
 
 # %%
 reloaded, reloaded_tokenizer = lora.load_adapter(CONFIG["BASE_MODEL"], CONFIG["OUTPUT_DIR"])
-lora.generate(reloaded, reloaded_tokenizer, prompts.iloc[:2], max_length=max_length,
-              max_new_tokens=max_new_tokens)  # fmt: skip
+lora.generate(
+    reloaded,
+    reloaded_tokenizer,
+    prompts.iloc[:2],
+    max_length=max_length,
+    max_new_tokens=max_new_tokens,
+) if practice else None

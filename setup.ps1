@@ -67,7 +67,10 @@ Using a GPU on Windows. Everything already works on the CPU.
 
 Write-Host ""
 uv run poe doctor
-$doctorOk = $LASTEXITCODE -eq 0
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Setup needs attention. Follow the fixes above, then run this script again."
+    exit 1
+}
 
 $where = "type these here, in this folder"
 if ($script:Installed) { $where = "open a new terminal in this folder first, so it finds uv" }
@@ -76,9 +79,8 @@ Write-Host @"
 Setup finished.
 
 Next steps ($where):
-  1. uv run poe app       open the app in your browser (stop it with Ctrl+C)
-  2. uv run dskit new 04-classification/binary_classification my-project
-                          start your own project from a template
+  1. uv run dskit new 01-data-wrangling/explore_table attendance
+  2. uv run dskit run projects/attendance/explore_table.py
+     See README.md for the practice question and how to use your own data.
   3. uv run poe doctor    check the setup again at any time
 "@
-if (-not $doctorOk) { exit 1 }

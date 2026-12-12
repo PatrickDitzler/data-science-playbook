@@ -76,7 +76,7 @@ with results():
         st.caption(
             "Each dot is one employee, placed by the two strongest patterns in your columns. "
             "Each group has its own color and marker, and its number sits at its center. "
-            "Clear gaps between groups mean clear groups."
+            "This view can hide differences. Check whether the groups persist on another sample."
         )
 
     st.markdown("**Cluster profiles (averages of the original values)**")

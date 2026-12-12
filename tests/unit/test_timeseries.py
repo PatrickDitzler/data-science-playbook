@@ -21,6 +21,14 @@ from dskit.eda.plots import forecast_comparison_plot
 from dskit.timeseries import errors, smoothing, trend
 
 
+def test_period_checks_reject_ambiguous_dates_and_skipped_months():
+    dates = ["2024-01", "2024-02", "2024-04"]
+    with pytest.raises(ValueError, match="numbered periods"):
+        trend.check_periods(pd.Series([1, 2, 3], index=dates))
+    with pytest.raises(ValueError, match="not evenly spaced"):
+        trend.check_periods(pd.Series([1, 2, 3], index=pd.PeriodIndex(dates, freq="M")))
+
+
 @pytest.fixture
 def passengers():
     frame = synthetic.make("air_passengers", n=144)
@@ -192,6 +200,29 @@ def test_check_periods_names_what_is_wrong_with_the_periods(passengers):
     gap.iloc[5] = np.nan
     with pytest.raises(ValueError, match=r"1 value\(s\) are missing"):
         trend.check_periods(gap)
-    # A table of lags can carry a gap, so that path only refuses repeated periods.
+    # Callers inspecting gaps can still check just the order and uniqueness.
     trend.check_periods(gap, need_every_period=False)
     trend.check_periods(passengers.drop(passengers.index[5]), need_every_period=False)
+
+
+def test_dates_must_match_the_requested_frequency(passengers):
+    trend.check_periods(passengers, freq="MS")
+    with pytest.raises(ValueError, match="FREQ"):
+        trend.check_periods(passengers, freq="QS")
+    with pytest.raises(ValueError, match="FREQ"):
+        trend.check_periods(passengers.shift(1, freq="D"), freq="MS")
+    with pytest.raises(ValueError, match="FREQ"):
+        trend.check_periods(passengers.drop(passengers.index[3]), freq="MS")
+
+
+def test_history_must_run_forward_and_have_finite_values(yearly):
+    with pytest.raises(ValueError, match="earliest"):
+        trend.fit_trend(yearly[::-1])
+    with pytest.raises(ValueError, match="earliest"):
+        trend.future_index(yearly.index[::-1], 1)
+    with pytest.raises(ValueError, match="positive whole number"):
+        trend.future_index(yearly.index, 0)
+    with pytest.raises(ValueError, match="missing periods"):
+        trend.check_periods(pd.Series([1.0, 2.0], index=[2001, np.nan]))
+    with pytest.raises(ValueError, match="infinity"):
+        trend.check_periods(pd.Series([1.0, np.inf]))

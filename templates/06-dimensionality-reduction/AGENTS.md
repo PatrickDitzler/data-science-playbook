@@ -12,6 +12,7 @@ Example: "Plot all penguins by their body measurements and see if the species se
 ## Steps
 1. Pick a template: this folder has one, `embed_and_plot`.
 2. Run `uv run dskit new 06-dimensionality-reduction/embed_and_plot projects/<name>` and fill in `CONFIG`.
+   Keep labels out of the inputs and agree on how to handle gaps before turning on `DROP_INCOMPLETE`.
 3. Prepare the columns with `dskit.tabular.pipelines.build_preprocessor`. PCA needs every column on one scale.
 4. Fit [PCA](../../docs/glossary.md#patterns-time-and-text), which builds new combined columns, called components, that carry most of the variation. Read `dskit.reduce.pca.scree_plot` and `cumulative_variance_plot` to see how many you need.
 5. Read the loadings table, the weight of each column in each component, to name what it measures.
