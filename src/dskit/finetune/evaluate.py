@@ -232,5 +232,8 @@ def save_metrics(metrics: dict, path: str | Path = "metrics.json") -> bool:
     """
     if settings.FAST or os.environ.get(BUILD_ENV) != "1":
         return False
+    # Keep the last published scores until the whole notebook passes its checks.
+    if directory := os.environ.get("DSKIT_BUILD_DIR"):
+        path = Path(directory) / Path(path).name
     Path(path).write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8", newline="\n")
     return True

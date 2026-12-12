@@ -71,6 +71,31 @@ def test_fetch_does_not_save_a_fallback(tmp_data, monkeypatch):
     frame = loaders.fetch("customer_feedback")
     assert frame["text"].tolist() == ["a post"]
     assert not registry.get("customer_feedback").is_cached()
+    monkeypatch.setattr(settings, "STRICT", True)
+    with pytest.raises(loaders.DataUnavailable, match="VS Code"):
+        loaders.load_dataset("customer_feedback", fast=False)
+
+
+def test_fetch_command_reports_substitutes_as_failures(tmp_data, monkeypatch, capsys):
+    import sys
+
+    from dskit import fetch_data
+
+    posts = pd.DataFrame({"text": ["a post"]})
+    posts.attrs["fallback"] = True
+    monkeypatch.setitem(loaders.FETCHERS, "customer_feedback", lambda: posts)
+    monkeypatch.setattr(sys, "argv", ["fetch", "--only", "customer_feedback"])
+    assert fetch_data.main() == 1
+    assert "FAILED customer_feedback" in capsys.readouterr().out
+
+
+def test_load_table_keeps_dataset_options_out_of_file_readers(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "MAX_ROWS", 1)
+    path = tmp_path / "my-table.csv"
+    path.write_text("id;value\n1;a\n2;b\n", encoding="utf-8")
+    table = loaders.load_table(path, fast=True, download=False, sep=";")
+    assert table["value"].tolist() == ["a", "b"]
+    assert len(loaders.load_table("air_passengers", fast=True, download=False)) == 1
 
 
 def test_stand_in_images_share_class_colors_between_train_and_test():

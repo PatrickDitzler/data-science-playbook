@@ -38,7 +38,8 @@ To run it yourself on the full data, use its folder name:
 uv run poe build --only income-threshold
 ```
 
-It downloads the data if needed, runs every cell, and replaces `notebook.ipynb` with your run.
+It downloads the data if needed and runs every cell.
+It replaces the notebook and its saved scores only after the run passes the warning and local path checks.
 It prints `building ...`, then `wrote ...` and the time it took, or `PROBLEM` and what went wrong.
 A few datasets cannot be downloaded; [data sources](data-sources.md) says how to bring your own.
 
@@ -50,7 +51,7 @@ uv run poe test-notebooks -k income-threshold
 
 It runs the notebook on a small sample or stand-in data.
 The last line says `1 passed`, or `1 skipped` with the reason, such as a missing extra.
-It changes no files.
+You can also run `uv run poe build --only income-threshold --fast` to check the build without replacing the notebook or its saved scores.
 
 ## FAST mode
 
