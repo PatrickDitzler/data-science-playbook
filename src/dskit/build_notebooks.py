@@ -4,7 +4,7 @@ Usage:
     uv run poe build                      # all notebooks, full data
     uv run poe build --only 03-regression --fast
 
-Each finished notebook is saved next to its source (``notebook.py`` becomes
+Each successful full run is saved next to its source (``notebook.py`` becomes
 ``notebook.ipynb``). Any output with a local file path or a warning fails the build.
 
 The build sets ``DSKIT_BUILD=1``. Only then do the fine-tuning examples write their
@@ -14,9 +14,10 @@ tracked ``metrics.json``, so test runs never change it.
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import nbformat
 
@@ -52,7 +53,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    os.environ["DSKIT_BUILD"] = "1"  # the kernels inherit it; see the module docstring
     problems = []
     matched = 0
     for source in nbrun.notebook_sources():
@@ -65,17 +65,33 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"{relative}: extra not installed {missing}")
             continue
         print(f"building {relative} ...", flush=True)
-        # The time limit is per cell. Fine-tuning on a CPU can take over an hour.
-        result = nbrun.execute(source, fast=args.fast, timeout=3 * 3600)
-        scrub_metadata(result.notebook)
-        text = nbformat.writes(result.notebook)
-        if result.warnings:
-            problems.append(f"{relative}: warnings\n    " + "\n    ".join(result.warnings))
-        if LOCAL_PATH.search(text):
-            problems.append(f"{relative}: output contains a local path")
-        target = source.with_suffix(".ipynb")
-        target.write_text(text, encoding="utf-8", newline="\n")
-        print(f"  wrote {target.relative_to(settings.ROOT).as_posix()} in {result.seconds:.0f}s")
+        # Stage both files on the same disk so each replacement is atomic.
+        with TemporaryDirectory(dir=source.parent) as directory:
+            stage = Path(directory)
+            result = nbrun.execute(source, fast=args.fast, timeout=3 * 3600, build_dir=stage)
+            scrub_metadata(result.notebook)
+            text = nbformat.writes(result.notebook)
+            metrics = stage / "metrics.json"
+            errors = list(result.warnings)
+            if LOCAL_PATH.search(text) or (
+                metrics.exists() and LOCAL_PATH.search(metrics.read_text(encoding="utf-8"))
+            ):
+                errors.append("output contains a local path")
+            if errors:
+                problems.append(f"{relative}: " + "\n    ".join(errors))
+                continue
+            if args.fast:
+                print("  checked in FAST mode. No results published.")
+                continue
+            target = source.with_suffix(".ipynb")
+            staged = stage / target.name
+            staged.write_text(text, encoding="utf-8", newline="\n")
+            staged.replace(target)
+            if metrics.exists():
+                metrics.replace(source.parent / metrics.name)
+            print(
+                f"  wrote {target.relative_to(settings.ROOT).as_posix()} in {result.seconds:.0f}s"
+            )
     if not matched:
         problems.append(
             f"no notebook path contains {args.only!r}, so nothing was built. Check the "

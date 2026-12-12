@@ -114,6 +114,22 @@ def test_choose_n_themes_scores_each_candidate():
     assert table["silhouette"].idxmax() == 3
 
 
+@pytest.mark.parametrize("method", themes.METHODS)
+def test_candidates_share_one_pass_over_the_messages(method, monkeypatch):
+    from unittest.mock import Mock
+
+    texts, _ = make_texts()
+    expected = themes.find_themes(texts, n_themes=3, method=method)
+    counts = Mock(wraps=themes.tfidf_features)
+    reduce = Mock(wraps=themes._reduce)
+    monkeypatch.setattr(themes, "tfidf_features", counts)
+    monkeypatch.setattr(themes, "_reduce", reduce)
+    table = themes.choose_n_themes(iter(texts), candidates=(2, 3, 4), method=method)
+    assert counts.call_count == reduce.call_count == 1
+    words = themes.top_words(expected, n=3).values()
+    assert table.loc[3, "top words of each theme"] == " | ".join(", ".join(row) for row in words)
+
+
 def test_unknown_method():
     with pytest.raises(ValueError, match="method must be"):
         themes.find_themes(["a b"], method="magic")

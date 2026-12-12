@@ -5,8 +5,10 @@ the reader picked from the sidebar.
 """
 
 import streamlit as st
-from content import GOALS, INTRO, NAVIGATION, PAGES, SECTIONS
+from content import GOALS, INTRO, NAVIGATION, PAGES, REPO_URL, SECTIONS
 from guide import BY_KEY, apply_style, header, section_label
+
+from dskit import catalog
 
 st.set_page_config(
     page_title="Data Science Playbook", page_icon=":material/insights:", layout="wide"
@@ -49,6 +51,35 @@ def card(number: int, section: dict) -> None:
         section_link(section, f"card-{number}")
 
 
+def finder() -> None:
+    """Show matching notebooks and a ready-to-copy command for the selected template."""
+    query = st.text_input(
+        "Search templates and worked examples",
+        placeholder="Try survey, forecast, or movie reviews",
+        icon=":material/search:",
+    )
+    if not query.strip():
+        return
+    matches = catalog.search(query)
+    if not matches:
+        st.info("No matches. Try fewer words or browse the sections below.")
+        return
+    choice = st.selectbox(
+        f"Choose from {len(matches)} matches" if len(matches) > 1 else "One match",
+        options=matches,
+        format_func=lambda item: f"{item.kind} | {item.title}",
+    )
+    if choice.kind == "Worked example":
+        st.markdown(f"[Read the worked example on GitHub]({REPO_URL}/blob/HEAD/{choice.path})")
+    else:
+        st.markdown(
+            f"[Preview the notebook on GitHub]({REPO_URL}/blob/HEAD/{choice.path}) "
+            "or run this command in the playbook folder to make your own copy."
+        )
+        st.code(choice.command, language="bash")
+        st.caption("Fill in the decision brief with the decision owner before opening the data.")
+
+
 def home() -> None:
     header("Data Science Playbook", INTRO, ":material/insights:", "primary")
 
@@ -69,6 +100,7 @@ def home() -> None:
                 link(target, target["label"], "goal")
             else:
                 section_link(section, "goal")
+        finder()
 
     st.space("medium")
     st.subheader("Every section", icon=":material/grid_view:", anchor=False)

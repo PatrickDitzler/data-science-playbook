@@ -73,7 +73,9 @@ with controls():
         help="The real example is a year of VS Code bug reports and feature requests. "
         "The made-up example is stand-in data: 1,500 customer messages over two years.",
     )
-    if issues is None:
+    if settings.FAST:
+        st.caption("FAST mode skips the full dataset. Use the example messages for practice only.")
+    elif issues is None:
         st.caption(
             "The real example, a year of VS Code issues, is not on this computer. Its text belongs "
             "to the people who wrote it, so the repo cannot include it. Get it with "
@@ -92,12 +94,13 @@ with controls():
         text_column, date_column = "text", "date"
         st.caption(
             "These messages are stand-in data, with six planted themes. Two of them change over "
-            "time."
+            "time. Use these numbers for practice only."
         )
     else:
         st.info(
             "When you run this app on your own computer with `uv run poe app`, your file stays on "
-            "your computer. It is not sent anywhere else."
+            "your computer. On a hosted app, the server receives your file. "
+            "Remove personal details before uploading."
         )
         upload = st.file_uploader(
             "CSV file", type="csv", help="One row per message, with a column of text."
@@ -160,12 +163,16 @@ with controls():
 texts = messages[text_column].fillna("").astype(str)
 
 
-@st.cache_data(show_spinner="Finding themes...")
+@st.cache_data(show_spinner="Finding themes...", scope="session", max_entries=4)
 def find_named_themes(texts: tuple[str, ...], n_themes: int, method: str):
     """Find themes and return the labels, the named theme table, and example messages."""
     found = themes.find_themes(list(texts), n_themes, method=method, min_df=2)
     table = themes.label_themes(found)
     table["name"] = table["top words"].map(theme_name)
+    # Two themes can have the same top words. Keep both visible in the trend table.
+    repeated = table["name"].duplicated(keep=False)
+    for number in table.index[repeated]:
+        table.at[number, "name"] += f" ({number})"
     return found.labels, table, themes.example_texts(list(texts), found)
 
 
@@ -205,16 +212,21 @@ with results():
         if not date_column:
             st.info("Pick a date column to see how each theme changes over time.")
         else:
-            dates = pd.to_datetime(messages[date_column], errors="coerce", format="mixed")
+            dates = pd.to_datetime(
+                messages[date_column].astype("string"), errors="coerce", format="mixed", utc=True
+            )
             has_date = dates.notna()
+            usable = int((has_date & (labels > 0)).sum())
+            st.caption(
+                f"The trend covers {usable:,} of {len(messages):,} messages with both a theme "
+                "and a readable date. Months use Coordinated Universal Time (UTC)."
+            )
             shares = None
             if has_date.sum() >= 2:
                 shares = themes.theme_trends(labels[has_date], dates[has_date], freq="M")
 
             if shares is None:
-                st.warning(
-                    "The date column has no dates this page can read, so there is no trend to show."
-                )
+                st.warning("The trend needs at least two readable dates. Check the date column.")
             elif len(shares) < 2:  # a trend compares months, so it needs two of them
                 st.info(
                     "The dated messages that have a theme cover fewer than two months, so "
@@ -246,11 +258,13 @@ with results():
                 top_theme = growth.index[0]
                 months = "month" if window == 1 else f"{window} months"
                 change = growth.loc[top_theme, "change (points)"]
-                verb = "grew the most" if change > 0 else "shrank the least"
-                st.markdown(
-                    f"In plain words: **{top_theme}** {verb}, by {change:+.1f} percentage points "
-                    f"between the first and last {months}. A change of 1 or 2 points can be chance."
-                )
+                if change > 0:
+                    st.markdown(
+                        f"**{top_theme}** grew the most, by {change:.1f} percentage points "
+                        f"between the first and last {months}. Small changes can reflect chance."
+                    )
+                else:
+                    st.markdown("No theme gained share at the precision shown.")
 
 look_for("feedback")
 

@@ -73,6 +73,18 @@ def test_goal_chooser_points_to_a_section_for_every_goal():
         assert keys[key] in app.success[0].value
 
 
+def test_finder_links_examples_and_gives_a_template_command():
+    app = run("Home.py")
+    app.text_input[0].set_value("survey cleaning").run()
+    assert not app.exception
+    assert "dskit new 01-data-wrangling/cleaning_pipeline" in app.code[0].value
+    app.selectbox[1].select_index(1).run()
+    assert not app.exception
+    assert "candy-survey-cleaning/README.md" in texts(app)
+    app.text_input[0].set_value("zzznothing").run()
+    assert not app.exception and "No matches" in app.info[0].value
+
+
 def test_every_category_has_a_color_and_an_icon():
     content, guide = guide_modules()
     icons = [section["icon"] for section in content.SECTIONS]
@@ -203,6 +215,39 @@ def test_threshold_explorer():
     assert not app.exception
     assert float(app.metric[1].value) >= float(recall_default)
     assert "no longer a fair test" in texts(app)
+    assert not app.dataframe
+    app.button[0].click().run()
+    assert not app.exception
+    table = app.dataframe[0].value
+    assert list(table.index) == ["Always say no", "Threshold 0.20"]
+    assert table["False alarms"].iloc[0] == 0
+    assert (table["Found"] + table["Missed"]).nunique() == 1
+    app.slider[0].set_value(0.8).run()
+    assert not app.exception and not app.button
+    pd.testing.assert_frame_equal(table, app.dataframe[0].value)
+
+
+def test_threshold_slider_does_not_score_test_people(monkeypatch):
+    import common
+
+    trained = common.train_income_model()
+    assert len(trained["validation"]) == 91
+    calls = []
+    predict = trained["model"].predict_proba
+
+    def track(rows):
+        calls.append(rows.index)
+        return predict(rows)
+
+    monkeypatch.setattr(trained["model"], "predict_proba", track)
+    monkeypatch.setattr(common, "income_model", lambda: trained)
+    app = run("pages/2_Threshold_explorer.py")
+    app.slider[0].set_value(0.37).run()
+    assert not calls
+    app.button[0].click().run()
+    app.slider[0].set_value(0.91).run()
+    assert not app.exception
+    assert len(calls) == 1 and calls[0].equals(trained["X_test"].index)
 
 
 def test_segmentation_explorer():
@@ -247,6 +292,7 @@ def test_data_note_does_not_call_a_whole_dataset_small():
 
     note = common.data_source("air_passengers")  # the shared sample holds all 144 months
     assert "144 rows" in note and "the shared sample" in note
+    assert "FAST mode" in note and "not on this computer" not in note
     assert "small" not in note
 
 
@@ -309,6 +355,10 @@ def test_sentiment_text_with_no_words_gets_a_plain_sentence():
     app.text_area[0].set_value("!!! ... ???").run()
     assert not app.exception
     assert "There are no words to explain in this text." in texts(app)
+    assert not app.metric
+    app.text_area[0].set_value("zzzxxyyzz").run()
+    assert not app.exception and not app.metric
+    assert "recognizes no words" in app.info[0].value
 
 
 def test_sentiment_why_panel_marks_the_words_and_changes_with_the_text():
@@ -408,6 +458,18 @@ def test_feedback_themes_reads_a_latin_1_file():
     app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode("latin-1"))
     assert not app.error
     assert len(app.dataframe[0].value) == 6
+
+
+def test_feedback_trend_accepts_mixed_offsets_and_reports_coverage():
+    from dskit.data import synthetic
+
+    sample = synthetic.make("customer_feedback", n=400)
+    sample["date"] = ["2025-01-10T12:00:00-05:00", "2025-05-01T12:00:00+02:00"] * 200
+    sample.loc[0, "date"] = "unknown"
+    app = upload(run("pages/6_Feedback_themes.py"), sample.to_csv(index=False).encode())
+    app.selectbox[1].set_value("date").run()
+    assert not app.exception and len(app.dataframe) == 3
+    assert "399 of 400 messages" in texts(app)
 
 
 def test_theme_names_do_not_repeat_words():

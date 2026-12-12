@@ -18,6 +18,9 @@
 # * **after the second term**, when `G2` is known too, about two-thirds of the way
 #   through the year.
 #
+# The survey gives no dates for habits or school support. The enrollment comparison
+# assumes you could ask about them before classes start. Check that before using the model.
+#
 # Once a term grade is known, a rule needs no model at all. Copy the latest term grade
 # as the final grade. Any model has to beat that rule to be worth using. At
 # enrollment no such rule exists, so that is where a model could help most.
@@ -80,12 +83,6 @@ plain_progress_bars()  # SHAP imports tqdm.auto, which warns in Jupyter without 
 
 # %%
 students = load_dataset("student_performance")
-students.head()
-
-# %%
-students.info()
-
-# %%
 target_col = "G3"
 target_attribute = students[target_col].copy()
 potential_features = students.drop([target_col], axis=1)
@@ -95,6 +92,9 @@ X_train, X_test, y_train, y_test = train_test_split(
 )
 train = X_train.join(y_train)
 print(f"train: {len(X_train)} students, test: {len(X_test)} students")
+
+# %%
+train.info()
 
 # %% [markdown]
 # ## Explore the training set
@@ -159,8 +159,8 @@ _ = target_vs_feature_grid(target_col, train, ordinal_data, "ordinal", num_cols=
 # * **not used: absences.** The public UCI file has one `absences` column, counted over
 #   the whole school year. So you would not know it at enrollment or after term 1 or 2.
 #   It also acts like a record of the outcome. In the training set, every student with
-#   a final grade of 0 has 0 recorded absences (next cell). Those students most likely
-#   stopped coming, not attended perfectly. Using it would let the models peek at the
+#   a final grade of 0 has 0 recorded absences (next cell). The data does not explain
+#   why. Using the yearly count would let the models peek at the
 #   end of the year. This is called leakage.
 # * **categorical:** school (it stands in for differences between schools) and extra
 #   educational support (a sign a student is already struggling). Each label becomes
@@ -244,8 +244,9 @@ for moment, preprocessor in preprocessors.items():
 # apart.
 #
 # The test section also reports two more scores. MAE (mean absolute error) is the
-# average miss in grade points. R-squared is the share of the differences in final
-# grades that the model explains (0 to 1, higher is better).
+# average miss in grade points. R-squared compares squared errors with guessing the
+# average grade of the rows being scored. A perfect fit scores 1. A negative score
+# means the model does worse than that average.
 #
 # The four models, in one line each:
 #
@@ -422,6 +423,7 @@ pd.DataFrame(gain_rows).T
 will_fail = y_true < 10
 flag_rows = {}
 all_preds = {
+    "Mean baseline": y_pred_baseline,
     **{f"SVR, {moment}": predicted for moment, predicted in y_pred.items()},
     **{f"Linear, {moment}": predicted for moment, predicted in y_pred_linear.items()},
     "flag if first-term grade is under 10": y_copy["after term 1"],
@@ -447,7 +449,7 @@ plt.tight_layout()
 plt.show()
 
 # %%
-# Students with a final grade of 0 most likely missed the final exam. They give the largest misses.
+# Check how much the largest errors affect the score. The file gives no reason for a zero.
 zero_final = y_test == 0
 print(f"test students with a final grade of 0: {zero_final.sum()}")
 print(
@@ -610,7 +612,7 @@ plt.show()
 #   SVR misses by **4.21 points** on the 0-20 scale (test RMSE), against 4.55 for always
 #   guessing the training average. On 79 test students that gain (0.35 points) could be
 #   chance: its 95% bootstrap interval runs from -0.01 to 0.74, which includes no gain.
-#   Cross-validation shows a small gain too (SVR 4.28 ± 0.04 against 4.59 for the
+#   Cross-validation shows a small gain too (untuned SVR 4.28 ± 0.04 against 4.59 for the
 #   average).
 # * **A flag at enrollment misses about half the students who go on to fail.** The SVR's
 #   enrollment flag catches 13 of the 27 students who failed (recall 0.481), with
@@ -620,7 +622,7 @@ plt.show()
 #   second-term grade misses by **2.07 points** on the test students, against 2.13 for
 #   the tuned SVR and 2.15 for linear regression. After term 1, copying `G1` misses by
 #   2.40, against 2.55 and 2.63. Both SVR gains over the copy rule have 95% intervals
-#   that cross zero, so neither is a real gain.
+#   that cross zero, so neither comparison establishes a gain.
 # * **On the training students, the copy rules are level with linear regression.** The
 #   copy rules score 1.99 (after term 2) and 2.90 (after term 1), against 1.88 ± 0.11
 #   and 2.77 ± 0.34 for cross-validated linear regression. Each gap is no bigger than
@@ -629,10 +631,9 @@ plt.show()
 #   under 10" catches 26 of the 27 who failed with 32 flags (precision 0.81). So 81% of
 #   flagged students did fail. The SVR catches all 27, but with 36 flags (precision
 #   0.75).
-# * **Students with a final grade of 0 need their own model.** Five test students have a
-#   final grade of 0 (they most likely did not sit the final exam). Leave them out and
-#   the after-term-2 RMSE of the SVR falls from 2.13 to 1.14. A real early-warning
-#   system should predict "does not sit the exam" separately.
+# * **Five students with a final grade of 0 account for much of the error.**
+#   Leaving them out would lower the after-term-2 RMSE of the SVR from 2.13 to 1.14.
+#   Keep all students in the main score. The data cannot tell us who missed the exam.
 # * **The absence count is left out because it leaks the outcome.** All 33 training
 #   students with a final grade of 0 have 0 recorded absences. The count covers the
 #   whole year, so it would let the models see end-of-year information.

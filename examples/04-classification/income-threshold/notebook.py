@@ -78,8 +78,8 @@ pd.set_option("display.precision", 3)
 # ## Load and split
 #
 # Set the test set aside first. Make every choice below on the training set alone,
-# including the threshold. The test set then gives an honest score on people the model
-# never saw.
+# including the threshold. At the end, check for matching records across the split
+# before interpreting the test scores.
 
 # %%
 adults = load_dataset("adult_income")
@@ -88,10 +88,6 @@ adults = load_dataset("adult_income")
 # scikit-learn's imputer. The plain str type marks missing as NaN, which works.
 text_columns = adults.select_dtypes("string").columns
 adults[text_columns] = adults[text_columns].astype("str")
-adults.head()
-
-# %%
-adults.info()
 
 # %%
 X_train, X_test, y_train, y_test = train_test_split(
@@ -99,6 +95,9 @@ X_train, X_test, y_train, y_test = train_test_split(
 )
 train = X_train.join(y_train)
 print(f"train: {len(X_train):,} people, test: {len(X_test):,} people")
+
+# %%
+train.info()
 
 # %% [markdown]
 # ## Explore the training set
@@ -219,8 +218,8 @@ print("prepared training matrix:", preprocessing.fit_transform(X_train).shape)
 #
 # Each model is scored with [cross-validation](../../../docs/glossary.md#splitting-and-validation). That
 # means the training set is split into
-# folds, and each fold takes a turn as the check set. The preprocessing is refitted
-# inside every fold, so no fold sees the others.
+# folds, and each fold takes a turn as the check set. Each fit learns its preprocessing
+# from the other folds and keeps the check rows aside.
 #
 # [Accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share of right answers, is shown because people look at it
 # first. [ROC AUC](../../../docs/glossary.md#scores-for-predicting-categories) is shown because it scores how well the model ranks people by
@@ -333,8 +332,7 @@ boosting_train_proba = cross_val_predict(
 # %% [markdown]
 # ## The metrics, from scratch
 #
-# Each metric below is a small function in `dskit.tabular.metrics`. Each counts with
-# plain Python, so you can see the definition. First count the four kinds of outcome:
+# The functions in `dskit.tabular.metrics` build each score from four counts:
 #
 # * true positive: a high earner, flagged;
 # * false positive: not a high earner, but flagged;
@@ -416,8 +414,9 @@ print(f"AUC, scikit-learn:           {roc_auc_score(y_oof, logistic_train_proba)
 # ### Both models, ROC and precision-recall
 #
 # When one class is rare, the precision-recall curve tells you more. It plots precision
-# against recall as the threshold moves. Its floor is the share of positives (about
-# 0.24), not 0.5. [Average precision](../../../docs/glossary.md#scores-for-predicting-categories) (PR-AUC) sums up that curve in one number:
+# against recall as the threshold moves. A constant score gives average precision
+# equal to the share of positives (about 0.24). A poor ranking can score lower.
+# [Average precision](../../../docs/glossary.md#scores-for-predicting-categories) (PR-AUC) sums up that curve in one number:
 # higher is better.
 
 # %%
@@ -429,7 +428,12 @@ precision_recall_plot(curves, y_true=y_oof, title="Precision-recall (out-of-fold
 plt.tight_layout()
 plt.show()
 
-oof_ranking = pd.DataFrame({name: ranking_scores(y_oof, proba) for name, proba in curves.items()}).T
+oof_ranking = pd.DataFrame(
+    {
+        "Constant score": ranking_scores(y_oof, np.zeros_like(y_oof)),
+        **{name: ranking_scores(y_oof, proba) for name, proba in curves.items()},
+    }
+).T
 for name, row in oof_ranking.iterrows():
     print(f"{name}, out-of-fold: ROC AUC {row['roc_auc']:.3f}, "
           f"average precision {row['average_precision']:.3f}")  # fmt: skip
@@ -441,10 +445,11 @@ oof_ranking
 # The sweep below scores every threshold from 0.05 to 0.95 on the out-of-fold
 # probabilities. Two rules are compared:
 #
-# * **best F1.** Use this when both kinds of error cost about the same.
+# * **best F1.** Balance precision and recall. F1 ignores correct negative calls.
+#   It does not measure the cost of mistakes.
 # * **recall of at least 0.80.** Use this when missing a high earner is the costly
 #   error. An example is a campaign that should reach most of them. Take the highest
-#   threshold that still meets the target, so precision drops as little as possible.
+#   threshold that meets the target. It flags the fewest people among the qualifying choices.
 
 # %%
 sweep = threshold_table(y_oof, logistic_train_proba)
@@ -496,6 +501,12 @@ logistic_pipeline.fit(X_train, y_train)
 boosting_pipeline.fit(X_train, y_train)
 
 test_labels = to_binary(y_test, ">50K")
+always_no = np.zeros_like(test_labels)
+test_records = X_test.join(y_test)
+matches = test_records.merge(train.drop_duplicates(), how="inner")
+print(f"Test rows: {len(test_records):,}. Exact matches in training: {len(matches):,}.")
+print(f"High earners in the test set: {test_labels.sum():,}")
+print(f"High earners among matching rows: {(matches['class'] == '>50K').sum():,}")
 logistic_test_proba = logistic_pipeline.predict_proba(X_test)[:, 1]
 boosting_test_proba = boosting_pipeline.predict_proba(X_test)[:, 1]
 
@@ -511,11 +522,19 @@ test_results = pd.DataFrame(
         for rule, threshold in rules.items()
     }
 ).T
-test_results
+pd.concat(
+    [
+        pd.DataFrame(
+            [classification_summary(test_labels, always_no)], index=["Always 50K or less"]
+        ),
+        test_results,
+    ]
+)
 
 # %%
 pd.DataFrame(
     {
+        "Constant score": ranking_scores(test_labels, always_no),
         "Logistic regression": ranking_scores(test_labels, logistic_test_proba),
         "Gradient boosting": ranking_scores(test_labels, boosting_test_proba),
     }
@@ -751,7 +770,7 @@ pd.DataFrame(summary).set_index("person").round(3)
 #   none. It finds about six high earners in ten, and its precision of 0.730 means most
 #   people it flags really are high earners. 0.5 is roughly where accuracy peaks, which
 #   is why it looks right when accuracy is your only yardstick.
-# * **Any threshold from 0.25 to 0.40 is about as good for F1.** Each is within 0.005 of
+# * **The tested thresholds from 0.25 to 0.40 are close for F1.** Each is within 0.005 of
 #   the best out-of-fold F1. The curve is flat near its peak, so pick inside that range
 #   by what each kind of error costs you.
 # * **The best-F1 threshold, 0.35, finds three high earners in four.** It lifts test
@@ -774,15 +793,15 @@ pd.DataFrame(summary).set_index("person").round(3)
 # * **Marital status clearly leads the logistic model's explanations.** Averaged over
 #   five SHAP seeds, it holds 0.3245 of all SHAP credit, and its lowest seed (0.1291)
 #   beats the next input's highest (0.0611). Years of education is second in every seed.
-#   SHAP's additivity check passes on 200 test people (largest gap 2.3e-15).
+#   For all 200 test rows, the SHAP contributions plus the starting value reproduce
+#   the predicted probability to within rounding error.
 # * **Below that, the SHAP ranking moves with the seed.** Each seed draws a different
 #   100-person background, and the base value moves from 0.206 to 0.262. Capital gains
 #   ranks anywhere from 3rd to 8th (0.0233 to 0.0480), so occupation, capital gains, and
 #   relationship are too close to order. SHAP and permutation importance share 0.67 to
 #   1.00 of their top three inputs.
-# * **Below the top four, rank differences are noise.** In permutation importance,
-#   relationship and hours per week tie at an AUC drop of 0.0113 (std 0.0009). Treat
-#   their order, and the order of the inputs below them, as a tie.
+# * **Relationship and hours per week are too close to rank.** Shuffling either
+#   lowers AUC by 0.0113 on average, with a standard deviation of 0.0009.
 # * **SHAP gives relationship, sex, and age more weight than permutation does.** Each
 #   gets over twice the share of SHAP credit as of AUC drop. Sex, for example, gets
 #   0.0677 against 0.0260.
@@ -792,8 +811,8 @@ pd.DataFrame(summary).set_index("person").round(3)
 #   but the net figure counts a loss as the opposite of a gain.
 # * **The model's use of capital loss makes its ranking slightly worse.** Shuffling
 #   capital loss gives a negative AUC drop (-0.0021): the ranking improves a little
-#   when the column is scrambled. That is the cost of netting showing up on the test
-#   set, not a sign that capital loss carries little.
+#   when the column is scrambled. That fits the training comparison above, but
+#   shuffling alone cannot tell us why the ranking improves.
 # * **SHAP and LIME agree on direction, not on size.** They share two of their top three
 #   inputs (0.667) for two of the three people, and one (0.333) for the lowest score. On
 #   SHAP's top five inputs, LIME pushes the same way every time (sign agreement 1.0).
@@ -812,6 +831,10 @@ pd.DataFrame(summary).set_index("person").round(3)
 # * **Education and years of education carry the same information.** Each education
 #   level has one value of education_num. SHAP splits their credit 0.0564 and 0.0087, so
 #   together education gets 0.0651.
+# * **Some records repeat across the split.** Of 9,769 test rows, 19 match a training
+#   row in every column, including the survey weight and income class. There is no
+#   person ID to tell us whether they are the same people. The matches include 3 of
+#   the 2,290 high earners, and all rows remain in the scores.
 # * **Every rate describes an unweighted 1994 sample.** The census sampling weight
 #   (`fnlwgt`) is not used as a feature. 50K is in 1994 dollars, so none of it describes
 #   today's workers.

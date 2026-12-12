@@ -11,6 +11,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Z-score / standardize:** a z-score is how many standard deviations a value sits from its column's average. Standardizing puts every column on that scale.
 - **Class imbalance:** one outcome is much rarer than the other, such as 2% fraud. Plain accuracy then hides a model that finds nothing.
 - **Codebook:** the document that says what each code in a survey means, such as 7 for "don't know". Read it before you average anything.
+- **UTC (Coordinated Universal Time):** a shared clock for comparing dates across time zones. A message near midnight can fall in a different month on your local clock.
 - **Stand-in data:** made-up data with the same columns as a real dataset. It lets code run when the real data is missing, but its results mean nothing.
 - **Parquet:** a file format for tables. It is smaller and faster to read than CSV, and pandas reads it with `read_parquet`.
 - **Join / key:** a join matches the rows of two tables on a shared key column, such as a customer ID. A left join keeps every row of the first table.

@@ -16,7 +16,7 @@ Any decision about a real person's pay, credit, job, or benefits.
 The data is too old, and the model was never checked for fairness across groups.
 
 ## Data
-The UCI Adult (Census Income) table: 48,842 people from the 1994 US census, split into 39,073 for training and 9,769 for the test.
+The UCI Adult (Census Income) table has 48,842 records from the 1994 US census, split into 39,073 for training and 9,769 for the test.
 About 24% earn over 50K.
 The sample is used unweighted, and 50K is in 1994 dollars.
 
@@ -30,6 +30,8 @@ The sample is used unweighted, and 50K is in 1994 dollars.
 - Scores by sex, race, or age group were not computed.
 
 ## Limits
+- Of the test records, 19 match a training record in every column.
+  The data has no person ID, so we cannot tell whether they describe the same people.
 - It describes 1994, not today's workers.
 - Marital status, relationship, and sex move together, so their share of the explanation is hard to split.
 - Sex is an input, so the model can treat men and women differently for that reason alone.

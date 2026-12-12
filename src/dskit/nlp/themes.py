@@ -153,8 +153,12 @@ def find_themes(
     """Find ``n_themes`` themes in ``texts`` with ``method`` ("nmf" or "kmeans"); return them."""
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}, not {method!r}.")
-    texts = pd.Series(list(texts))
     features, vectorizer = tfidf_features(texts, max_features=max_features, min_df=min_df)
+    return _fit_themes(features, vectorizer.get_feature_names_out(), n_themes, method, seed)
+
+
+def _fit_themes(features, vocabulary, n_themes, method, seed, reduced=None) -> Themes:
+    """Fit one candidate using the same word counts and dimensions as its rivals."""
     empty = np.asarray(features.sum(axis=1)).ravel() == 0
 
     if method == "nmf":
@@ -164,7 +168,8 @@ def find_themes(
         strength = weights.max(axis=1)
         profile = model.components_
     else:
-        reduced = _reduce(features, seed)
+        if reduced is None:
+            reduced = _reduce(features, seed)
         model = KMeans(n_clusters=n_themes, n_init=10, random_state=seed)
         labels = model.fit_predict(reduced) + 1
         # A theme's profile is the average word weight of its texts.
@@ -179,10 +184,10 @@ def find_themes(
     labels = np.where(empty, 0, labels)
     strength = np.where(empty, 0.0, strength)
     return Themes(
-        labels=pd.Series(labels, index=texts.index, name="theme"),
-        strength=pd.Series(strength, index=texts.index, name="strength"),
+        labels=pd.Series(labels, name="theme"),
+        strength=pd.Series(strength, name="strength"),
         profile=profile,
-        vocabulary=vectorizer.get_feature_names_out(),
+        vocabulary=vocabulary,
         features=features,
         method=method,
     )
@@ -268,19 +273,22 @@ def choose_n_themes(
     The score is the silhouette score on compressed word counts: higher means texts sit
     closer to their own theme than to others. It is a guide, not an answer.
     """
-    texts = list(texts)
-    features, _ = tfidf_features(texts)
+    if method not in METHODS:
+        raise ValueError(f"method must be one of {METHODS}, not {method!r}.")
+    features, vectorizer = tfidf_features(texts)
+    vocabulary = vectorizer.get_feature_names_out()
+    n_texts = features.shape[0]
     reduced = _reduce(features, seed)
     rng = np.random.default_rng(seed)
-    sample = rng.choice(len(texts), size=min(len(texts), 3000), replace=False)
+    sample = rng.choice(n_texts, size=min(n_texts, 3000), replace=False)
     rows = []
     for n_themes in candidates:
-        themes = find_themes(texts, n_themes, method=method, seed=seed)
+        themes = _fit_themes(features, vocabulary, n_themes, method, seed, reduced)
         labels = themes.labels.to_numpy()[sample]
         keep = labels > 0
         score = (
             silhouette_score(reduced[sample][keep], labels[keep], metric="cosine")
-            if len(set(labels[keep])) > 1
+            if 1 < len(set(labels[keep])) < keep.sum()
             else float("nan")
         )
         tops = top_words(themes, n_words)
@@ -289,7 +297,7 @@ def choose_n_themes(
                 "themes": n_themes,
                 "silhouette": round(float(score), 3),
                 "smallest theme %": round(
-                    100 * themes.labels[themes.labels > 0].value_counts().min() / len(texts), 1
+                    100 * themes.labels[themes.labels > 0].value_counts().min() / n_texts, 1
                 ),
                 "top words of each theme": " | ".join(
                     ", ".join(theme_words[:3]) for theme_words in tops.values()

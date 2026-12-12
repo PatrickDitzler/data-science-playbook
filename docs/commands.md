@@ -10,6 +10,7 @@ The [README](../README.md) shows how to open one.
 | `uv run poe app` | starts the app in your browser | not to start |
 | `uv run poe doctor` (or `uv run dskit doctor`) | checks the setup | no |
 | `uv run dskit list` | lists the templates | no |
+| `uv run dskit find <words>` | searches templates and worked examples | no |
 | `uv run dskit new <category>/<template> <name>` | copies a template into a new project folder | no |
 | `uv run dskit run <file>` | runs a notebook `.py` file and saves the `.ipynb` | depends on the notebook |
 | `uv run poe test` | runs the fast tests | no |
@@ -38,7 +39,8 @@ To run it yourself on the full data, use its folder name:
 uv run poe build --only income-threshold
 ```
 
-It downloads the data if needed, runs every cell, and replaces `notebook.ipynb` with your run.
+It downloads the data if needed and runs every cell.
+It replaces the notebook and its saved scores only after the run passes the warning and local path checks.
 It prints `building ...`, then `wrote ...` and the time it took, or `PROBLEM` and what went wrong.
 A few datasets cannot be downloaded; [data sources](data-sources.md) says how to bring your own.
 
@@ -50,7 +52,7 @@ uv run poe test-notebooks -k income-threshold
 
 It runs the notebook on a small sample or stand-in data.
 The last line says `1 passed`, or `1 skipped` with the reason, such as a missing extra.
-It changes no files.
+You can also run `uv run poe build --only income-threshold --fast` to check the build without replacing the notebook or its saved scores.
 
 ## FAST mode
 
@@ -69,6 +71,10 @@ The environment variable `DSKIT_SET_<KEY>` does the same.
 See [local or cloud](local-vs-cloud.md).
 
 ## Start a new project from a template
+
+Try `uv run dskit find survey` to see matching worked examples and commands for copying templates.
+Add a word to narrow the list, as in `uv run dskit find survey cleaning`.
+You can also search from the app's home page.
 
 ```powershell
 uv run dskit new 04-classification/binary_classification my-project

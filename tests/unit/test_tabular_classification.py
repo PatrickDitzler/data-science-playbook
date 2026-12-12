@@ -97,6 +97,16 @@ def test_roc_curve_and_auc_match_sklearn(scored):
     assert np.isclose(metrics.auc_from_points(fpr, tpr), sk_metrics.roc_auc_score(y, proba))
 
 
+def test_roc_points_accept_unbounded_scores_and_keep_cutoff_order():
+    scores = [-3, 2, 2, 5]
+    cutoffs = [2, np.inf, -3, 2, 5]
+    fpr, tpr = metrics.roc_points([0, 0, 1, 1], scores, iter(cutoffs))
+    assert fpr == [0.5, 0, 1, 0.5, 0]
+    assert tpr == [1, 0, 1, 1, 0.5]
+    with pytest.raises(ValueError, match="coded 0 and 1"):
+        metrics.roc_points([-1, 1], [-3, 2], cutoffs)
+
+
 def test_auc_adds_both_corners():
     # one point (0.5, 1.0) plus corners: triangle 0.25 then rectangle 0.5
     assert np.isclose(metrics.auc_from_points([0.5], [1.0]), 0.75)
@@ -134,6 +144,42 @@ def test_threshold_table_worked_example():
     assert np.allclose(
         row[["accuracy", "predicted_positive_rate", "fpr"]].astype(float), [4 / 6, 3 / 6, 1 / 3]
     )
+
+
+@pytest.mark.parametrize("labels", [TRUTH, [0] * 6, [1] * 6])
+def test_threshold_sweep_matches_counts_with_ties_and_unsorted_cutoffs(labels):
+    scores = [0.5, 0.5, 0.9, 0.0, 1.0, 0.0]
+    grid = [1.0, 0.5, 0.0, 0.5, 0.9]
+    table = thresholds.threshold_table(labels, scores, iter(grid))
+    assert table["threshold"].tolist() == grid
+    for row in table.itertuples():
+        flags = metrics.apply_threshold(scores, row.threshold)
+        assert metrics.confusion_counts(labels, flags) == {
+            "tp": row.tp,
+            "fp": row.fp,
+            "fn": row.fn,
+            "tn": row.tn,
+        }
+        assert row.f1 == pytest.approx(metrics.f_score(labels, flags))
+    tied = thresholds.threshold_table([0, 1], [0, 1], [0.9, 0.2])
+    assert thresholds.best_threshold(tied)["threshold"] == 0.2
+
+
+@pytest.mark.parametrize("scores", [[0.1, np.nan], [np.inf, 0.2], [[0.5], [0.6]]])
+def test_missing_or_ambiguous_predictions_are_never_counted_as_no(scores):
+    with pytest.raises(ValueError, match="finite score"):
+        metrics.apply_threshold(scores, 0.5)
+    with pytest.raises(ValueError, match="finite score"):
+        thresholds.threshold_table([0, 1], scores)
+
+
+def test_sweep_requires_paired_rows_probabilities_and_thresholds():
+    for scores in ([], [0.1], [-0.1, 1.2]):
+        with pytest.raises(ValueError):
+            thresholds.threshold_table([0, 1], scores)
+    for grid in ([], [0.1, np.nan]):
+        with pytest.raises(ValueError, match="thresholds"):
+            thresholds.threshold_table(TRUTH, SCORES, grid)
 
 
 def test_threshold_pickers(scored):

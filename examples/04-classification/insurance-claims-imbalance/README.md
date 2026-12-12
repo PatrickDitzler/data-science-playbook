@@ -1,6 +1,6 @@
-# Which customers will file a claim?
+# Which customers filed a claim?
 
-An insurer wants to spot the customers likely to file a claim, and only about a quarter of them do.
+An insurer wants to identify recent claimants, who make up about a quarter of the customers in this table.
 This example shows why accuracy misleads when one outcome is rare, and compares three ways to catch more claimants.
 The [notebook](notebook.ipynb) has the detail.
 
@@ -16,7 +16,7 @@ The [notebook](notebook.ipynb) has the detail.
 A logistic regression with a lowered threshold catches about 3 claimants in 4 on the test set.
 Its recall (also called sensitivity), the share of real claimants it flags, is 75.2%, where a model that always predicts "no claim" catches none.
 About half the customers it flags really claim (precision 49.0%).
-Oversampling and class weights gave the same trade-off on the validation set, so the notebook keeps the original model, which needs no retraining.
+The file lacks dates for the inputs, so these scores cannot establish how well the model predicts future claims.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

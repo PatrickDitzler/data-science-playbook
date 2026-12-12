@@ -34,7 +34,11 @@ def main() -> int:
             print(f"cached {name}")
         else:
             try:
-                loaders.fetch(name)
+                data = loaders.fetch(name)
+                if getattr(data, "attrs", {}).get("fallback"):
+                    raise loaders.DataUnavailable(
+                        "Only substitute data was available. Nothing was saved. Retry the fetch."
+                    )
                 print(f"done   {name}")
             except Exception as exc:  # noqa: BLE001 - one failure should not stop the rest
                 failures.append(name)

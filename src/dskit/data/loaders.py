@@ -247,7 +247,11 @@ def _fetch_customer_feedback(**_) -> pd.DataFrame:
 
     try:
         return github_issues.fetch_issues(date(*FEEDBACK_FIRST_MONTH, 1), months=12)
-    except Exception as exc:  # noqa: BLE001 - network or rate limit: use the offline fallback
+    except Exception as exc:
+        if settings.STRICT:
+            raise DataUnavailable(
+                "Could not download the VS Code issues. Retry the fetch."
+            ) from exc
         print(
             f"[dskit] GitHub issues could not be downloaded ({exc}). Using 20 Newsgroups "
             "posts instead. Run the fetch again later to get the VS Code issues."
@@ -445,8 +449,13 @@ def fetch(name: str, **kwargs):
         raise DataUnavailable(f"{name} cannot be downloaded. To get it: {dataset.how_to_get()}")
     data = FETCHERS[name](**kwargs)
     # A fallback is not the dataset, so it is not saved, and the next load tries again.
-    if not getattr(data, "attrs", {}).get("fallback"):
-        _write(dataset, data, dataset.raw_path)
+    if getattr(data, "attrs", {}).get("fallback"):
+        if settings.STRICT:
+            raise DataUnavailable(
+                f"Only substitute data was available for {name}. Retry the fetch."
+            )
+        return data
+    _write(dataset, data, dataset.raw_path)
     return data
 
 
@@ -489,18 +498,19 @@ def is_stand_in(frame) -> bool:
     return bool(getattr(frame, "attrs", {}).get("synthetic", False))
 
 
-def load_table(source, **kwargs):
+def load_table(source, *, fast: bool | None = None, download: bool = True, **kwargs):
     """Return a listed dataset by name, or a CSV, Parquet, or Excel file read from a path.
 
     Templates use this, so ``CONFIG["DATA"]`` can be a demo dataset name or the
     path to your own file. A relative path that is not found from the current folder is
     looked up in the data folder (``DSKIT_DATA_DIR``), so a job can move the data with
-    one setting.
+    one setting. Only listed datasets use ``fast`` and ``download``. Your own file keeps
+    every row unless you pass a reader option such as ``nrows``.
     """
     if isinstance(source, pd.DataFrame):
         return source
     if isinstance(source, str) and source in registry.names():
-        return load_dataset(source, **kwargs)
+        return load_dataset(source, fast=fast, download=download, **kwargs)
     path = Path(source)
     if not path.is_absolute() and not path.exists() and (settings.DATA_DIR / path).exists():
         path = settings.DATA_DIR / path

@@ -133,7 +133,12 @@ class RunResult:
 
 
 def execute(
-    source: Path, *, fast: bool, timeout: int = 600, overrides: dict | None = None
+    source: Path,
+    *,
+    fast: bool,
+    timeout: int = 600,
+    overrides: dict | None = None,
+    build_dir: Path | None = None,
 ) -> RunResult:
     """Turn ``source`` into a notebook, run it in its own folder, and return a RunResult.
 
@@ -154,36 +159,35 @@ def execute(
         # pyzmq cannot use the default Windows event loop and warns about it.
         # This one works.
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    env_backup = {name: os.environ.get(name) for name in ("DSKIT_FAST", "MPLBACKEND")}
-    os.environ["DSKIT_FAST"] = "1" if fast else "0"
-    os.environ["MPLBACKEND"] = "module://matplotlib_inline.backend_inline"
+    # Only the kernel gets these settings. A later project run must not inherit build mode.
+    env = dict(
+        os.environ,
+        DSKIT_FAST="1" if fast else "0",
+        MPLBACKEND="module://matplotlib_inline.backend_inline",
+        DSKIT_BUILD="0",
+    )
+    if build_dir is not None and not fast:
+        env.update(DSKIT_BUILD="1", DSKIT_BUILD_DIR=str(build_dir), DSKIT_STRICT="1")
     start = time.perf_counter()
-    try:
-        for attempt in range(2):
-            client = NotebookClient(
-                notebook,
-                kernel_name="python3",
-                timeout=timeout,
-                resources={"metadata": {"path": str(source.parent)}},
-                # The kernel talks to this process on localhost only.
-                # Its notice about unencrypted TCP is noise here,
-                # so show only kernel log errors.
-                extra_arguments=["--IPKernelApp.log_level=ERROR"],
-            )
-            try:
-                client.execute()
-                break
-            except RuntimeError as exc:
-                # On a busy Windows machine a kernel sometimes dies while starting. That
-                # happens before any cell runs, so starting a fresh kernel once is safe.
-                if attempt or "Kernel died before replying" not in str(exc):
-                    raise
-    finally:
-        for key, value in env_backup.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
+    for attempt in range(2):
+        client = NotebookClient(
+            notebook,
+            kernel_name="python3",
+            timeout=timeout,
+            resources={"metadata": {"path": str(source.parent)}},
+            # The kernel talks to this process on localhost only.
+            # Its notice about unencrypted TCP is noise here,
+            # so show only kernel log errors.
+            extra_arguments=["--IPKernelApp.log_level=ERROR"],
+        )
+        try:
+            client.execute(env=env)
+            break
+        except RuntimeError as exc:
+            # On a busy Windows machine a kernel sometimes dies while starting. That
+            # happens before any cell runs, so starting a fresh kernel once is safe.
+            if attempt or "Kernel died before replying" not in str(exc):
+                raise
     seconds = time.perf_counter() - start
     return RunResult(notebook, seconds, find_warnings(notebook))
 

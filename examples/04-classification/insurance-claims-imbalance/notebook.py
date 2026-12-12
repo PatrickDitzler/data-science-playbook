@@ -7,11 +7,14 @@
 # ---
 
 # %% [markdown]
-# # Which customers will file a claim?
+# # Which customers filed a claim?
 #
-# A car insurer wants the chance that each customer files a claim. It has to work from
-# what it already knows about them and their car. About one customer in four claims.
+# Can an insurer identify recent claimants from customer and car details?
+# About one customer in four filed a claim.
 # So a model can look accurate while missing most claimants.
+#
+# The file does not date each input or show whether the prior claim period overlaps
+# the outcome period. This exercise cannot establish how well the model predicts future claims.
 #
 # This is [class imbalance](../../../docs/glossary.md#data-and-set-up): one outcome is much rarer than the
 # other. [Accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share of all answers
@@ -46,7 +49,7 @@ from dskit.tabular.thresholds import balanced_weights, roc_plot, upsample_minori
 pd.set_option("display.precision", 3)
 
 # %% [markdown]
-# ## Load and summarize
+# ## Load the customer table
 #
 # | Column | Meaning |
 # |---|---|
@@ -61,11 +64,7 @@ pd.set_option("display.precision", 3)
 
 # %%
 insurance_df = load_dataset("insurance_claims")
-insurance_df.describe().T
-
-# %%
-claim_rate = insurance_df["CLAIM"].mean()
-print(f"{len(insurance_df):,} customers, {claim_rate:.2%} filed a recent claim")
+print(f"{len(insurance_df):,} customers")
 
 # %% [markdown]
 # ## Split 60 / 20 / 20
@@ -81,16 +80,15 @@ predictors = [column for column in insurance_df.columns if column != "CLAIM"]
 Train, holdout = train_test_split(insurance_df, test_size=0.4, random_state=settings.SEED)
 Validate, Test = train_test_split(holdout, test_size=0.5, random_state=settings.SEED)
 
-pd.DataFrame(
-    {
-        "rows": [len(Train), len(Validate), len(Test)],
-        "claim rate": [Train["CLAIM"].mean(), Validate["CLAIM"].mean(), Test["CLAIM"].mean()],
-    },
-    index=["train", "validate", "test"],
+print(
+    f"Training rows: {len(Train):,}, validation rows: {len(Validate):,}, test rows: {len(Test):,}"
 )
 
 # %% [markdown]
 # ## Explore the training set
+
+# %%
+Train.describe().T
 
 # %%
 # Claim rate for customers with and without each yes/no attribute
@@ -135,9 +133,11 @@ plt.show()
 # One of 0.5 halves them.
 #
 # The table also gives a 95% [confidence interval](../../../docs/glossary.md#statistics): the range of odds
-# ratios the data still fit well. The [p-value](../../../docs/glossary.md#statistics) is how often a link this
-# strong would appear by chance if the attribute had none. Small p-values (below 0.05)
-# suggest the link is real.
+# ratios compatible with the data under the model's assumptions, including independent customers.
+# The [p-value](../../../docs/glossary.md#statistics) measures how often a link at least this strong
+# would appear if the attribute had no link and those assumptions held.
+# The table checks 18 attributes without adjusting for multiple tests.
+# Treat individual links as leads to check in new data.
 
 # %%
 formula = "CLAIM ~ " + " + ".join(predictors)
@@ -298,7 +298,7 @@ plt.show()
 
 # %%
 # The intercept is the model's baseline log-odds when every input is 0.
-# Rebalancing mostly shifts the intercept. The other odds ratios change far less.
+# Compare the same attribute across the three fits.
 pd.DataFrame(
     {
         "original": np.exp(logit_model.params),
@@ -312,8 +312,8 @@ pd.DataFrame(
 #
 # For this insurer, a missed claimant costs more than a false alarm. So recall
 # matters more than accuracy. Oversampling, class weights, and a lowered threshold give
-# the same trade-off above. The lowered threshold needs no refit and leaves the
-# probabilities on the real claim scale. So the original model at the training claim rate
+# a similar trade-off above. The lowered threshold needs no refit and keeps the
+# original scores. So the original model at the training claim rate
 # goes forward. The test set is used once, here.
 
 # %%
@@ -336,16 +336,25 @@ plt.tight_layout()
 plt.show()
 
 print(f"True positives (claims predicted correctly): {conf_matrix_test[1, 1]}")
-pd.Series({**test_summary, "AUC": auc_value_test}).to_frame("test").T
+baseline = np.zeros(len(Test), dtype=int)
+pd.DataFrame.from_dict(
+    {
+        "Always 'no claim'": {
+            **classification_summary(Test["CLAIM"], baseline),
+            "AUC": roc_auc_score(Test["CLAIM"], baseline),
+        },
+        "Chosen model": {**test_summary, "AUC": auc_value_test},
+    },
+    orient="index",
+)
 
 # %% [markdown]
 # ## Scoring new customers
 #
-# Here both models score three made-up customer profiles. The oversampled model's
-# probabilities run high, because it was trained on a 50/50 mix. They still rank
-# customers well, but they overstate the real claim rate. The original model learned from
-# the real mix, so its probabilities sit closer to real claim rates. This notebook does not
-# check how close.
+# Both models score three made-up customer profiles. The oversampled model trained on
+# a 50/50 mix. That can shift its scores even when it ranks customers much the same way.
+# These profiles have no observed outcomes, so they cannot tell us which scores are
+# closer to real claim rates.
 
 # %%
 # The three profiles: an urban commuter with a recent claim and traffic points,
@@ -380,7 +389,7 @@ pd.DataFrame(
 #   "no claim". Its recall is 38.6%, so it catches fewer than 4 claimants in 10 and
 #   misses the rest. The always-"no claim" rule catches none, so accuracy alone cannot
 #   tell them apart.
-# * **Rebalancing gives the same trade-off as lowering the threshold.** Recall and
+# * **Rebalancing gives a similar trade-off to lowering the threshold.** Recall and
 #   accuracy are 73.9% and 70.7% with oversampling, 75.0% and 70.5% with class weights,
 #   and 75.0% and 70.7% for the original model at a threshold of 0.26 (the training
 #   claim rate). Each catches about 3 claimants in 4, against 38.6% at 0.5, and only the
@@ -388,8 +397,8 @@ pd.DataFrame(
 # * **Rebalancing does not rank customers any better.** AUC is 0.785 for the original
 #   and the oversampled model and 0.786 with class weights, against 0.5 for guessing.
 #   With any of them, a random claimant scores above a random non-claimant about 79% of
-#   the time. The intercept moves most, and the largest other shift is traffic points
-#   (`MVR_PTS`), from 1.26 to 1.13 with oversampling.
+#   the time. The odds ratio for traffic points (`MVR_PTS`) moves from 1.26 to 1.13
+#   with oversampling.
 # * **Living in a city has the strongest link with claiming.** Urban customers have 11.8
 #   times the odds of a claim (95% confidence interval 8.7 to 16.1), with the other
 #   attributes held fixed. An odds ratio of 1 would mean no link, so this one is large.
@@ -405,10 +414,9 @@ pd.DataFrame(
 #   because it accepts false alarms to find claimants.
 # * **The test set confirms the ranking.** Test AUC is 0.81, against 0.5 for guessing. A
 #   random claimant scores above a random non-claimant about 81% of the time.
-# * **Rebalanced probabilities run high.** For the "urban family" profile, the
-#   oversampled model gives 0.403 and the original model 0.185. If you need a
-#   probability, for example to set prices, use the original model. This notebook does
-#   not check how close the original model's probabilities are to real claim rates.
+# * **The oversampled model gives the urban family a higher score.** It gives 0.403
+#   against 0.185 for the original model. Neither score has been checked against real
+#   claim rates for similar customers.
 # * **A few vehicle ages are wrong.** `CAR_AGE` has a minimum of -3 years. The notebook
 #   keeps these rows as they are.
 #

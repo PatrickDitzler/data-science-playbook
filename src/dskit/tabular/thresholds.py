@@ -25,13 +25,7 @@ from sklearn.metrics import (
 from sklearn.utils import resample
 
 from dskit import settings
-from dskit.tabular.metrics import (
-    apply_threshold,
-    confusion_counts,
-    f_score,
-    precision_and_recall,
-    to_binary,
-)
+from dskit.tabular.metrics import threshold_counts, to_binary
 
 #: Thresholds tried by default: 0.05, 0.10, ..., 0.95
 DEFAULT_THRESHOLDS = np.round(np.arange(0.05, 1.0, 0.05), 2)
@@ -45,27 +39,26 @@ def threshold_table(y_true, proba, thresholds=None, *, pos_label=1) -> pd.DataFr
     tp, fp, tn, fn, precision, recall, f1, tpr, fpr, accuracy, predicted_positive_rate.
     """
     y = to_binary(y_true, pos_label)
-    thresholds = DEFAULT_THRESHOLDS if thresholds is None else thresholds
+    grid = DEFAULT_THRESHOLDS if thresholds is None else thresholds
+    total = len(y)
     rows = []
-    for threshold in thresholds:
-        flags = apply_threshold(proba, threshold)
-        counts = confusion_counts(y, flags)
-        tp, fp, tn, fn = counts["tp"], counts["fp"], counts["tn"], counts["fn"]
-        precision, recall = precision_and_recall(y, flags)
-        total = tn + tp + fp + fn
+    for threshold, tp, fp, tn, fn in threshold_counts(y, proba, grid, probabilities=True):
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * tp / (2 * tp + fp + fn) if tp + fp + fn else 0.0
         rows.append({
             "threshold": float(threshold), "tp": tp, "fp": fp, "tn": tn, "fn": fn,
-            "precision": precision, "recall": recall, "f1": float(f_score(y, flags)),
+            "precision": precision, "recall": recall, "f1": f1,
             "tpr": recall, "fpr": fp / (fp + tn) if fp + tn else 0.0,
-            "accuracy": (tp + tn) / total if total else 0.0,
-            "predicted_positive_rate": (tp + fp) / total if total else 0.0,
+            "accuracy": (tp + tn) / total,
+            "predicted_positive_rate": (tp + fp) / total,
         })  # fmt: skip
     return pd.DataFrame(rows)
 
 
 def best_threshold(table: pd.DataFrame, metric: str = "f1") -> pd.Series:
     """Return the row with the highest ``metric``. On a tie, the lowest threshold wins."""
-    return table.loc[table[metric].idxmax()]
+    return table.sort_values([metric, "threshold"], ascending=[False, True]).iloc[0]
 
 
 def threshold_for_recall(table: pd.DataFrame, min_recall: float) -> pd.Series:

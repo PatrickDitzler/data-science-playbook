@@ -367,11 +367,11 @@ PAGES = {
         "try": [
             "Move the threshold down to 0.2 and watch Recall and Precision.",
             "Move it up to 0.8 and watch the same two numbers.",
-            "Find the threshold where F1 is highest.",
+            "Compare misses and false alarms. Pick a threshold, then run the final check once.",
         ],
         "look_for": (
-            "A low threshold catches more real high earners but also flags more people wrongly. "
-            "A high one does the reverse. Accuracy changes far less than either, so it hides this trade-off."
+            "Lowering the threshold can catch more high earners and raise more false alarms. "
+            "Count both kinds of mistakes before you choose. Accuracy gives each the same weight."
         ),
         "words": [
             "Probability / score",
@@ -381,6 +381,7 @@ PAGES = {
             "F1",
             "Accuracy",
             "Confusion matrix",
+            "Training set / validation set",
             "Test set / holdout",
         ],
         "template": "04-classification/binary_classification",

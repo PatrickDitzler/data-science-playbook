@@ -14,7 +14,7 @@ class FlakyClient:
     def __init__(self, nb, **kwargs):
         self.nb = nb
 
-    def execute(self):
+    def execute(self, **kwargs):
         type(self).calls += 1
         if type(self).calls == 1:
             raise RuntimeError("Kernel died before replying to kernel_info")
@@ -31,7 +31,7 @@ def test_kernel_start_is_retried_once(tmp_path, monkeypatch):
 
 def test_other_errors_are_not_retried(tmp_path, monkeypatch):
     class Broken(FlakyClient):
-        def execute(self):
+        def execute(self, **kwargs):
             raise RuntimeError("something else")
 
     source = tmp_path / "demo.py"

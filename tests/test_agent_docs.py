@@ -201,7 +201,7 @@ def test_references_exist(path):
     for task in re.findall(r"uv run poe ([a-z-]+)", text):
         assert task in poe_tasks, f"{relative(path)}: no poe task {task!r}"
     for command in re.findall(r"uv run dskit ([a-z]+)", text):
-        assert command in {"new", "list", "run", "doctor"}, (
+        assert command in {"new", "list", "find", "run", "doctor"}, (
             f"{relative(path)}: no dskit command {command!r}"
         )
     for tool in re.findall(r"uv run (?:--[a-z-]+ \S+ )*([a-z][\w-]*)", text):
