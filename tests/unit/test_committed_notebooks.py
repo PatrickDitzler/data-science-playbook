@@ -18,8 +18,10 @@ SOURCES = nbrun.notebook_sources()
 BUILT = [path for path in SOURCES if path.with_suffix(".ipynb").exists()]
 METRICS = sorted(settings.ROOT.glob("examples/*/*/metrics.json"))
 
-#: a number worth checking: has a decimal point, or has 3+ digits (commas allowed)
-QUOTED_RE = re.compile(r"(?<![\w.])(\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,})(?!\w)")
+#: Check decimals, scientific notation, and integers with at least three digits.
+QUOTED_RE = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?e[-+]?\d+|\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,})(?!\w)"
+)
 NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?(?:e[-+]\d+)?")
 YEAR_RE = re.compile(r"(19|20)\d\d")
 #: HTML markup: style and script blocks with their content, then any other tag
@@ -79,9 +81,17 @@ def _rounds_to(precise: str, shown: str) -> bool:
     """
     exact = float(precise.replace(",", ""))
     rounded = float(shown.replace(",", ""))
-    tolerance = 0.5 * 10 ** -_decimals(shown) + 1e-9
+    # Scale the rounding allowance with the last digit, even for tiny probabilities.
+    tolerance = (0.5 + 1e-9) * 10 ** -_decimals(shown)
     gaps = [abs(exact - rounded), abs(exact * 100 - rounded), abs(exact - rounded * 100)]
     return min(gaps) <= tolerance
+
+
+def test_scientific_notation_requires_a_matching_output():
+    assert QUOTED_RE.findall("gap 2.3e-15, at most 3e-10.") == ["2.3e-15", "3e-10"]
+    assert _rounds_to("2.907741e-10", "3e-10")
+    assert not _rounds_to("0", "2.3e-15")
+    assert not _rounds_to("1.9e-15", "2.3e-15")
 
 
 @pytest.mark.parametrize("source", BUILT, ids=[_id(path) for path in BUILT])

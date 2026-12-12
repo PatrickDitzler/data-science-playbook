@@ -29,7 +29,7 @@ with controls():
 metrics = sweep.set_index("threshold").loc[round(threshold, 2)]
 total = int(metrics[["tp", "fp", "tn", "fn"]].sum())
 
-with results(f"Validation on {total:,} people"):
+with results(f"Validation on {total:,} records"):
     st.caption(
         "These rows help you choose a threshold. Once you use them to choose, they are "
         "no longer a fair test of that choice."
@@ -106,7 +106,7 @@ look_for("threshold")
 
 with results("Final check"):
     st.markdown(
-        f"The test set contains **{len(trained['y_test']):,} other people**. "
+        f"The test set contains **{len(trained['y_test']):,} records** set aside at the start. "
         "Choose once. Moving the slider afterward only changes the validation results."
     )
     if "income_result" not in st.session_state and st.button(
@@ -120,7 +120,7 @@ with results("Final check"):
         st.caption(
             f"Compared with always saying no, the chosen rule finds {int(row['Found']):,} "
             f"more high earners and raises {int(row['False alarms']):,} more false alarms. "
-            "A new session reuses the same people, so it cannot give you a fresh test."
+            "A new session reuses the same records, so it cannot give you a fresh test."
         )
 
 closing("threshold")

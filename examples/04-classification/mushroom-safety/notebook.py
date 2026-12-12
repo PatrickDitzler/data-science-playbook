@@ -77,11 +77,6 @@ set_seed(settings.SEED)
 
 # %%
 mushrooms_data = load_dataset("mushroom")
-mushrooms_data.head()
-
-# %%
-print("empty cells:", int(mushrooms_data.isnull().sum().sum()))
-print("stalk_root recorded as '?':", int((mushrooms_data["stalk_root"] == "?").sum()))
 
 # %% [markdown]
 # ## Split
@@ -114,6 +109,12 @@ print(f"Features before encoding: {X_train_feature_count_before_encoding}")
 
 # %% [markdown]
 # ## Explore the training rows
+
+# %%
+print("empty training cells:", int(X_train.isnull().sum().sum()))
+print("training rows with stalk_root recorded as '?':", int((X_train["stalk_root"] == "?").sum()))
+
+# %% [markdown]
 #
 # The two classes are close to equal in size. So [accuracy](../../../docs/glossary.md#scores-for-predicting-categories), the share
 # of right answers, is a fair headline number. But the number that matters is how many poisonous
@@ -344,6 +345,10 @@ print(
 # %%
 comparison = pd.DataFrame(
     {
+        "Always edible": {
+            "validation accuracy": float((y_val_encoded == 0).mean()),
+            "poisonous called edible": int((y_val_encoded == 1).sum()),
+        },
         "one-hot": {
             "input features": X_train_feature_count_after_encoding,
             "parameters": model.count_params(),
@@ -495,17 +500,14 @@ print(f"largest prediction difference after reload: {max_difference:.2e}")
 # * **The threshold did not have to do any work.**
 #   No validation mushroom got a poison score between 0.1 and 0.9, so thresholds of 0.1, 0.5,
 #   and 0.9 give the same results.
-#   Keep the cautious rule as your default anyway: it costs nothing here and protects
-#   you on harder data.
+#   This comparison cannot establish safety on unfamiliar species.
 # * **PCA compresses the inputs with no loss of accuracy.**
 #   95% of the variance fits in 40 components instead of 117 one-hot columns.
-#   That cuts the network from 15,233 to 5,377 parameters, and on validation the PCA network is as safe and as accurate as the one-hot one.
+#   That cuts the network from 15,233 to 5,377 parameters with the same validation accuracy.
 #   So the rule fixed in advance picks the smaller PCA network.
-# * **PCA saves little training time at this size.**
-#   Per epoch, the PCA network is a little faster (0.152 s against 0.168 s).
-#   With networks this small, much of the time goes on fixed overhead per batch, and the
-#   PCA network needs more epochs before early stopping (26 against 19).
-#   So in this run its total training time is longer (4.0 s against 3.2 s), though timings from a single run vary.
+# * **The smaller network trained for more epochs.** The PCA network ran for 26 epochs
+#   against 19 for the one-hot network. Compare the time per epoch and total time in the
+#   table above. Both vary from run to run.
 # * **Odor carries the answer.**
 #   A rule using odor alone is right on 98.5% of validation mushrooms, and a depth-3 decision
 #   tree reaches 98.7%.

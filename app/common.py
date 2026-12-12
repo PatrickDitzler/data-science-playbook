@@ -186,7 +186,7 @@ INCOME_CATEGORICAL = ["workclass", "marital_status", "occupation", "relationship
 
 
 def train_income_model():
-    """Prepare the slider on validation rows and reserve separate people for the final check."""
+    """Prepare the slider on validation rows and reserve separate rows for the final check."""
     from sklearn.linear_model import LogisticRegression
     from sklearn.model_selection import train_test_split
 

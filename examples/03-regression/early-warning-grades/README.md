@@ -1,6 +1,8 @@
 # How early can a school flag students at risk?
 
 This example asks how well a school can predict a student's final math grade at three moments: at enrollment, after the first term, and after the second term.
+The enrollment comparison assumes the school knows students' habits and support needs by then.
+The survey gives no dates for those answers.
 It sets each model beside a rule that needs no model, copying the latest term grade, and counts how many students who went on to fail each one would flag.
 The [notebook](notebook.ipynb) has every step and the full findings.
 
