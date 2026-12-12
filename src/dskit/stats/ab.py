@@ -2,16 +2,18 @@
 
 * :func:`sample_size`: visitors each group needs to catch a given lift.
 * :func:`detectable_lift`: the smallest lift a given number of visitors can catch.
+* :func:`check_assignments`: validate one row per visitor for a planned 50/50 split.
 * :func:`two_proportion_p`: the p-value for a gap between two rates.
 * :func:`peeking_simulation`: how often "stop when p < 0.05" raises a false alarm.
 
-All tests are two-sided. The power math uses Cohen's h, the gap between two rates on a
-scale where the same gap means the same at 10% as at 50%.
+All tests are two-sided. The power math uses Cohen's h, which accounts for how the
+spread of a rate changes with its starting value.
 """
 
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 from statsmodels.stats.power import NormalIndPower
 from statsmodels.stats.proportion import proportion_effectsize
@@ -38,6 +40,10 @@ def sample_size(baseline: float, lift: float, alpha: float = 0.05, power: float 
     _check_share(baseline + lift, "baseline + lift")
     _check_share(alpha, "alpha")
     _check_share(power, "power")
+    if lift == 0 or power <= alpha:
+        raise ValueError(
+            "A sample size needs a nonzero lift and power above alpha. Check the plan."
+        )
     cohens_h = abs(proportion_effectsize(baseline + lift, baseline))
     per_group = NormalIndPower().solve_power(
         effect_size=cohens_h, alpha=alpha, power=power, ratio=1.0
@@ -57,7 +63,9 @@ def detectable_lift(
     _check_share(baseline, "baseline")
     _check_share(alpha, "alpha")
     _check_share(power, "power")
-    if n_per_group < 1 or ratio <= 0:
+    if power <= alpha:
+        raise ValueError("Power must exceed alpha. Check the plan before calculating a lift.")
+    if n_per_group < 1 or not np.isfinite(ratio) or n_per_group * ratio < 1:
         raise ValueError(
             f"n_per_group is {n_per_group} and ratio is {ratio}, but both groups need at least "
             "one visitor. Pass a group size of 1 or more and a ratio above 0."
@@ -74,6 +82,58 @@ def detectable_lift(
     return float(np.sin(angle) ** 2 - baseline)
 
 
+def check_assignments(
+    df: pd.DataFrame, group: str, outcome: str, control, treatment, visitor_id: str | None = None
+) -> tuple[pd.DataFrame, float]:
+    """Check a 50/50 randomized test with one row per assigned visitor before comparing rates.
+
+    Return arm totals in control, treatment order and the p-value for the split.
+    A missing outcome leaves the original assignment in the split check, then stops
+    the comparison. Dropping such rows can favor one arm even when both lose equal counts.
+    """
+    labels = [control, treatment]
+    if pd.isna(control) or pd.isna(treatment) or control == treatment:
+        raise ValueError("Set CONTROL and TREATMENT to two distinct, nonmissing group labels.")
+    if group == outcome:
+        raise ValueError("Group and outcome use the same column. Choose two different columns.")
+    if visitor_id is not None and (df[visitor_id].isna().any() or not df[visitor_id].is_unique):
+        raise ValueError(
+            "Visitor IDs are missing or repeated. Check for one row per assigned visitor."
+        )
+    unexpected = ~df[group].isin(labels)
+    if unexpected.any():
+        raise ValueError(
+            f"{unexpected.sum():,} rows have a missing or unexpected assignment. "
+            "Check the group labels and assignment log before comparing rates."
+        )
+    by_arm = df.groupby(group, observed=True)[outcome]
+    assigned = by_arm.size().reindex(labels, fill_value=0)
+    if (assigned == 0).any():
+        raise ValueError(
+            "One or both groups have no visitors. Check the assignment log and labels."
+        )
+    split_p = float(stats.binomtest(int(assigned.iloc[0]), len(df), 0.5).pvalue)
+    missing = assigned - by_arm.count()
+    if missing.any():
+        counts = ", ".join(
+            f"{label}: {missing[label]:,} of {assigned[label]:,}" for label in labels
+        )
+        raise ValueError(
+            f"Missing outcomes by assigned group ({counts}). Check tracking and follow-up "
+            "before comparing rates. A missing outcome is not a zero."
+        )
+    if split_p < 0.001:
+        raise ValueError(
+            f"Split check failed for a 50/50 plan ({assigned.iloc[0]:,} and {assigned.iloc[1]:,} "
+            "assigned, p < 0.001). Check assignment and lost records before comparing rates."
+        )
+    if not df[outcome].isin([0, 1]).all():
+        raise ValueError(f"{outcome} must hold only 0 and 1. Check the outcome coding.")
+    groups = pd.DataFrame({"visitors": assigned, "conversions": by_arm.sum()}).reindex(labels)
+    groups["rate"] = groups["conversions"] / groups["visitors"]
+    return groups, split_p
+
+
 def two_proportion_p(successes_a, n_a, successes_b, n_b):
     """Return two-sided p-values for the gap between two rates (pooled z-test).
 
@@ -81,6 +141,19 @@ def two_proportion_p(successes_a, n_a, successes_b, n_b):
     """
     successes_a, successes_b = np.asarray(successes_a, float), np.asarray(successes_b, float)
     n_a, n_b = np.asarray(n_a, float), np.asarray(n_b, float)
+    for successes, total in ((successes_a, n_a), (successes_b, n_b)):
+        if not np.all(
+            np.isfinite(total)
+            & (total > 0)
+            & (total == np.floor(total))
+            & (successes >= 0)
+            & (successes <= total)
+            & (successes == np.floor(successes))
+        ):
+            raise ValueError(
+                "Use whole counts, at least one visitor per group, and successes between "
+                "zero and the number of visitors."
+            )
     pooled = (successes_a + successes_b) / (n_a + n_b)
     std_error = np.sqrt(pooled * (1 - pooled) * (1 / n_a + 1 / n_b))
     with np.errstate(divide="ignore", invalid="ignore"):

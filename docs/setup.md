@@ -6,7 +6,7 @@ This page has the details behind them.
 ## What the setup script does
 
 It checks for [uv](glossary.md#tools-and-set-up), the tool that installs Python and the project's libraries, and offers to install it if it is missing.
-The script then sets up Python, installs every library into a folder inside the project, and runs `uv run poe doctor` to check that everything works.
+The script then sets up Python, installs the standard libraries into a folder inside the project, and runs `uv run poe doctor` to check that everything works.
 If the script installed uv, open a new terminal before you type the next steps, so the terminal finds uv.
 
 You never need to create or switch on a Python environment yourself.
@@ -39,7 +39,8 @@ Elsewhere it prints what each library needs for a GPU on your system.
 Each library's own page gives the exact install command for your GPU: [PyTorch](https://pytorch.org/get-started/locally/), [TensorFlow](https://www.tensorflow.org/install/pip), and [XGBoost](https://xgboost.readthedocs.io/en/stable/install.html).
 
 Results can differ a little between a CPU and a GPU.
-The notebook outputs in the repo are CPU runs, so they match for everyone.
+The saved notebooks give you a reference for comparison.
+Different inputs, hardware, or library versions can change the numbers.
 See [local or cloud](local-vs-cloud.md) for running on rented machines.
 
 ## Details for developers
@@ -70,6 +71,9 @@ See [local or cloud](local-vs-cloud.md) for running on rented machines.
   `uv.lock` pins the exact ones, so every machine gets the same environment.
 
 ## If something looks wrong
+
+A ZIP download supports the app and project commands.
+Use a Git clone for development so the writing and privacy checks can inspect tracked files and history.
 
 Run `uv run poe doctor`.
 It lists what is installed and gives the exact command that fixes anything missing.

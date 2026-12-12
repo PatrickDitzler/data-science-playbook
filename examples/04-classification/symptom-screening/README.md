@@ -13,13 +13,14 @@ It is a teaching example on tests from spring 2020, not a medical tool.
 - How to compare a small neural network with plain baselines, such as a lookup table of positive rates.
 
 ## Result
-The chosen screen, the unweighted network at threshold 0.10, is scored once on the test weeks.
-It catches 56.3% of positives, and 14.3% of the people it flags are infected.
+The validation cost selects the unweighted network at a cut-off of 0.10.
+The original run displayed test-week summaries before that choice, so treat the result as a retrospective comparison.
+It catches 56.3% of positives, and 14.3% of the tests it flags are positive.
 With a miss costing as much as 10 false alarms, it costs 9,940, against 12,840 for always saying "negative", which catches none.
 On the validation weeks it catches 61.1%, so recall (also called sensitivity) drops on the later weeks, where fewer positives report a symptom.
 The screen was chosen for the lowest validation cost (10,640), tied with the class-weighted network at threshold 0.58.
 On the validation weeks, class weights raise the network's recall at threshold 0.5 from 0.71% to 70.1%.
-That costs precision: only 11.7% of the people it flags are infected.
+That costs precision: only 11.7% of the tests it flags are positive.
 On the validation weeks, a lookup table of positive rates ranks people as well as the network (ROC AUC 0.809 against 0.810, where 0.5 is guessing), so the network adds little.
 A random split would have shown a far better recall (83.4% on a random hold-out, against 70.1% on the validation weeks).
 

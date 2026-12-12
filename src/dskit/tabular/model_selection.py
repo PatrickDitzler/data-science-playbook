@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.model_selection import GridSearchCV, cross_val_score
@@ -37,7 +38,12 @@ def compare_models(
     rows = []
     for name, model in models.items():
         pipeline = make_pipeline(clone(preprocessor), model)
-        scores = cross_val_score(pipeline, X, y, scoring=scoring, cv=cv)
+        scores = cross_val_score(pipeline, X, y, scoring=scoring, cv=cv, error_score="raise")
+        if not np.isfinite(scores).all():
+            raise ValueError(
+                f"{name} has an undefined {scoring} score on a fold. Check the split and "
+                "metric. For ROC AUC, every fold needs both classes."
+            )
         if flip:
             scores = -scores
         rows.append({"model": name, "fold scores": scores.round(4), "mean": scores.mean(),
@@ -61,8 +67,12 @@ def tune(
     in a meaningful order when ``cv`` is a whole number.
     """
     cv = settings.CV_FOLDS if cv is None else cv
-    search = GridSearchCV(pipeline, param_grid=param_grid, scoring=scoring, cv=cv, verbose=0)
+    search = GridSearchCV(
+        pipeline, param_grid=param_grid, scoring=scoring, cv=cv, verbose=0, error_score="raise"
+    )
     search.fit(X, y)
+    if not np.isfinite(search.cv_results_["mean_test_score"]).all():
+        raise ValueError("At least one setting has an undefined score. Check the metric and folds.")
     return search
 
 

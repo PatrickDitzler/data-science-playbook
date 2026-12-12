@@ -48,6 +48,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/08-nlp/movie-review-sentiment/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -99,24 +102,29 @@ from sklearn.svm import LinearSVC
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_columns, marked_split
 from dskit.eda.plots import confusion_heatmap
 
-df = load_table(CONFIG["DATA"]).dropna(subset=[CONFIG["TEXT"], CONFIG["LABEL"]])
+df = load_table(CONFIG["DATA"])
+check_columns(df, [CONFIG["TEXT"]], CONFIG["LABEL"])
+if df[[CONFIG["TEXT"], CONFIG["LABEL"]]].isna().any().any():
+    raise ValueError("Some text or labels are missing. Check why before choosing any exclusions.")
+if "majority" not in CONFIG["MODELS"]:
+    raise ValueError("Keep majority in MODELS as the baseline.")
+split_column = CONFIG["SPLIT_COLUMN"]
+if df.attrs.get("shared_sample") and CONFIG["DATA"] == "imdb_reviews" and split_column == "split":
+    # The bundled practice file contains only rows marked test.
+    print("The shared sample uses a random split for practice. These numbers are not results.")
+    split_column = None
+if split_column is not None:
+    if split_column in (CONFIG["TEXT"], CONFIG["LABEL"]):
+        raise ValueError("Use separate columns for the split, input text, and label.")
+    marked_split(df, split_column)  # Check all assignments before any row limit.
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
 
-split_column = CONFIG["SPLIT_COLUMN"]
-if split_column and split_column in df and df[split_column].nunique() >= 2:
-    marks = df[split_column].astype(str).str.strip().str.lower()
-    other_marks = sorted(set(marks) - {"train", "test"})
-    if other_marks or not (marks == "train").any() or not (marks == "test").any():
-        raise ValueError(
-            f"The column {split_column!r} holds the values {sorted(set(marks))}, but every "
-            'row must be marked "train" or "test", with some of each, to use it as the '
-            "split. Rename the values, or set SPLIT_COLUMN to None to split at random."
-        )
-    train_rows = df[marks == "train"]
-    test_rows = df[marks == "test"]
+if split_column is not None:
+    train_rows, test_rows = marked_split(df, split_column)
 else:
     train_rows, test_rows = train_test_split(df, test_size=CONFIG["TEST_SIZE"],
                                              stratify=df[CONFIG["LABEL"]],
@@ -126,13 +134,19 @@ X_train = train_rows[CONFIG["TEXT"]].astype(str)
 X_test = test_rows[CONFIG["TEXT"]].astype(str)
 y_train = train_rows[CONFIG["LABEL"]].to_numpy()
 y_test = test_rows[CONFIG["LABEL"]].to_numpy()
+counts = pd.Series(y_train).value_counts()
+if len(counts) < 2 or counts.min() < settings.CV_FOLDS:
+    raise ValueError(
+        f"Cross-validation needs at least two labels and {settings.CV_FOLDS} training "
+        "texts per label. Check the split and MAX_ROWS before fitting."
+    )
 print(f"{len(df):,} texts; train {len(train_rows):,}, test {len(test_rows):,}")
 
 # %% [markdown]
 # ## Labels and text lengths
 
 # %%
-print(pd.Series(y_train).value_counts().rename("training texts"))
+print(counts.rename("training texts"))
 
 lengths = X_train.str.split().str.len()
 lengths.hist(bins=50)
@@ -161,9 +175,14 @@ SKLEARN = {
 cv_scores, fitted = {}, {}
 for model_name in CONFIG["MODELS"]:
     fold_scores = cross_val_score(
-        SKLEARN[model_name](), X_train, y_train, cv=settings.CV_FOLDS, scoring="f1_macro"
+        SKLEARN[model_name](),
+        X_train,
+        y_train,
+        cv=settings.CV_FOLDS,
+        scoring="f1_macro",
+        error_score="raise",
     )
-    # The spread over the folds says how far a score moves by chance alone.
+    # The spread shows how sensitive the score is to the rows in each fold.
     cv_scores[model_name] = {"CV macro F1": fold_scores.mean(), "std": fold_scores.std()}
     fitted[model_name] = SKLEARN[model_name]().fit(X_train, y_train)
 
@@ -182,10 +201,16 @@ comparison
 best_name = comparison.index[0]
 predicted = fitted[best_name].predict(X_test)
 baseline = DummyClassifier(strategy="most_frequent").fit(X_train, y_train)
+labels = sorted(set(y_train) | set(y_test))
+if set(y_train) != set(y_test):
+    print(
+        "Some labels are absent from training or testing. Both scores count missing labels as zero in macro F1."
+    )
+    print(pd.Series(y_test).value_counts().reindex(labels, fill_value=0).rename("test texts"))
 test_scores = pd.DataFrame(
     {
         name: {"accuracy": accuracy_score(y_test, guesses),
-               "macro F1": f1_score(y_test, guesses, average="macro")}
+               "macro F1": f1_score(y_test, guesses, labels=labels, average="macro", zero_division=0)}
         for name, guesses in [("baseline (most common label)", baseline.predict(X_test)),
                               (f"{best_name} (best model)", predicted)]
     }
@@ -193,7 +218,6 @@ test_scores = pd.DataFrame(
 print("Scores on the test set:")
 print(test_scores.round(3))
 
-labels = sorted(set(y_test))
 confusion_heatmap(confusion_matrix(y_test, predicted, labels=labels), labels=labels,
                   title=f"Confusion matrix: {best_name}")  # fmt: skip
 plt.show()
@@ -304,7 +328,8 @@ if CONFIG["EXPLAIN"]:
                             "stability mean": agreement.mean(),
                             "stability worst pair": agreement.min(),
                             "stable": agreement.mean() >= 0.7})  # fmt: skip
-            print(f"{case}: {texts[row][:200]}...")
+            if CONFIG["DATA"] == "imdb_reviews":
+                print(f"{case}: {texts[row][:200]}...")
             print(f"  words whose weight range touches zero: {', '.join(noisy_words) or 'none'}")
         print(f"Explained model: {explained}")
         display(pd.DataFrame(summary).set_index("text").round(3))

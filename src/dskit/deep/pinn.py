@@ -138,6 +138,26 @@ class Fit:
             return self.model(grid).cpu().numpy().ravel()
 
 
+def holdout_index(times, hold_back: int, t_max: float) -> int:
+    """Find the first held-back row, keeping measurements at the same time together."""
+    times = np.asarray(times, dtype=float)
+    if times.ndim != 1 or not np.isfinite(times).all() or np.any(np.diff(times) < 0):
+        raise ValueError("Use a single column of finite measurement times in increasing order.")
+    if type(hold_back) is not int or not 1 <= hold_back <= len(times) - 2:
+        raise ValueError(
+            "Set HOLD_BACK to a whole number that leaves at least two measurements for "
+            "training and one to check."
+        )
+    start = len(times) - hold_back
+    if times[start - 1] == times[start]:
+        raise ValueError(
+            "HOLD_BACK splits measurements from the same time. Choose a cut between times."
+        )
+    if not np.isfinite(t_max) or t_max < times[-1]:
+        raise ValueError("T_MAX ends before the check is complete. Use the last time or later.")
+    return start
+
+
 def fit(
     t,
     u,
@@ -157,12 +177,33 @@ def fit(
     With ``equation=None`` or ``physics_weight=0`` it is a plain network. Otherwise the
     loss (the number training makes smaller) is the data error plus ``physics_weight``
     times the physics error at 100 evenly spaced times from the first measurement to
-    ``t_max``. ``unknowns``
-    names numbers in the equation to learn, with a starting guess each. The unknowns
+    ``t_max``. Only an active equation can learn the parameters in ``unknowns``.
+    Give each parameter a starting guess. The unknowns
     learn ten times faster than the network's weights (``learning_rate`` is the step size).
     """
+    if not np.isfinite(physics_weight) or physics_weight < 0:
+        raise ValueError("Use a finite physics_weight of zero or more. Zero turns physics off.")
+    use_physics = equation is not None and physics_weight > 0
+    if unknowns and not use_physics:
+        raise ValueError(
+            "A plain network cannot learn the unknowns. Supply an equation and a positive "
+            "physics_weight, or remove the unknowns."
+        )
+    if unknowns and not all(np.isfinite(start) for start in unknowns.values()):
+        raise ValueError("Each unknown needs a finite starting guess. Check unknowns.")
+    if type(steps) is not int or steps < 1 or not np.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError("Training needs at least one whole step and a positive learning rate.")
+    t, u = np.asarray(t, dtype=float), np.asarray(u, dtype=float)
+    if t.size != u.size or any(a.ndim != 1 and a.shape[1:] != (1,) for a in (t, u)):
+        raise ValueError("Pass one time and one value per measurement, each in a single column.")
+    if not np.isfinite(t).all() or not np.isfinite(u).all():
+        raise ValueError("The model needs finite measurements. Check the times and values.")
+    if not t.size or t.min() == t.max():
+        raise ValueError("The model needs at least two different times. Check the time column.")
     t_min = float(np.min(t))
     t_max = float(t_max if t_max is not None else np.max(t))
+    if not np.isfinite(t_max) or t_max < t.max():
+        raise ValueError("Use a finite t_max at or after the last measurement.")
     model = _Network(width, seed, t_min, t_max).to(device)
     t_data = torch.tensor(np.asarray(t, dtype=np.float32).reshape(-1, 1), device=device)
     u_data = torch.tensor(np.asarray(u, dtype=np.float32).reshape(-1, 1), device=device)
@@ -175,17 +216,23 @@ def fit(
     if learned:
         groups.append({"params": list(learned.values()), "lr": 10 * learning_rate})
     optimizer = torch.optim.Adam(groups)
-    use_physics = equation is not None and physics_weight > 0
     losses = []
     threads = torch.get_num_threads()
     torch.set_num_threads(1)  # a network this small trains fastest on one CPU thread
     try:
-        for _ in range(steps):
+        for step in range(steps):
             optimizer.zero_grad()
             loss = ((model(t_data) - u_data) ** 2).mean()
             if use_physics:
                 loss = loss + physics_weight * physics_error(model, equation, t_physics, **learned)
             loss.backward()
+            if step == 0:
+                for name, parameter in learned.items():
+                    if parameter.grad is None:
+                        raise ValueError(
+                            f"The equation does not use {name!r} in the loss. "
+                            "Use it in the equation or remove it from unknowns."
+                        )
             optimizer.step()
             losses.append(loss.item())
     finally:

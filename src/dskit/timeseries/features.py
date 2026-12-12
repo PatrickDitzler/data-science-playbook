@@ -1,9 +1,8 @@
 """Forecast with features: past values (lags) and the calendar, fed to any regression model.
 
-Tree models such as gradient boosting cannot predict beyond the values they trained on,
-so a rising series would beat them. So the model here learns the *change* from the
-seasonal naive forecast (the value one season back), not the value itself. A model that
-learns nothing then falls back to the seasonal naive forecast.
+Tree models can struggle to extend a rising trend. The model here learns the *change*
+from the seasonal naive forecast (the value one season back). Predicting zero change
+gives the seasonal naive forecast.
 
 * :func:`feature_table`: one row per period: lags, calendar columns, and the target.
 * :func:`backtest`: forecast from several start points (origins) and score each one.
@@ -20,7 +19,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
-from dskit.timeseries.trend import future_index
+from dskit.timeseries.trend import check_counts, check_periods, future_index
 
 CALENDAR = {
     "month": lambda index: index.month,
@@ -38,6 +37,13 @@ def feature_table(
     Lags run from ``horizon`` to ``horizon + n_lags - 1`` periods back. ``period`` (one
     season) must be at least ``horizon``, so the seasonal naive value is known too.
     """
+    check_periods(series)
+    return _lagged_table(series, horizon, period, n_lags, calendar)
+
+
+def _lagged_table(series, horizon, period, n_lags, calendar):
+    """Build the same columns for historical rows and future rows awaiting forecasts."""
+    check_counts(horizon=horizon, period=period, n_lags=n_lags)
     if period < horizon:
         raise ValueError(
             f"period is {period} but horizon is {horizon}. The value one season back is "
@@ -47,6 +53,11 @@ def feature_table(
     if unknown:
         raise KeyError(
             f"Unknown calendar columns {sorted(unknown)}; choose from {sorted(CALENDAR)}"
+        )
+    if calendar and not isinstance(series.index, pd.DatetimeIndex):
+        raise ValueError(
+            f"The calendar columns {list(calendar)} need dates. "
+            "Pass calendar=() or index the series by date."
         )
     table = pd.DataFrame(index=series.index)
     for lag in range(horizon, horizon + n_lags):
@@ -66,6 +77,29 @@ def _features(table: pd.DataFrame, period: int) -> list[str]:
     return [column for column in table.columns if column not in skip]
 
 
+def _forecasts(history, train, ahead, model, features):
+    """Fit the model and calculate all three baselines from the same history."""
+    model.fit(train[features], train["target"])
+    change = model.predict(ahead[features])
+    if isinstance(change, pd.Series) and not change.index.equals(ahead.index):
+        raise ValueError("Predictions cover different periods. Check the model's output index.")
+    change = np.asarray(change, dtype=float)
+    if change.shape != (len(ahead),) or not np.isfinite(change).all():
+        raise ValueError(
+            "The model must predict one finite change per period. Check for gaps or extra columns."
+        )
+    # Both the backtest and the future forecast estimate drift on complete training rows.
+    seasonal = ahead["seasonal_naive"]
+    return pd.DataFrame(
+        {
+            "model": seasonal + change,
+            "seasonal naive": seasonal,
+            "seasonal naive + drift": seasonal + train["target"].mean(),
+            "naive": float(history.iloc[-1]),
+        }
+    )
+
+
 def backtest(
     series: pd.Series,
     make_model: Callable,
@@ -82,33 +116,26 @@ def backtest(
     At each origin the model trains only on the periods before it. Returns the mean
     absolute error (MAE) per origin and every forecast made, for plots. Both tables hold
     the model and three baselines: the seasonal naive forecast, the same plus drift (the
-    average change from one season to the next in the training periods), and the naive
+    average change from one season to the next on rows with all lags), and the naive
     forecast (the last value).
     """
-    step = step or horizon
+    step = horizon if step is None else step
+    check_counts(n_origins=n_origins, step=step)
     table = feature_table(series, horizon, period, n_lags, calendar)
     features = _features(table, period)
     scores, forecasts = [], []
     for i in range(n_origins):
         end = len(series) - horizon - i * step
-        if end <= n_lags + period:
+        if end <= max(period, horizon + n_lags - 1):
             raise ValueError(
                 f"Origin {i + 1} leaves too few periods to train on. Use fewer origins, "
                 "a smaller step, or fewer lags."
             )
         train = table.iloc[:end].dropna()
         test = table.iloc[end : end + horizon]
-        model = make_model().fit(train[features], train["target"])
-        forecast = pd.DataFrame(
-            {
-                "origin": series.index[end],
-                "actual": series.iloc[end : end + horizon],
-                "model": test["seasonal_naive"] + model.predict(test[features]),
-                "seasonal naive": test["seasonal_naive"],
-                "seasonal naive + drift": test["seasonal_naive"] + train["target"].mean(),
-                "naive": float(series.iloc[end - 1]),
-            }
-        )
+        forecast = _forecasts(series.iloc[:end], train, test, make_model(), features)
+        forecast.insert(0, "actual", series.iloc[end : end + horizon])
+        forecast.insert(0, "origin", series.index[end])
         forecasts.append(forecast)
         row = {"origin": series.index[end]}
         for name in ["model", "seasonal naive", "seasonal naive + drift", "naive"]:
@@ -122,19 +149,23 @@ def backtest(
 
 
 def forecast_ahead(
-    series: pd.Series, model, *, horizon: int, period: int, n_lags: int, calendar=("month",)
-) -> pd.Series:
-    """Train ``model`` on the whole series and forecast the next ``horizon`` periods."""
+    series: pd.Series,
+    model,
+    *,
+    horizon: int,
+    period: int,
+    n_lags: int,
+    calendar=("month",),
+    include_baselines: bool = False,
+) -> pd.Series | pd.DataFrame:
+    """Train on all available history and forecast the next ``horizon`` periods.
+
+    Set ``include_baselines=True`` for a table with all four forecasts from the backtest.
+    """
+    check_periods(series)
     future = pd.Series(np.nan, index=future_index(series.index, horizon))
     extended = pd.concat([series.astype(float), future])
-    if isinstance(series.index, pd.DatetimeIndex):
-        extended.index.freq = series.index.freq
-    elif calendar:
-        raise ValueError(
-            f"The calendar columns {list(calendar)} need dates, but the series is not indexed "
-            "by dates. Pass calendar=() or index the series by date."
-        )
-    table = feature_table(extended, horizon, period, n_lags, calendar)
+    table = _lagged_table(extended, horizon, period, n_lags, calendar)
     features = _features(table, period)
     known = table.iloc[: len(series)].dropna()
     if known.empty:
@@ -143,6 +174,6 @@ def forecast_ahead(
             f"lags and the season of {period} periods are filled in. Use a longer series, "
             "fewer lags, or a shorter horizon."
         )
-    model.fit(known[features], known["target"])
     ahead = table.iloc[len(series) :]
-    return (ahead["seasonal_naive"] + model.predict(ahead[features])).rename("forecast")
+    forecasts = _forecasts(series, known, ahead, model, features)
+    return forecasts if include_baselines else forecasts["model"].rename("forecast")

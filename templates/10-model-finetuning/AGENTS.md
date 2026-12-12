@@ -17,10 +17,10 @@ Example: "Teach a small pretrained model our own support-ticket categories."
    |---|---|
    | A text classifier for your own labels | `finetune_text_classifier` |
    | Text generation from prompt and answer pairs | `lora_finetune` ([LoRA](../../docs/glossary.md#patterns-time-and-text) trains a small add-on instead of the whole model) |
-2. Fit the classical baseline first with `08-nlp/text_classification` (the score to beat), then run `uv run dskit new 10-model-finetuning/<template> projects/<name>`.
+2. Compare the classical baseline on validation rows only. Keep test results hidden until all choices are fixed. Run `uv run dskit new 10-model-finetuning/<template> projects/<name>`.
 3. Fill in `CONFIG`: base model id, text and label columns, and an output folder, which is saved under `data/outputs/` (git ignores it).
 4. Fix the run size in `CONFIG`, then check how long it will take: `dskit.finetune.device.describe_device`, `time_train_step`, `estimate_run_seconds`. A fixed size means a rerun repeats the same experiment.
-5. Set the test rows aside first, then split the rest with `dskit.finetune.data.training_split`.
+5. Use SPLIT_COLUMN for existing train and test assignments. The saved demos use random splits for practice. Keep related texts together in validation too.
 6. Train: `dskit.finetune.classifier.train_classifier`, or `dskit.finetune.lora.attach_lora` then `train_lora`.
 7. Score on the same test rows with `dskit.finetune.evaluate`: `classification_metrics` or `exact_match`. Add `accuracy_interval`, or `paired_difference` for a gap between two models.
 

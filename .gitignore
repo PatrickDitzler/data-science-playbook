@@ -39,6 +39,12 @@ models/
 *.pth
 *.ckpt
 
+# local credentials and configuration
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
 # documents
 *.pdf
 

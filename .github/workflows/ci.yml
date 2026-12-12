@@ -27,6 +27,12 @@ jobs:
           enable-cache: true
       - name: Install Python from .python-version
         run: uv python install
+      - name: Follow the README with the standard setup
+        run: |
+          bash setup.sh
+          uv run dskit new 01-data-wrangling/explore_table attendance
+          uv run dskit run projects/attendance/explore_table.py
+          uv run dskit status projects/attendance/explore_table.py
       - name: Run the setup script with every extra (it also runs poe doctor)
         run: bash setup.sh --full
       - name: Lint, format, unit tests, and FAST-mode notebooks that need no downloaded model

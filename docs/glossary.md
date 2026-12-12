@@ -3,6 +3,8 @@
 Plain meanings of the terms you meet in this playbook, and why each one matters.
 
 ## Data and set-up
+- **NPZ:** a file that holds several NumPy arrays, such as images and their labels.
+- **Metric:** the number you use to judge success, such as the average error in days.
 - **Row / observation:** one thing being described, such as a customer, a test, or a day. Most methods assume rows do not copy each other.
 - **Feature:** a column the model uses to make its guess, such as age or income. The model can only learn from what its features carry.
 - **Target:** the column you want to predict or explain, such as churned yes/no or house price. Every choice of model and score follows from it.
@@ -18,12 +20,12 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Pivot table:** a summary table with one grouping down the side and another across the top.
 - **Regular expression (regex):** a short code that describes a text pattern, used to find or pull out parts of text.
 - **Target encoding:** replaces each label in a column with the average target for that label. Learn it from training rows only, or it leaks the answer.
-- **FAST mode:** `DSKIT_FAST=1` runs every notebook on a small sample or on stand-in data. It checks that the code runs, and its numbers are not results.
+- **FAST mode:** a way to check the code on smaller runs. See [FAST mode](commands.md#fast-mode) for what happens with your own file. It checks that the code runs, and its numbers are not results.
 - **Decision brief:** a one-page note, written before you open the data, on the decision, its owner, success, the metric, and the action after each result.
 - **Template:** a notebook in `templates/` that you copy with `uv run dskit new` and point at your own data.
 - **Worked example:** a notebook in `examples/` that answers one real question from start to finish, most often with real data.
 - **CONFIG:** the settings dictionary at the top of each template. It should be the only cell you edit.
-- **Seed:** a fixed number that makes random steps repeat exactly (`dskit.settings.SEED`). It lets anyone rerun your work and get the same numbers.
+- **Seed:** a fixed starting point for random steps (`dskit.settings.SEED`). Hardware and library versions can still change results.
 
 ## Splitting and validation
 - **Training set / validation set:** the rows the model learns from, and rows kept aside to compare models and choose settings.
@@ -174,6 +176,7 @@ Plain meanings of the terms you meet in this playbook, and why each one matters.
 - **Decisions model:** a model that writes no text. It reads an item and a question with fixed options, and returns a probability for each option, so a program never has to parse its answer.
 
 ## Tools and set-up
+- **Notebook / cell:** a notebook combines explanations, code, and saved output. Each block is a cell.
 - **Terminal:** the window where you type commands, such as PowerShell on Windows or Terminal on a Mac.
 - **uv:** the tool that installs Python and this project's libraries. `uv run ...` runs a command inside the project.
 - **poe:** a task runner. `uv run poe app` runs the saved command named `app` from `pyproject.toml`.

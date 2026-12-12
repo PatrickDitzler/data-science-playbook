@@ -25,6 +25,8 @@
 # Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
 # the top), then run every cell from the top. The demo sorts small photos into ten
 # classes, such as airplane, cat, and ship (CIFAR-10).
+# The saved outputs come from the original CIFAR-10 run, before support for local
+# image files and the new input checks. The demo keeps the same samples.
 #
 # The steps:
 # 1. Look at some images with their labels.
@@ -49,9 +51,12 @@ require("deep")
 
 # %%
 CONFIG = {
-    # Your images: a built-in dataset name that holds arrays x_train, y_train, x_test,
-    # and y_test, with images as (count, height, width, 3) color pixels from 0 to 255.
-    # To use your own images, load them into those four arrays in the next cell.
+    # Use "cifar10" or a local .npz file holding four arrays named x_train, y_train,
+    # x_test, and y_test. Keep copies of the same image on one side of the split.
+    # To create the file, use np.savez("images.npz", x_train=x_train, y_train=y_train,
+    # x_test=x_test, y_test=y_test) in the folder with your project.
+    # Each x array has shape (count, height, width, 3) with color values from 0 to 255.
+    # Each y array holds one whole number per image, starting at 0.
     "DATA": "cifar10",
     # The class names, in label order (label 0 first).
     "CLASS_NAMES": [
@@ -66,8 +71,8 @@ CONFIG = {
         "ship",
         "truck",
     ],
-    # How many training and test images to use. More images give a better model and a
-    # firmer score, but take longer. None uses all of them.
+    # None uses every image. For your file, the template shuffles each set before
+    # taking a sample. The demo keeps CIFAR-10's original shuffled test order.
     "MAX_TRAIN": 5_000,
     "MAX_TEST": 2_000,
     # The pretrained network reads images at this size, so small images are enlarged.
@@ -102,23 +107,19 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from dskit import settings
-from dskit.data import load_dataset
+from dskit.deep.images import image_splits
 from dskit.deep.training import early_stopping, epochs_run, plot_history, set_seed
 from dskit.eda.plots import confusion_heatmap
 
 set_seed(settings.SEED)
 pd.set_option("display.precision", 3)
 
-images = load_dataset(CONFIG["DATA"])
-# Shuffle the training images once. Images sorted by class would otherwise give a first
-# slice, and later a validation part, with only some of the classes.
-order = np.random.default_rng(settings.SEED).permutation(len(images["x_train"]))
-order = order[: CONFIG["MAX_TRAIN"]]
-x_train = images["x_train"][order]
-y_train = images["y_train"][order].astype(int).ravel()
-x_test = images["x_test"][: CONFIG["MAX_TEST"]]
-y_test = images["y_test"][: CONFIG["MAX_TEST"]].astype(int).ravel()
 class_names = CONFIG["CLASS_NAMES"]
+validation_share = 0.1
+x_train, y_train, x_test, y_test = image_splits(
+    CONFIG["DATA"], class_names, max_train=CONFIG["MAX_TRAIN"], max_test=CONFIG["MAX_TEST"],
+    validation_share=validation_share,
+)  # fmt: skip
 print(f"train images: {len(x_train):,}, test images: {len(x_test):,}, size {x_train.shape[1:]}")
 pd.Series(y_train).map(dict(enumerate(class_names))).value_counts().rename("training images")
 
@@ -140,7 +141,7 @@ plt.show()
 # ## A simple baseline first
 #
 # A [logistic regression](../../docs/glossary.md#fitting) on the raw pixels, after
-# [PCA](../../docs/glossary.md#patterns-time-and-text) shrinks each image to 50 numbers.
+# [PCA](../../docs/glossary.md#patterns-time-and-text) shrinks each image to at most 50 numbers.
 # It sees colors and rough shapes, not objects. The pretrained network is only worth its
 # weight if it beats this clearly. Guessing at random gets one image in the number of
 # classes right. The baseline is fitted here and scored on the test images at the end,
@@ -149,7 +150,7 @@ plt.show()
 # %%
 baseline = make_pipeline(
     StandardScaler(),
-    PCA(n_components=50, random_state=settings.SEED),
+    PCA(n_components=min(50, len(x_train), x_train[0].size), random_state=settings.SEED),
     LogisticRegression(max_iter=2_000),
 )
 # Each image becomes one row of pixels scaled to 0 to 1.
@@ -198,7 +199,8 @@ new_layer = keras.Sequential(
 )
 new_layer.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
 history = new_layer.fit(
-    train_features, y_train, validation_split=0.1, epochs=settings.pick(2, CONFIG["EPOCHS"]),
+    train_features, y_train, validation_split=validation_share,
+    epochs=settings.pick(2, CONFIG["EPOCHS"]),
     batch_size=64, callbacks=[early_stopping(patience=3)], verbose=0,
 )  # fmt: skip
 print(f"trained {epochs_run(history)} epochs")
@@ -212,7 +214,7 @@ plt.show()
 # test images labeled right. Per class, the share of that class's images labeled right
 # is its [recall](../../docs/glossary.md#scores-for-predicting-categories). The
 # [confusion matrix](../../docs/glossary.md#scores-for-predicting-categories) shows
-# which classes get mixed up.
+# which classes get mixed up. A class with no test images has no recall estimate.
 
 # %%
 if settings.FAST:
@@ -224,9 +226,13 @@ predicted = new_layer.predict(test_features, verbose=0).argmax(axis=1)
 
 def recall_per_class(predictions):
     """The share of each class's test images labeled right."""
-    return [(predictions[y_test == label] == label).mean() for label in range(len(class_names))]
+    return [
+        (predictions[y_test == label] == label).mean() if count else np.nan
+        for label, count in enumerate(test_counts)
+    ]
 
 
+test_counts = np.bincount(y_test, minlength=len(class_names))
 per_class = pd.DataFrame(
     {
         "baseline recall": recall_per_class(baseline_predicted),
@@ -234,6 +240,8 @@ per_class = pd.DataFrame(
     },
     index=pd.Index(class_names, name="class"),
 )
+if CONFIG["DATA"] != "cifar10" or (test_counts == 0).any():
+    per_class.insert(0, "test images", test_counts)
 print(f"test accuracy: baseline {(baseline_predicted == y_test).mean():.3f}, "
       f"pretrained features {(predicted == y_test).mean():.3f}")  # fmt: skip
 per_class
@@ -248,8 +256,8 @@ plt.show()
 # %% [markdown]
 # ## Next steps
 #
-# * Keep the pretrained network only if it beats the baseline by more than the gap
-#   between repeat runs. Rerun with two or three seeds to see that gap.
+# * Compare training runs with different seeds on validation images. If the gap
+#   between methods is small next to that spread, the ranking may change.
 # * More training images usually help more than a bigger network.
 # * To go further, unfreeze the last few layers of the pretrained network and train
 #   them a little with a small learning rate (fine-tuning). Compare the versions on the

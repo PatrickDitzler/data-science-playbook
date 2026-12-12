@@ -43,6 +43,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/04-classification/explain-groups-and-route-feedback/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -79,15 +82,17 @@ from xgboost import XGBClassifier
 
 from dskit import device, settings
 from dskit.data import load_table
+from dskit.data.validation import check_columns
 from dskit.nlp import themes
 
 DEVICE = device.pick(CONFIG["DEVICE"], "xgboost")
 
 required_columns = [CONFIG["TEXT_COLUMN"]] if CONFIG["TEXT_COLUMN"] else list(CONFIG["FEATURES"])
+df = load_table(CONFIG["DATA"])
+check_columns(df, required_columns, CONFIG["GROUP_COLUMN"])
 if CONFIG["GROUP_COLUMN"]:
     # A row with no group can neither teach the model nor check it.
     required_columns.append(CONFIG["GROUP_COLUMN"])
-df = load_table(CONFIG["DATA"])
 n_loaded = len(df)
 df = df.dropna(subset=required_columns).reset_index(drop=True)
 print(f"{n_loaded - len(df):,} of {n_loaded:,} rows dropped for a gap in {required_columns}")

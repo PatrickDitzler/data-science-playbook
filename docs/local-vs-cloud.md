@@ -33,7 +33,7 @@ The worked examples are in the [cloud folder](../cloud/README.md).
 ## What stays the same
 
 * **The code.**
-  Every notebook is also a plain `.py` file, so it runs without a notebook server: `uv run dskit run <file>`.
+  Run a copied project with `uv run dskit run <file>` or [build a published notebook](commands.md#run-an-example).
 * **The CONFIG cell.**
   You can change any CONFIG value without editing the file.
   Use `--set KEY=VALUE` on the command line, or an environment variable named `DSKIT_SET_<KEY>`.
@@ -55,7 +55,8 @@ The worked examples are in the [cloud folder](../cloud/README.md).
 
 Results can differ a little between a CPU and a GPU, in the last few decimal places.
 That is normal.
-The notebook outputs in this repo are CPU runs, so they match for everyone.
+The saved outputs give a reference for comparison.
+Hardware, software, and inputs can change the numbers.
 
 ## Do I need Docker?
 

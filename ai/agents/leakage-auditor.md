@@ -22,7 +22,7 @@ From `docs/pitfalls.md`, section Leakage:
 2. Find the split and list every step on the data before it. Any `fit`, `fit_transform`, gap filling, scaling, encoding, or feature selection there is a finding.
 3. For each feature, ask whether this value would exist at the moment of prediction. Look at names, the data source notes, and any feature that dominates or tracks the target almost exactly.
 4. Check duplicates and shared IDs across train and test with a small count on the full data (`uv run python -c "..."`). Do not use [FAST mode](../../docs/commands.md#fast-mode).
-5. If rows have dates, check that the split respects time order.
+5. Check time order and group separation inside validation too. Audit lags, label delays, related texts, and overlap between evaluation prompts and demonstrations.
 6. Give evidence for every finding: the file, the cell, and the line or number that shows it.
 
 ## Report

@@ -224,9 +224,17 @@ SECTIONS = [
 # Everyday goals for the chooser on the home page: goal -> (section key, why, link).
 # The link is a page or example to open. None means the section's main link.
 GOALS = {
+    "Explore a table without changing it": (
+        "01-data-wrangling",
+        "Count gaps and repeats before deciding what to change. For prediction, set test rows aside first.",
+        {
+            "label": "Try the first project",
+            "url": f"{REPO_URL}/blob/HEAD/README.md#make-a-first-project",
+        },
+    ),
     "Clean up messy data": (
         "01-data-wrangling",
-        "Every analysis starts here. Clean data makes every later answer easier to trust.",
+        "Track how many rows each cleaning step changes and check the totals.",
         None,
     ),
     "Check if a difference is real": (
@@ -329,7 +337,7 @@ PAGES = {
     "survival": {
         "title": "Survival predictor",
         "section": "04-classification",
-        "purpose": "See how age, sex, and ticket class change a Titanic passenger's chance of survival.",
+        "purpose": "See how a model estimates Titanic survival from age, sex, and ticket class.",
         "what": (
             "A model guesses how likely a Titanic passenger was to survive. It uses three facts, "
             "or features: age, sex, and ticket class. Change the facts and watch the guess move."
@@ -345,8 +353,8 @@ PAGES = {
             "Under Why this prediction?, see which fact pushed the chance most.",
         ],
         "look_for": (
-            "Sex and class move the chance far more than age does. That matches history. "
-            "Women and first-class passengers reached the lifeboats first."
+            "Change one fact at a time and see which change moves the estimate most. "
+            "The model can show a pattern in the records. It cannot explain why someone survived."
         ),
         "words": ["Model", "Feature", "Probability / score", "SHAP", "Contribution"],
         "template": "04-classification/binary_classification",
@@ -395,8 +403,8 @@ PAGES = {
             "columns you choose, and you decide how many groups to look for."
         ),
         "why": (
-            "Groups let you treat people differently where it matters. For example, you could "
-            "offer each group its own training or plan to keep them, not one plan for all."
+            "A group might suggest a question to ask employees about their training needs. "
+            "Group membership alone cannot tell you which support will help someone."
         ),
         "try": [
             "Set the number of clusters (groups) to 2, then 6, and compare the profile table.",
@@ -430,9 +438,9 @@ PAGES = {
             "Switch to the yearly totals and compare the table.",
         ],
         "look_for": (
-            "The lowest numbers in the table win. On the passenger series the seasonal trend "
-            "wins, because it follows the seasons. On the yearly totals the straight-line "
-            "trend wins, because the series grows every year."
+            "Compare the average size of a miss (MAE) with repeating the last value. "
+            "On monthly data, also compare with repeating the last year. "
+            "A method that wins on one stretch can lose on another."
         ),
         "words": [
             "Time series / trend / seasonality",
@@ -462,7 +470,8 @@ PAGES = {
         ],
         "look_for": (
             "Blue words pushed the score toward positive. Orange words pushed it toward "
-            "negative. The model only counts words, so it misses sarcasm and word order."
+            "negative. The model counts words and adjacent word pairs, so it can miss sarcasm "
+            "and connections between words farther apart."
         ),
         "words": ["Token", "TF-IDF", "Model", "Probability / score", "LIME", "Contribution"],
         "template": "08-nlp/text_classification",

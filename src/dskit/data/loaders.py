@@ -413,8 +413,13 @@ def _read_raw(dataset: registry.Dataset):
 def _read_sample(dataset: registry.Dataset):
     path = dataset.sample_path
     if dataset.returns == "frame":
-        return pd.read_csv(path)
-    return {file.stem: pd.read_csv(file) for file in sorted(path.glob("*.csv"))}
+        frame = pd.read_csv(path)
+        frame.attrs["shared_sample"] = True
+        return frame
+    tables = {file.stem: pd.read_csv(file) for file in sorted(path.glob("*.csv"))}
+    for frame in tables.values():
+        frame.attrs["shared_sample"] = True
+    return tables
 
 
 def cache_dataset(name: str, data) -> Path:
@@ -503,8 +508,8 @@ def load_table(source, *, fast: bool | None = None, download: bool = True, **kwa
 
     Templates use this, so ``CONFIG["DATA"]`` can be a demo dataset name or the
     path to your own file. A relative path that is not found from the current folder is
-    looked up in the data folder (``DSKIT_DATA_DIR``), so a job can move the data with
-    one setting. Only listed datasets use ``fast`` and ``download``. Your own file keeps
+    looked up in the data folder. In strict mode this requires a custom ``DSKIT_DATA_DIR``.
+    Only listed datasets use ``fast`` and ``download``. Your own file keeps
     every row unless you pass a reader option such as ``nrows``.
     """
     if isinstance(source, pd.DataFrame):
@@ -512,16 +517,28 @@ def load_table(source, *, fast: bool | None = None, download: bool = True, **kwa
     if isinstance(source, str) and source in registry.names():
         return load_dataset(source, fast=fast, download=download, **kwargs)
     path = Path(source)
-    if not path.is_absolute() and not path.exists() and (settings.DATA_DIR / path).exists():
+    search_data_dir = not settings.STRICT or settings.DATA_DIR != settings.ROOT / "data"
+    if (
+        search_data_dir
+        and not path.is_absolute()
+        and not path.exists()
+        and (settings.DATA_DIR / path).is_file()
+    ):
         path = settings.DATA_DIR / path
     suffix = path.suffix.lower()
     if suffix in {".csv", ".txt"}:
-        return pd.read_csv(path, **kwargs)
-    if suffix == ".parquet":
-        return pd.read_parquet(path, **kwargs)
-    if suffix in {".xlsx", ".xls"}:
-        return pd.read_excel(path, **kwargs)
-    raise ValueError(
-        f"{source!r} is not a listed dataset or a CSV, Parquet, or Excel file, so it cannot "
-        "be loaded. Pass a name from datasets.toml or a .csv, .txt, .parquet, .xlsx, or .xls path."
-    )
+        table = pd.read_csv(path, **kwargs)
+    elif suffix == ".parquet":
+        table = pd.read_parquet(path, **kwargs)
+    elif suffix in {".xlsx", ".xls"}:
+        table = pd.read_excel(path, **kwargs)
+    else:
+        raise ValueError(
+            f"{source!r} is not a listed dataset or a CSV, Parquet, or Excel file, so it cannot "
+            "be loaded. Pass a name from datasets.toml or a .csv, .txt, .parquet, .xlsx, or .xls path."
+        )
+    if path.resolve().is_relative_to(settings.SAMPLE_DIR.resolve()):
+        print("Practice only. This table comes with the playbook.")
+        if isinstance(table, pd.DataFrame):
+            table.attrs["shared_sample"] = True
+    return table

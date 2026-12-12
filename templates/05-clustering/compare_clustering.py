@@ -35,12 +35,18 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/05-clustering/choosing-a-method/`.
+#
+# The saved plots and scores come from the earlier demo run. The input checks
+# below also apply when you switch to your own file.
 
 # %%
 CONFIG = {
     # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
     # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "penguins",
+    # The penguins demo leaves out rows with missing inputs and reports how many.
+    # For your file, agree on the exclusions before setting this to True.
+    "DROP_INCOMPLETE": False,
     # The number columns that describe each row. Rows are grouped by how alike these
     # are.
     "FEATURES": ["bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g"],
@@ -65,10 +71,14 @@ import numpy as np
 from dskit import settings
 from dskit.cluster import segmentation
 from dskit.data import load_table
+from dskit.data.validation import exploration_rows
 
 table = load_table(CONFIG["DATA"])
-# A row with a gap in any feature cannot be placed, so it is left out. Check the count.
-df = table.dropna(subset=CONFIG["FEATURES"]).reset_index(drop=True)
+df = exploration_rows(
+    table,
+    CONFIG["FEATURES"],
+    drop_incomplete=CONFIG["DATA"] == "penguins" or CONFIG["DROP_INCOMPLETE"],
+)
 scaled = segmentation.scale_frame(df, CONFIG["FEATURES"])
 print(f"{len(df):,} rows, {len(CONFIG['FEATURES'])} columns")
 print(f"rows dropped for gaps in FEATURES: {len(table) - len(df):,} of {len(table):,}")
@@ -77,9 +87,8 @@ print(f"rows dropped for gaps in FEATURES: {len(table) - len(df):,} of {len(tabl
 # ## Score each method
 #
 # Higher silhouette means tighter, better separated groups. Stability near 1 means the
-# same rows end up together when you rerun the method. Below about 0.8, do not act on
-# the groups. A high score is needed but not enough. Shuffled columns, which hold no
-# groups, reach 0.98 in `examples/05-clustering/workforce-segments/`. So the second
+# same rows end up together when you rerun the method. Consider how much change
+# your decision can tolerate. Even shuffled columns reach 0.98 in `examples/05-clustering/workforce-segments/`. So the second
 # table scores the same methods on your columns after shuffling each one on its own.
 # If a method scores about the same there, its groups may come from the shape of single
 # columns, not from real groups.

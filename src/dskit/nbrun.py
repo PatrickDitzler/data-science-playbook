@@ -139,6 +139,8 @@ def execute(
     timeout: int = 600,
     overrides: dict | None = None,
     build_dir: Path | None = None,
+    strict: bool = False,
+    output_dir: Path | None = None,
 ) -> RunResult:
     """Turn ``source`` into a notebook, run it in its own folder, and return a RunResult.
 
@@ -166,6 +168,10 @@ def execute(
         MPLBACKEND="module://matplotlib_inline.backend_inline",
         DSKIT_BUILD="0",
     )
+    if strict:
+        env["DSKIT_STRICT"] = "1"
+    if output_dir is not None:
+        env["DSKIT_OUTPUT_DIR"] = str(output_dir)
     if build_dir is not None and not fast:
         env.update(DSKIT_BUILD="1", DSKIT_BUILD_DIR=str(build_dir), DSKIT_STRICT="1")
     start = time.perf_counter()

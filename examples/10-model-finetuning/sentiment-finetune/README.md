@@ -18,7 +18,8 @@ Two rivals are scored on the same set, a ready-made sentiment model and a word-c
 **Fine-tuning beats a word-count model trained on the same 4,000 reviews, but it only ties one trained on all 25,000.**
 The fine-tuned model labels 91.2% of the 1,000 test reviews correctly, against 87.2% for TF-IDF trained on the same 4,000 reviews and 50% for a coin flip.
 TF-IDF trained on all 25,000 reviews scores 91.1% in seconds, so with many labels the cheap model catches up.
-The model is trained once, with one seed, so the intervals do not show how much the score moves between training runs.
+Four of the 1,000 test reviews exactly match text in the 25,000-review pool, so these scores describe the official split.
+The intervals cover sampling uncertainty only, and training with another seed could change the scores.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

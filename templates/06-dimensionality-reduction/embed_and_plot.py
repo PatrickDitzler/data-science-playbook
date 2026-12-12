@@ -41,12 +41,18 @@
 # [Worked examples](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/06-dimensionality-reduction/pca-tsne-visualisation/` and
 # `examples/06-dimensionality-reduction/pca-from-scratch/`.
+#
+# The saved plots and scores come from the earlier demo run. The input checks
+# below also apply when you switch to your own file.
 
 # %%
 CONFIG = {
     # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
     # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "mpg",
+    # The mpg demo leaves out rows with missing inputs and reports how many.
+    # For your file, agree on the exclusions before setting this to True.
+    "DROP_INCOMPLETE": False,
     # The number columns to map. Leave out IDs and the label column.
     "NUMERIC": ["mpg", "displacement", "horsepower", "weight", "acceleration", "model_year"],
     # Text columns to map. Each becomes a set of 0/1 columns first. Use [] for none.
@@ -74,12 +80,21 @@ from sklearn.metrics import silhouette_score
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import exploration_rows
 from dskit.reduce.pca import cumulative_variance_plot, embedding_scatter, scree_plot
 from dskit.tabular.pipelines import build_preprocessor
 
 columns = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]
-df = load_table(CONFIG["DATA"]).dropna(subset=columns).reset_index(drop=True)
+table = load_table(CONFIG["DATA"])
+df = exploration_rows(
+    table,
+    columns,
+    label=CONFIG["LABEL"],
+    drop_incomplete=CONFIG["DATA"] == "mpg" or CONFIG["DROP_INCOMPLETE"],
+)
+print(f"Rows excluded for missing inputs: {len(table) - len(df):,} of {len(table):,}")
 if len(df) > CONFIG["MAX_ROWS"]:
+    print(f"Sampling {CONFIG['MAX_ROWS']:,} of {len(df):,} complete rows for the plots.")
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED).reset_index(drop=True)
 labels = df[CONFIG["LABEL"]].rename(CONFIG["LABEL"]) if CONFIG["LABEL"] else None
 
@@ -137,7 +152,7 @@ if labels is not None:
     known = labels.notna().to_numpy()
     n_groups = labels[known].nunique()
     print(f"rows with no {CONFIG['LABEL']}, left out of the scores: {(~known).sum():,}")
-    if 2 <= n_groups <= 20:
+    if 2 <= n_groups <= 20 and n_groups < known.sum():
         scores = {
             "original columns (the one that counts)": silhouette_score(X[known], labels[known])
         }
@@ -148,5 +163,5 @@ if labels is not None:
         # A measurement has almost as many values as rows, so it names no groups.
         print(
             f"{CONFIG['LABEL']} has {n_groups} different values. The score needs 2 to 20 "
-            "groups, so none is shown. Set LABEL to a column that names a few groups."
+            "groups and more labeled rows than groups. Check LABEL."
         )

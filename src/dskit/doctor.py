@@ -105,8 +105,8 @@ def check_dataset(dataset) -> Check:
     if getattr(dataset, "kind", "") == "local":  # cannot be downloaded
         return Check(name, False, "its license does not allow sharing, so bring your own copy "
                      f"(docs/data-sources.md). "
-                     f"Notebooks use {fallback}", required=False)  # fmt: skip
-    return Check(name, False, f"not downloaded. Notebooks use {fallback} until you get it",
+                     f"FAST mode uses {fallback}", required=False)  # fmt: skip
+    return Check(name, False, f"not downloaded. FAST mode uses {fallback}",
                  dataset.how_to_get(), required=False)  # fmt: skip
 
 
@@ -116,8 +116,8 @@ def dataset_summary(checks: list[Check]) -> str:
     if have == len(checks):
         return f"All {have} datasets are downloaded."
     return (
-        f"{have} of {len(checks)} datasets are downloaded. The others use the shared sample or "
-        "stand-in data, so every notebook still runs.\n"
+        f"{have} of {len(checks)} datasets are downloaded. FAST mode can use a shared sample or "
+        "stand-in data. Standard project runs need the requested data.\n"
         "Get the public ones with: uv run poe fetch\n"
         "See each dataset: uv run python -m dskit.doctor --datasets"
     )
@@ -222,7 +222,7 @@ def compute_checks() -> list[Check]:
     return [check_gpu(usable=usable), *libraries] + ([setting] if setting else [])
 
 
-DATASETS = "Datasets (optional: every notebook also runs on the shared sample or stand-in data)"
+DATASETS = "Datasets (optional for setup)"
 
 
 def run_checks() -> dict[str, list[Check]]:

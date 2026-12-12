@@ -1,6 +1,7 @@
-# Which everyday factors go with a high-blood-pressure diagnosis?
+# Which everyday factors go with reports of high or borderline blood pressure?
 
-This example asks whether body weight, household income, and fried-potato habits go with a high-blood-pressure diagnosis.
+This example compares body weight, household income, and fried-potato habits with reports of high or borderline blood pressure.
+The outcome includes elevated readings and excludes reports confined to pregnancy.
 It turns coded phone-survey answers from about 300,000 US adults into real values, then fits models with and without age.
 The [notebook](notebook.ipynb) has every step and the full findings.
 
@@ -8,16 +9,16 @@ The [notebook](notebook.ipynb) has every step and the full findings.
 - How to turn survey codes into real values with a codebook, the guide to what each code means.
 - How to choose a cut-off for extreme values from the shape of the data, using the standard deviation (the typical distance from the average) or the IQR (the span of the middle half of the values).
 - How to read an odds ratio from a logistic regression, a model that estimates the chance of a yes or no outcome.
-  Odds are the chance of a diagnosis divided by the chance of none.
-- How a confounder, a third factor linked with both things you compare, can flip a result.
-- How to check whether a factor helps prediction with ROC-AUC, the chance a model ranks a random diagnosed person above a random undiagnosed one.
+  Odds are the chance of a positive answer divided by the chance of a negative one.
+- How to spot a possible confounder, a third factor linked with both things you compare.
+- How to check prediction with ROC-AUC, the chance a model ranks a random positive answer above a random negative one.
 - How survey weights change a weighted estimate, an average where each person counts by how many adults they stand for.
 
 ## Result
-Once age and sex are in the model, higher income goes with lower odds of a diagnosis.
-The richest group ($200K+) has about 38% of the odds of the poorest (under $10K): an odds ratio of 0.38, with a 95% confidence interval (range of believable values) of 0.36 to 0.40.
-Both numbers are unweighted and ignore how the survey picked people, so the real uncertainty is wider.
-Income adds little to prediction once age is known: the cross-validated ROC-AUC on the training part moves only from 0.763 to 0.769, where 0.5 is a coin flip.
+Among 304,632 respondents, higher income goes with lower odds of reporting high or borderline blood pressure after accounting for age, sex, weight, and fried-potato habits.
+The $200K+ group has about 38% of the odds of the group earning under $10K.
+The odds ratio is 0.38, with a 95% confidence interval (range of plausible values) of 0.36 to 0.40.
+The model ignores survey weights and how the survey picked people, so the interval may misstate uncertainty.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

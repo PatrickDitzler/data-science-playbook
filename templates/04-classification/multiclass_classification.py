@@ -37,6 +37,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/04-classification/multiclass-origin/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -71,6 +74,7 @@ from sklearn.model_selection import train_test_split
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.eda.plots import confusion_heatmap
 from dskit.tabular.model_selection import classifiers, compare_models
 from dskit.tabular.multiclass import confused_pairs, per_class_table
@@ -78,9 +82,11 @@ from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 pd.set_option("display.precision", 3)
 df = load_table(CONFIG["DATA"])
+check_model_table(df, CONFIG)
+if "dummy" not in CONFIG["MODELS"]:
+    raise ValueError("Include dummy in MODELS to measure the gain over the baseline.")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
-df = df.dropna(subset=[CONFIG["TARGET"]])
 
 y = df[CONFIG["TARGET"]].astype(str)
 X = df[CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"]]
@@ -103,6 +109,9 @@ y_train.value_counts().to_frame("rows").assign(
 
 # %% [markdown]
 # ## Compare models
+#
+# First place sets which model to try. A small gap compared with the variation
+# between folds gives little reason to expect that order on new data.
 #
 # Macro F1 gives every class the same weight, however many rows it has, so a model
 # cannot score well by getting only the big classes right. The `std` column shows how

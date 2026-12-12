@@ -35,4 +35,4 @@ Example: "Predict each student's final grade from attendance and earlier grades.
 - [Target leakage](../../docs/pitfalls.md#target-leakage)
 - [Correlation read as causation](../../docs/pitfalls.md#correlation-read-as-causation) when you read coefficients
 - [Explanations read as causes](../../docs/pitfalls.md#explanations-read-as-causes): SHAP must add up and agree with permutation importance (the score lost when one input is shuffled).
-- Run `review-analysis` (all four reviewers) before you report.
+- Run `review-analysis` before you report.

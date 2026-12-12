@@ -30,6 +30,8 @@ class Entry:
 def entries() -> list[Entry]:
     """Read descriptions from the index and introductions from the notebooks and guides."""
     index = (settings.ROOT / "docs/index.md").read_text(encoding="utf-8")
+    # Read the same table whether template names are links or plain inline code.
+    index = re.sub(r"\[(`[\w/-]+`)\]\([^)]+\)", r"\1", index)
     descriptions = dict(re.findall(r"^\| `([\w/-]+)` \| ([^|]+) \|$", index, re.MULTILINE))
     items = []
     templates = settings.ROOT / "templates"

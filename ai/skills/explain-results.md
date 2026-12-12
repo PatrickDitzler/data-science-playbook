@@ -6,6 +6,9 @@ Input: a finished notebook, its README, or a results table.
 Read the numbers from the finished notebook.
 Never round them into something they are not.
 If you have no review-analysis report for it, say so at the top.
+If a key check failed or the run used practice data, explain the gap before making any recommendation.
+Trace every figure to a cell, group, time period, and denominator.
+Say whether the result clears the owner's agreed bar and whether the uncertainty could change that decision.
 
 ## Rules
 - No unexplained technical words. If you need one, define it in the same sentence, using the wording in `docs/glossary.md`.
@@ -24,7 +27,7 @@ Three bullets at most, each with its key number and what it means.
 
 ## How sure to be
 Sample size, how much the result moved across checks, and what the reviewers flagged.
-Say "high", "moderate", or "low" and why.
+Describe how uncertain the answer is using the evidence available.
 
 ## What this does not show
 Limits: who or what the data does not cover, causation, time period, and stand-in or sample data.

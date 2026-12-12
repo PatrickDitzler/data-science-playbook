@@ -10,17 +10,19 @@ It then looks at where the models disagree and which words single predictions re
 - Why Naive Bayes needs smoothing: adding one to every word count, so a word seen in only one class does not decide a review alone.
 - How to weight words with TF-IDF, so words found in almost every review count less, and feed them to a logistic regression.
 - How to compare models on a validation set and score only the chosen one on the test set.
-- How to test a pretrained model, one someone else already trained, on data it never saw.
+- How to test a pretrained model, one someone else already trained, without further training on this task.
 - How to explain single predictions with LIME, which deletes words at random and watches the prediction move.
 - How to check LIME across five seeds and against the model's own weights.
 
 ## Result
-**A bag-of-words model gets about 9 in 10 reviews right, and a pretrained transformer only ties it here.**
-The models are compared on 5,000 validation reviews set aside from the training reviews, and TF-IDF plus logistic regression scores best there, at 90.6%.
-Refit on all 25,000 training reviews and scored once on the 25,000 test reviews, it gets 90.4% right, against 50% for a coin flip, since half the reviews are positive.
-On the same 1,000 validation reviews, the DistilBERT transformer scores 89.3% against 89.1% for TF-IDF, a gap too small to matter, so start a review sorter with the cheaper model.
-The transformer never saw IMDB reviews and reads only the start of long ones.
-As an outside reference, the fine-tuning example trains it on 4,000 of them and scores 91.2% on its own 1,000 test reviews, where the chosen TF-IDF model scores 90.8%.
+**A word-count model gets about 9 in 10 reviews right on the official split.**
+TF-IDF plus logistic regression scored 90.6% on 5,000 validation reviews and 90.4% on 25,000 test reviews, against 50% for a coin flip.
+Exact text repeats across the split include 35 validation reviews and 123 test reviews that match the respective training sets.
+The score on entirely new text could differ.
+
+On the same 1,000 validation reviews, DistilBERT scored 89.3% against 89.1% for TF-IDF.
+Two extra correct predictions leave the better choice uncertain.
+The [fine-tuning example](../../10-model-finetuning/sentiment-finetune/) uses a different comparison on a fixed test sample.
 
 ## Files and data
 - Notebook: [`notebook.ipynb`](notebook.ipynb) (with results) / [`notebook.py`](notebook.py) (code)

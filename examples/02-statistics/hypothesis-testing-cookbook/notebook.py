@@ -178,7 +178,7 @@ print(smoker_t)
 print(smoker_rank)
 
 # %% [markdown]
-# A test that finds nothing only rules out gaps it could detect. The minimum
+# A test can miss a real difference. The minimum
 # detectable effect is the smallest gap this sample finds 80% of the time. That 80% is
 # called the power of the test.
 #
@@ -359,11 +359,11 @@ print("chosen:     ", bill_by_species["chosen"])
 print("alternative:", bill_by_species["alternative"])
 
 # %% [markdown]
-# Its `posthoc` table is always Tukey HSD, the parametric follow-up to ANOVA. When
-# another test is chosen, the result also holds a `posthoc_note` that says to read
-# that table as rough. When Kruskal-Wallis is chosen, use a rank-based follow-up
-# instead. Run Mann-Whitney on each pair, then adjust the p-values with Holm's method.
-# That keeps the overall false-alarm rate at 5%, like Tukey does.
+# The `posthoc` table uses Tukey HSD after plain ANOVA, as here.
+# After Welch's ANOVA it compares pairs with Welch's t-test. After Kruskal-Wallis
+# it uses Mann-Whitney. Both alternatives apply Holm's correction to limit false
+# alarms across pairs. Here is how the rank comparison works step by step.
+# The median gap describes each pair. The test compares ranks.
 
 # %%
 bill_groups = {
@@ -488,11 +488,13 @@ summary[["statistic", "p_value", "effect_name", "effect_size"]]
 # These numbers come from the run on the full data (the executed notebook in this
 # folder).
 #
-# * **This waiter's diners tip a little above 15% per party, but the gap is negligible.**
-#   The average tip is 16.1% of the bill (one-sample t p = 0.006), with a 95% bootstrap
-#   interval of 15.4% to 16.9%. The effect size is Cohen's d 0.18, the gap in standard
-#   deviations, and below 0.2 counts as negligible. In dollars against 15% of each bill,
-#   the average gap is $0.03 (paired t p = 0.665).
+# These comparisons illustrate different questions. Outside the adjusted pairwise
+# tests, the p-values apply to each comparison separately. Treat them as exploratory.
+#
+# * **On these 244 bills, the average tip percentage exceeds 15% by 1.1 points.**
+#   The average is 16.1% (one-sample t p = 0.006, Cohen's d 0.18), with a 95% bootstrap
+#   interval of 15.4% to 16.9%. In dollars against 15% of each bill, the average gap
+#   is $0.03 (paired t p = 0.665). Whether that matters depends on the decision.
 # * **The two rank-based checks disagree on the 15% question.** The signed-rank test
 #   gives p = 0.016, but it assumes tips spread evenly on both sides of 15%, and the
 #   long tail of generous tips breaks that. The sign test, which only counts the 135

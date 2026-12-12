@@ -16,6 +16,10 @@
 # This [template](../../docs/glossary.md#data-and-set-up) is a notebook you copy and
 # point at your own data.
 #
+# **Practice only.** The saved demo uses a new random split across IMDb partitions.
+# Its scores cannot be compared with an official test result. Set SPLIT_COLUMN
+# to respect an existing split. Keep related texts together in validation too.
+#
 # Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
 # the top), then run every cell from the top. Set `DATA`, `TEXT_COLUMN`, and
 # `LABEL_COLUMN` first. The demo tells positive movie reviews from negative ones.
@@ -43,6 +47,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/10-model-finetuning/sentiment-finetune/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 # Stop here with the install command if the libraries this notebook needs are missing.
@@ -58,6 +65,10 @@ CONFIG = {
     # Your data: a built-in dataset name, or a path to your own CSV, Parquet, or Excel
     # file. List the built-in names with `uv run python -m dskit.doctor --datasets`.
     "DATA": "imdb_reviews",
+    # Column with train/test assignments. None requests a new random split.
+    # The saved demo mixes both IMDb partitions, so it is for practice only.
+    # Use "split" on full IMDb data to keep the official test rows separate.
+    "SPLIT_COLUMN": None,
     # The column with the text.
     "TEXT_COLUMN": "text",
     # The column with the label to predict.
@@ -98,6 +109,7 @@ from sklearn.pipeline import make_pipeline
 from dskit import device as hardware
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_columns, marked_split
 from dskit.finetune import classifier, data, device, evaluate
 
 DEVICE = hardware.pick(CONFIG["DEVICE"], "torch")
@@ -105,28 +117,48 @@ device.limit_threads()  # DSKIT_THREADS limits the CPU threads PyTorch uses.
 print(device.describe_device(DEVICE))
 
 df = load_table(CONFIG["DATA"])
-df = df.dropna(subset=[CONFIG["TEXT_COLUMN"], CONFIG["LABEL_COLUMN"]])
+text_column, label_column = CONFIG["TEXT_COLUMN"], CONFIG["LABEL_COLUMN"]
+check_columns(df, [text_column], label_column)
+if df[[text_column, label_column]].isna().any().any():
+    raise ValueError("Check missing text or labels before deciding which rows to use.")
+if CONFIG["SPLIT_COLUMN"] in (text_column, label_column) or "label_id" in (
+    text_column,
+    CONFIG["SPLIT_COLUMN"],
+):
+    raise ValueError("Use distinct text, label, and split columns. Keep label_id for encoding.")
 df[CONFIG["TEXT_COLUMN"]] = df[CONFIG["TEXT_COLUMN"]].map(data.clean_review)
 
 # The model needs labels as numbers 0, 1, 2, and so on. Keep the names to show later.
 label_names = [str(label) for label in sorted(df[CONFIG["LABEL_COLUMN"]].unique())]
 df["label_id"] = df[CONFIG["LABEL_COLUMN"]].astype(str).map(label_names.index)
 print(f"{len(df):,} rows; labels: {label_names}")
-df["label_id"].map(dict(enumerate(label_names))).value_counts().to_frame("rows")
+# Whole-table counts belong to the practice demonstration only.
+practice = CONFIG["SPLIT_COLUMN"] is None and CONFIG["DATA"] == "imdb_reviews"
+df["label_id"].map(dict(enumerate(label_names))).value_counts().to_frame(
+    "rows"
+) if practice else None
 
 # %% [markdown]
 # ## Split, then estimate the run time
 #
 # The test set is set aside first. Then the notebook times one training step and scales
 # it up to the whole run. This tells you how long to wait.
-# [FAST mode](../../docs/commands.md#fast-mode) uses 64 training rows, 32 evaluation
-# rows, and 64 tokens.
+# [FAST mode](../../docs/commands.md#fast-mode) uses 64 training rows, up to 32 test
+# rows, and 64 tokens. A full run scores every row assigned to the test set.
 
 # %%
 n_test = settings.pick(32, min(1_000, len(df) // 5))
-rest_rows, test_rows = train_test_split(
-    df, test_size=n_test, stratify=df["label_id"], random_state=settings.SEED
-)
+if CONFIG["SPLIT_COLUMN"] is None:
+    rest_rows, test_rows = train_test_split(
+        df, test_size=n_test, stratify=df["label_id"], random_state=settings.SEED
+    )
+else:
+    rest_rows, test_rows = marked_split(
+        df, CONFIG["SPLIT_COLUMN"], test_limit=settings.pick(32, None)
+    )
+    if set(rest_rows["label_id"]) != set(df["label_id"]):
+        raise ValueError("Some classes have no training rows. Check the assigned split.")
+    n_test = len(test_rows)
 n_valid = settings.pick(32, min(500, len(rest_rows) // 10))
 n_train = settings.pick(64, min(CONFIG["TRAIN_ROWS"], len(rest_rows) - n_valid))
 max_length = settings.pick(64, CONFIG["MAX_LENGTH"])
@@ -220,17 +252,22 @@ pd.DataFrame(test_scores).T
 evaluate.confusion_table(test_rows["label_id"], predictions["label"], label_names)
 
 # %% [markdown]
-# ## Use the saved model on new text
+# ## Reload the model
+#
+# The demo shows predictions on three test reviews. The notebook skips this
+# preview for your own file to keep the original text out of the output.
 
 # %%
 saved_model, saved_tokenizer = classifier.load_trained_classifier(CONFIG["OUTPUT_DIR"])
-new_texts = test_rows[CONFIG["TEXT_COLUMN"]].head(3).tolist()
-new_predictions = classifier.predict_classifier(
-    saved_model, saved_tokenizer, new_texts, max_length=max_length
-)
-pd.DataFrame(
-    {
-        "text": [text[:100] + "..." for text in new_texts],
-        "predicted": [label_names[label_id] for label_id in new_predictions["label"]],
-    }
-)
+if practice:
+    demo_texts = test_rows[CONFIG["TEXT_COLUMN"]].head(3).tolist()
+    demo_predictions = classifier.predict_classifier(
+        saved_model, saved_tokenizer, demo_texts, max_length=max_length
+    )
+    preview = pd.DataFrame(
+        {
+            "text": [text[:100] + "..." for text in demo_texts],
+            "predicted": [label_names[label_id] for label_id in demo_predictions["label"]],
+        }
+    )
+preview if practice else None

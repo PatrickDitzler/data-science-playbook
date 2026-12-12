@@ -43,6 +43,9 @@
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/03-regression/early-warning-grades/`.
+#
+# The saved demo keeps the earlier run's model outputs. The updated input checks
+# do not establish that your data or split fits the question.
 
 # %%
 CONFIG = {
@@ -97,15 +100,18 @@ from sklearn.model_selection import train_test_split
 
 from dskit import settings
 from dskit.data import load_table
+from dskit.data.validation import check_model_table
 from dskit.eda.plots import correlation_heatmap, residual_plot, target_vs_feature_grid
 from dskit.tabular.metrics import regression_report
 from dskit.tabular.model_selection import compare_models, regressors, tune
 from dskit.tabular.pipelines import build_preprocessor, make_pipeline
 
 df = load_table(CONFIG["DATA"])
+check_model_table(df, CONFIG)
+if "dummy" not in CONFIG["MODELS"]:
+    raise ValueError("Include dummy in MODELS to measure the gain over the baseline.")
 if CONFIG["MAX_ROWS"] and len(df) > CONFIG["MAX_ROWS"]:
     df = df.sample(n=CONFIG["MAX_ROWS"], random_state=settings.SEED)
-df = df.dropna(subset=[CONFIG["TARGET"]])
 
 ordinal_columns = list(CONFIG["ORDINAL"])
 features = CONFIG["NUMERIC"] + CONFIG["CATEGORICAL"] + ordinal_columns
@@ -138,6 +144,9 @@ if text_columns:
 
 # %% [markdown]
 # ## Compare models
+#
+# First place sets which model to try. A small gap compared with the variation
+# between folds gives little reason to expect that order on new data.
 #
 # Each score is the error on slices of the training rows the model did not fit on.
 # [RMSE](../../docs/glossary.md#scores-for-predicting-numbers) (root mean squared error)

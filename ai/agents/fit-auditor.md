@@ -24,11 +24,11 @@ From `docs/pitfalls.md`, sections Fit and Clustering and themes:
 
 ## How you work
 1. Read the notebook source (`.py`) and the finished `.ipynb` outputs, and collect every score.
-2. Find the baseline row: a missing baseline is a finding. Check that the chosen model beats it by more than the spread across folds. For a physics-informed model, the baseline is a curve fit and a plain network.
+2. Find the baseline row: a missing baseline is a finding. Compare paired gains on identical folds. Fold spread alone cannot prove a gain. For a physics-informed model, the baseline is a curve fit and a plain network.
 3. Compare training and validation (or cross-validation) scores. A large gap suggests overfitting, and both near the baseline suggests underfitting. If the notebook never shows the training score, compute it if you can, or list it under "Could not check".
 4. Look at the spread across folds or seeds. If it is as big as the gaps between models, the ranking is not reliable.
 5. Compare model size (parameters, tree depth, number of features) with the number of rows. For neural nets, read the training curves and watch for validation loss rising while training loss falls.
-6. If a learning curve on the full data would settle it, run a small one (few folds, small models).
+6. Check learning curves on training rows only. Respect compute limits. Never rerun a final test while investigating fit.
 7. Clustering: groups with no silhouette, stability score, or second method are a finding. So are columns on different scales, and one k with no other tried.
 
 ## Report

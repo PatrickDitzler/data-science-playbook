@@ -275,7 +275,7 @@ plt.show()
 # ## The gain on validation, next to the gain on test
 #
 # The loop chose every change on the validation rows. The test rows played no part, so
-# they show how much of the gain is real.
+# they give a separate estimate of the gain for these rows.
 #
 # Two simple baselines are scored the same way. The majority class always predicts the
 # most common answer in the training rows. Logistic regression is a plain linear model,
@@ -300,10 +300,8 @@ report = pd.DataFrame(report).set_index("settings")
 gains = report.loc[list(runs)] - report.loc["start"]
 gains.columns = ["gain on validation", "gain on test"]
 print(report.to_string())
-lead = (
-    report.loc[list(runs), "test accuracy"].max()
-    - report.loc["logistic regression", "test accuracy"]
-)
+chosen = report.loc[list(runs), "validation accuracy"].idxmax()
+lead = report.loc[chosen, "test accuracy"] - report.loc["logistic regression", "test accuracy"]
 print(f"best tuned network's lead over logistic regression on test: {lead:.4f}")
 gains
 
@@ -329,18 +327,18 @@ seeds.groupby("settings")["test accuracy"].agg(["mean", "min", "max"])
 #
 # The numbers below come from the full-data run (the executed notebook in this folder).
 #
-# * **The loop found real gains, smaller than it thinks.** From a plain start at 0.8490
-#   validation accuracy, the random proposer kept 4 of 30 changes and reached 0.8610. On
-#   the test rows the loop never saw, the same settings go from 0.8460 to 0.8539. So the
-#   gain is 0.0120 on validation but 0.0079 on test: about a third of what the loop saw
-#   was the quirks of its own validation rows.
+# * **The observed gain is smaller on the test set.** Starting at 0.8490 validation
+#   accuracy, the random proposer kept 4 of 30 changes and reached 0.8610.
+#   Accuracy on the test rows went from 0.8460 to 0.8539.
+#   The gain was 0.0120 on validation and 0.0079 on test.
+#   One split cannot tell how much of that gap comes from selection or sampling.
 # * **The greedy proposer gained less.** It kept 3 of 30 changes, for 0.0080 on
 #   validation and 0.0058 on test. One run of each is one sample, so do not read the
 #   order of the two proposers as general.
 # * **The gain survives new seeds.** Retrained with three new seeds, the start settings
 #   average 0.8488 on test (0.8479 to 0.8494) and the random proposer's settings 0.8538
-#   (0.8515 to 0.8555). The ranges do not overlap, so the gain is not the luck of one
-#   training run.
+#   (0.8515 to 0.8555). These runs reuse the same test rows and cannot tell whether
+#   the gain would hold for new people.
 # * **The tuned network beats both baselines, but only just beats the plain one.** On
 #   test, always predicting the majority class scores 0.7617 and logistic regression
 #   0.8488, against 0.8539 for the random proposer's settings. In this run the start
@@ -348,7 +346,7 @@ seeds.groupby("settings")["test accuracy"].agg(["mean", "min", "max"])
 #   start settings average 0.8488, the same. So the first part of the loop's gain only
 #   reaches a plain linear model. The lead that remains is 0.0051, and all three new
 #   seeds of the tuned settings (0.8515 to 0.8555) stay above 0.8488.
-# * **Some kept changes are noise.** Step 28 was kept for a validation score of 0.8610
+# * **Small changes could reflect noise.** Step 28 was kept for a validation score of 0.8610
 #   against 0.8605, a difference of one row in 2,000. The loop keeps any rise, however
 #   small, so its log needs a person's reading.
 # * **The budget shapes what wins.** A network 128 wide sees only 3,010 rows within the

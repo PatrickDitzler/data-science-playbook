@@ -17,18 +17,16 @@
 # * **calendar columns:** the month, or the day of the week.
 #
 # A [gradient boosting](../../docs/glossary.md#fitting) model learns from that table.
-# Tree models cannot predict values beyond the ones they trained on, so a rising series
-# would beat them. So the model learns the *change* from the
+# Tree models can struggle to extend a rising trend. Here the model learns the *change* from the
 # [seasonal naive forecast](../../docs/glossary.md#patterns-time-and-text) (the value one
-# season back), not the value itself. If it learns nothing useful, it falls back to the
-# seasonal naive forecast.
+# season back). Predicting zero change gives the seasonal naive forecast.
 #
 # Edit only the [`CONFIG`](../../docs/glossary.md#data-and-set-up) cell (the settings at
 # the top), then run every cell from the top. The demo forecasts monthly airline
 # passengers a year ahead.
 #
 # The steps:
-# 1. Plot the series and look at the feature table.
+# 1. Plot the history before the first forecast and look at the feature table.
 # 2. Run a [rolling backtest](../../docs/glossary.md#splitting-and-validation): forecast
 #    from several start points (origins), each time training only on the periods before
 #    it.
@@ -36,8 +34,8 @@
 #    [MAE](../../docs/glossary.md#scores-for-predicting-numbers). They are the naive
 #    forecast (the last value), the seasonal naive forecast, and seasonal naive plus
 #    drift. Drift is the average change from one season to the next.
-# 4. Keep the model only if it beats the better of the two seasonal forecasts at most
-#    origins, then forecast ahead.
+# 4. Keep the model only if it beats the best simple forecast on average and at most
+#    origins. Use the chosen method to forecast ahead.
 #
 # [Worked example](../../docs/glossary.md#data-and-set-up) (a full notebook with
 # results): `examples/07-time-series/forecast-with-features/`. It runs the same steps on
@@ -51,7 +49,7 @@ CONFIG = {
     # The date column, and the number column to forecast. One row per period, no gaps.
     "TIME": "month",
     "VALUE": "passengers",
-    # How far apart the periods are: "MS" for months, "D" for days, "W" for weeks.
+    # Match your dates. "MS" starts each month, "D" is daily, and "W-MON" is every Monday.
     "FREQ": "MS",
     # How many periods make one season: 12 for months, 7 for days with a weekly pattern.
     "PERIOD": 12,
@@ -79,15 +77,21 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from dskit import settings
 from dskit.data import load_table
 from dskit.timeseries.features import backtest, feature_table, forecast_ahead
-from dskit.timeseries.trend import check_periods
+from dskit.timeseries.trend import check_counts, check_periods
 
 pd.set_option("display.precision", 1)
 df = load_table(CONFIG["DATA"])
 df[CONFIG["TIME"]] = pd.to_datetime(df[CONFIG["TIME"]])
 series = df.sort_values(CONFIG["TIME"]).set_index(CONFIG["TIME"])[CONFIG["VALUE"]].astype(float)
-# A date that appears twice has no single value, so stop here with a plain message.
-check_periods(series, need_every_period=False)
+# Changing the frequency can discard dates that fall between periods.
+check_periods(series, freq=CONFIG["FREQ"])
 series = series.asfreq(CONFIG["FREQ"])
+n_origins = settings.pick(2, CONFIG["N_ORIGINS"])
+check_counts(N_ORIGINS=n_origins, STEP=CONFIG["STEP"], HORIZON=CONFIG["HORIZON"])
+first_origin = len(series) - CONFIG["HORIZON"] - (n_origins - 1) * CONFIG["STEP"]
+if first_origin <= 0:
+    raise ValueError("No history precedes the first forecast. Use fewer origins or a smaller step.")
+history = series.iloc[:first_origin]
 print(f"{len(series)} periods, {series.index[0]:%Y-%m-%d} to {series.index[-1]:%Y-%m-%d}; "
       f"gaps: {series.isna().sum()}")  # fmt: skip
 feature_options = {"horizon": CONFIG["HORIZON"], "period": CONFIG["PERIOD"],
@@ -103,8 +107,8 @@ def make_model():
 
 
 fig, ax = plt.subplots(figsize=(10, 4))
-series.plot(ax=ax)
-ax.set_title(CONFIG["VALUE"])
+history.plot(ax=ax)
+ax.set_title(f"{CONFIG['VALUE']} before the first forecast")
 plt.show()
 
 # %% [markdown]
@@ -116,7 +120,7 @@ plt.show()
 # training.
 
 # %%
-feature_table(series, **feature_options).tail()
+feature_table(history, **feature_options).tail()
 
 # %% [markdown]
 # ## Rolling backtest
@@ -125,22 +129,20 @@ feature_table(series, **feature_options).tail()
 # `HORIZON` periods. The table gives the MAE (the typical size of a miss, in the
 # series' own units) at each origin for the model and the three simple forecasts.
 # Seasonal naive plus drift adds one number to the seasonal naive forecast: the average
-# change from one season to the next in the training periods. A model that cannot beat
-# it has learned little more than that average.
+# change from one season to the next on training rows with all lags available.
 #
-# The backtest is the only score in this notebook. If you change the model settings in
-# `CONFIG` after reading it, the new score looks better than the model is.
+# These scores help you choose a method. Overlapping forecasts share dates, so they
+# give less evidence than separate trials. Check your choice on fresh periods before
+# relying on it, especially after changing settings.
 
 # %%
-n_origins = settings.pick(2, CONFIG["N_ORIGINS"])
 scores, forecasts = backtest(
     series, make_model, n_origins=n_origins, step=CONFIG["STEP"], **feature_options
 )
 
-# The simple forecast to beat: the better of the two seasonal ones on average.
-simple = scores[["seasonal naive", "seasonal naive + drift"]].mean().idxmin()
+simple = scores.drop(columns="model").mean().idxmin()
 wins = (scores["model"] < scores[simple]).sum()
-print(f"the better simple forecast: {simple}")
+print(f"the best simple forecast by average MAE: {simple}")
 print(f"model beats it at {wins} of {len(scores)} origins")
 print(scores.mean().rename("average MAE").to_string())
 scores
@@ -159,18 +161,11 @@ plt.show()
 # %% [markdown]
 # ## Forecast ahead
 #
-# Keep the model only if it beats the better simple forecast at most origins and on
-# average. Then train it on the whole series and forecast the next `HORIZON` periods.
-# Otherwise, use that simple forecast: it is simpler and was better.
+# Use the model only if it beats the best simple forecast at most origins and on
+# average. All four methods now use the history through the last recorded period.
 
 # %%
-# The seasonal naive forecast repeats the last season seen. Drift adds the average
-# change from one season to the next over the whole series.
-ahead = forecast_ahead(series, make_model(), **feature_options).to_frame("model")
-season_start = len(series) - CONFIG["PERIOD"]
-ahead["seasonal naive"] = series.iloc[season_start : season_start + CONFIG["HORIZON"]].to_numpy()
-drift = feature_table(series, **feature_options)["target"].mean()
-ahead["seasonal naive + drift"] = ahead["seasonal naive"] + drift
+ahead = forecast_ahead(series, make_model(), include_baselines=True, **feature_options)
 if wins > len(scores) / 2 and scores["model"].mean() < scores[simple].mean():
     print("use the model's forecast")
 else:
