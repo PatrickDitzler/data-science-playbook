@@ -1,7 +1,7 @@
 """Scores that tell you how good a model is.
 
 The regression scores come from scikit-learn. The classification scores are written
-by hand on plain Python lists, so you can see the arithmetic behind each number.
+by hand so you can see the arithmetic behind each number.
 Unit tests check them against scikit-learn. They expect labels coded 0 and 1.
 Use :func:`to_binary` to convert text labels first.
 """
@@ -135,13 +135,34 @@ def f_score(y_true, y_pred, beta=1.0) -> float:
     return _ratio((1 + weight) * precision * recall, weight * precision + recall)
 
 
+def threshold_counts(labels, scores, thresholds, *, probabilities=False):
+    """Yield cut-off, hits, false alarms, correct rejections, and misses in the given order."""
+    labels = np.asarray(labels)
+    if not np.isin(labels, [0, 1]).all():
+        raise ValueError("Labels must be coded 0 and 1. Convert the labels with to_binary first.")
+    scores = checked_scores(scores)
+    if probabilities and np.any((scores < 0) | (scores > 1)):
+        raise ValueError("Probabilities must be between 0 and 1. Check the model output.")
+    if scores.shape != labels.shape or not len(labels):
+        raise ValueError("Pass one score per label and at least one labeled row.")
+    grid = np.asarray(list(thresholds), dtype=float)
+    if grid.ndim != 1 or not grid.size or np.isnan(grid).any():
+        raise ValueError("Pass a list of thresholds with at least one number and no gaps.")
+    # Count scores strictly below each cut-off. Ties belong to the flagged group.
+    positive = np.sort(scores[labels == 1])
+    negative = np.sort(scores[labels == 0])
+    misses = np.searchsorted(positive, grid)
+    correct_no = np.searchsorted(negative, grid)
+    for threshold, fn, tn in zip(grid, misses.tolist(), correct_no.tolist(), strict=True):
+        yield float(threshold), len(positive) - fn, len(negative) - tn, tn, fn
+
+
 def roc_points(y_true, scores, thresholds) -> tuple[list, list]:
     """Return false- and true-positive rates at each threshold, as ``(fpr, tpr)``."""
     fpr, tpr = [], []
-    for threshold in thresholds:
-        counts = confusion_counts(y_true, apply_threshold(scores, threshold))
-        fpr.append(_ratio(counts["fp"], counts["fp"] + counts["tn"]))
-        tpr.append(_ratio(counts["tp"], counts["tp"] + counts["fn"]))
+    for _, tp, fp, tn, fn in threshold_counts(y_true, scores, thresholds):
+        fpr.append(_ratio(fp, fp + tn))
+        tpr.append(_ratio(tp, tp + fn))
     return fpr, tpr
 
 
