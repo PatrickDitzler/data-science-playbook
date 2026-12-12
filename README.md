@@ -11,8 +11,8 @@ It has four parts:
   One exception: the [feedback context pipeline](examples/13-experimental/feedback-context-pipeline/) is an experiment and a work in progress, built on invented data, and it may change without notice.
 - 34 templates.
   Copy one, point it at your own data, and change one settings cell.
-- A small app with seven pages.
-  On each page you try a technique and watch what changes.
+- An app where you can try a technique and watch what changes.
+  For example, move the cut-off for a prediction and count how many cases you miss.
 - Guides for AI assistants.
   Rules and reviewers that check an analysis for common mistakes.
 
@@ -66,7 +66,7 @@ If the script installed uv, open a new terminal in the folder before the next st
    [`poe`](docs/glossary.md#tools-and-set-up) runs the project's saved commands, and `uv run` runs them with the project's Python.
    Stop it with Ctrl+C.
 3. Start your own project from a template.
-   `uv run dskit list` shows them.
+   Try `uv run dskit find forecast` to search templates and worked examples, or `uv run dskit list` for all templates.
    Then `uv run dskit new 04-classification/binary_classification my-project` copies one into the projects folder.
    Its README says what to change.
    Git ignores that folder, so [where your own work lives](docs/templates.md#where-your-own-work-lives) says how to keep it safe.

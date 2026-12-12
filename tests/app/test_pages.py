@@ -73,6 +73,18 @@ def test_goal_chooser_points_to_a_section_for_every_goal():
         assert keys[key] in app.success[0].value
 
 
+def test_finder_links_examples_and_gives_a_template_command():
+    app = run("Home.py")
+    app.text_input[0].set_value("survey cleaning").run()
+    assert not app.exception
+    assert "dskit new 01-data-wrangling/cleaning_pipeline" in app.code[0].value
+    app.selectbox[1].select_index(1).run()
+    assert not app.exception
+    assert "candy-survey-cleaning/README.md" in texts(app)
+    app.text_input[0].set_value("zzznothing").run()
+    assert not app.exception and "No matches" in app.info[0].value
+
+
 def test_every_category_has_a_color_and_an_icon():
     content, guide = guide_modules()
     icons = [section["icon"] for section in content.SECTIONS]

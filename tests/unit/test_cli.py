@@ -51,11 +51,10 @@ def test_new_puts_a_plain_name_under_projects(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert out.splitlines() == [
         "Created projects/my-project",
-        (
-            "Next: edit the CONFIG cell in projects/my-project/demo.py, "
-            "then run: uv run dskit run projects/my-project/demo.py"
-        ),
-        f"Git ignores projects/my-project; to keep it safe, see {cli.OWN_WORK}",
+        "Fill in decision_brief.md with the decision owner before opening the data.",
+        "Edit the CONFIG cell in projects/my-project/demo.py, then run the command below.",
+        "uv run dskit run projects/my-project/demo.py",
+        f"Git ignores projects/my-project. To keep it safe, see {cli.OWN_WORK}",
     ]
 
 
@@ -111,3 +110,45 @@ def test_new_copies_the_decision_brief(tmp_path):
     readme = (target / "README.md").read_text(encoding="utf-8")
     first_step = readme.split("\n1. ")[1]
     assert first_step.startswith("Fill in `decision_brief.md`")
+
+
+def test_new_protects_files_and_reports_external_folders(tmp_path, capsys):
+    template = "03-regression/tabular_regression"
+    dest = tmp_path / "my work"
+    cli.main(["new", template, str(dest)])
+    out = capsys.readouterr().out
+    command = f'uv run dskit run "{dest.as_posix()}/tabular_regression.py"'
+    assert command in out and command in (dest / "README.md").read_text(encoding="utf-8")
+    assert "Git may track" in out and "Git ignores" not in out
+    with pytest.raises(SystemExit, match="empty folder"):
+        cli.new(template, str(dest / "README.md"))
+    with pytest.raises(SystemExit, match="No template"):
+        cli.new("../src/dskit/cli", str(tmp_path / "outside"))
+    with pytest.raises(SystemExit, match=".py file"):
+        cli.run(str(dest / "README.md"), timeout=10)
+
+
+def test_catalog_covers_all_notebooks_and_commands():
+    from dskit import catalog, nbrun, settings
+
+    items = catalog.entries()
+    sources = nbrun.notebook_sources()
+    assert len(items) == len(sources)
+    assert len({item.path for item in items}) == len(items)
+    for item in items:
+        assert (settings.ROOT / item.path).is_file()
+        assert item.title and item.introduction
+        if item.kind != "Worked example":
+            assert item.command.split()[4] in cli.available()
+            assert item.title != item.name.split("/")[-1].replace("_", " ")
+    assert any(item.kind == "Recipe" for item in items)
+
+
+def test_find_matches_multiple_words_in_any_order(capsys):
+    cli.main(["find", "CLEANING", "survey"])
+    out = capsys.readouterr().out
+    assert "dskit new 01-data-wrangling/cleaning_pipeline" in out
+    assert "candy-survey-cleaning/README.md" in out
+    assert "forecast" not in out
+    with pytest.raises(SystemExit, match="fewer words"):
+        cli.main(["find", "zzznothing"])

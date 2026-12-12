@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from dskit import extras, settings
+from dskit import catalog, extras, settings
 
 README = """# {name}
 
@@ -23,7 +23,7 @@ Started from `templates/{template}.py` in the data-science-playbook.
 
 1. Fill in `decision_brief.md` with the person who owns the decision, before you open the data.
 2. Edit the `CONFIG` cell at the top of `{file}` to point at your data.
-3. Run it from the playbook folder: `uv run dskit run {folder}/{file}`.
+3. Run `uv run dskit run {path}` from the playbook folder.
    This saves `{stem}.ipynb`, with every output, next to the file.
    You can also open the file in VS Code or Jupyter and run it there.
    If this folder is outside the playbook folder, add `--project <playbook folder>` after `uv run`.
@@ -66,6 +66,11 @@ def _show(path: Path) -> str:
         return path.resolve().as_posix()
 
 
+def _quoted(path: str) -> str:
+    """Keep a path with spaces together in the printed command."""
+    return f'"{path}"' if " " in path else path
+
+
 def new(template: str, dest: str) -> Path:
     """Copy a template and return the new folder. A plain name goes into ``projects/``.
 
@@ -73,17 +78,18 @@ def new(template: str, dest: str) -> Path:
     used as given.
     """
     template = template.replace("\\", "/")  # so the README names the template one way
-    source = templates_dir() / f"{template.removesuffix('.py')}.py"
-    if not source.exists():
+    template = template.removesuffix(".py")
+    source = templates_dir() / f"{template}.py"
+    if template not in available():
         raise SystemExit(
             f"No template {template!r} exists. Use one of these:\n  " + "\n  ".join(available())
         )
     # Look at the text, not Path(dest).parts: that drops the "./" from "./name".
     target = Path(dest) if "/" in dest or "\\" in dest else projects_dir() / dest
-    if target.exists() and any(target.iterdir()):
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise SystemExit(
-            f"{_show(target)} already exists and is not empty, so copying could overwrite "
-            "your work. Pick another name, or empty that folder first."
+            f"{_show(target)} already exists and is not an empty folder. "
+            "Pick another name to keep your work safe."
         )
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target / source.name)
@@ -91,9 +97,9 @@ def new(template: str, dest: str) -> Path:
         shutil.copy2(brief(), target / brief().name)
     readme = README.format(
         name=target.name,
-        template=template.removesuffix(".py"),
+        template=template,
         file=source.name,
-        folder=_show(target),
+        path=_quoted(_show(target / source.name)),
         stem=source.stem,
     )
     (target / "README.md").write_text(readme, encoding="utf-8")
@@ -107,9 +113,9 @@ def run(file: str, timeout: int, settings_to_change: list[str] | None = None) ->
     from dskit import nbrun
 
     source = Path(file).resolve()
-    if not source.exists():
+    if not source.is_file() or source.suffix.lower() != ".py":
         raise SystemExit(
-            f"No file {file!r}. Check the path: it counts from the folder you run the command in."
+            f"Expected a notebook source file at {file!r}. Pass the path to the .py file."
         )
     missing = nbrun.missing_optional(source)
     blocked = [extras.no_build(extra) for extra in missing if extras.no_build(extra)]
@@ -138,6 +144,8 @@ def main(argv: list[str] | None = None) -> None:
     new_parser.add_argument("template", help="e.g. 04-classification/binary_classification")
     new_parser.add_argument("dest", help="project name, created as projects/<name>")
     commands.add_parser("list", help="list available templates")
+    find_parser = commands.add_parser("find", help="search templates and worked examples")
+    find_parser.add_argument("words", nargs="+", help="words to find, such as forecast or survey")
     doctor_parser = commands.add_parser(
         "doctor", help="check the setup, the GPU, and the data (same as poe doctor)"
     )
@@ -163,14 +171,28 @@ def main(argv: list[str] | None = None) -> None:
         doctor.main(["--datasets"] if args.datasets else [])
     elif args.command == "list":
         print("\n".join(available()))
+    elif args.command == "find":
+        matches = catalog.search(" ".join(args.words))
+        if not matches:
+            raise SystemExit("No matches. Try fewer words or use 'dskit list' for all templates.")
+        for item in matches:
+            print(f"{item.kind} | {item.title}")
+            print("  " + (item.path if item.kind == "Worked example" else item.command))
     elif args.command == "run":
         print(f"Saved {_show(run(args.file, args.timeout, args.set))}")
     else:
         target = new(args.template, args.dest)
-        file = _show(target / Path(args.template).with_suffix(".py").name)
+        file = _quoted(
+            _show(target / Path(args.template.replace("\\", "/")).with_suffix(".py").name)
+        )
         print(f"Created {_show(target)}")
-        print(f"Next: edit the CONFIG cell in {file}, then run: uv run dskit run {file}")
-        print(f"Git ignores {_show(target)}; to keep it safe, see {OWN_WORK}")
+        print("Fill in decision_brief.md with the decision owner before opening the data.")
+        print(f"Edit the CONFIG cell in {file}, then run the command below.")
+        print(f"uv run dskit run {file}")
+        if target.resolve().is_relative_to(projects_dir().resolve()):
+            print(f"Git ignores {_show(target)}. To keep it safe, see {OWN_WORK}")
+        else:
+            print("Outside projects/, Git may track your data and results. Check before sharing.")
 
 
 if __name__ == "__main__":

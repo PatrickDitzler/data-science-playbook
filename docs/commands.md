@@ -10,6 +10,7 @@ The [README](../README.md) shows how to open one.
 | `uv run poe app` | starts the app in your browser | not to start |
 | `uv run poe doctor` (or `uv run dskit doctor`) | checks the setup | no |
 | `uv run dskit list` | lists the templates | no |
+| `uv run dskit find <words>` | searches templates and worked examples | no |
 | `uv run dskit new <category>/<template> <name>` | copies a template into a new project folder | no |
 | `uv run dskit run <file>` | runs a notebook `.py` file and saves the `.ipynb` | depends on the notebook |
 | `uv run poe test` | runs the fast tests | no |
@@ -70,6 +71,10 @@ The environment variable `DSKIT_SET_<KEY>` does the same.
 See [local or cloud](local-vs-cloud.md).
 
 ## Start a new project from a template
+
+Try `uv run dskit find survey` to see matching worked examples and commands for copying templates.
+Add a word to narrow the list, as in `uv run dskit find survey cleaning`.
+You can also search from the app's home page.
 
 ```powershell
 uv run dskit new 04-classification/binary_classification my-project
