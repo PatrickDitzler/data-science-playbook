@@ -20,7 +20,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY . .
+COPY .python-version pyproject.toml uv.lock README.md LICENSE ./
+COPY src/ src/
+COPY templates/ templates/
+COPY examples/ examples/
+COPY app/ app/
+COPY docs/ docs/
+COPY data/sample/ data/sample/
 
 # The same environment as everyone else, pinned by uv.lock. CPU builds by default.
 RUN uv sync --locked --extra app --extra boosting --extra nlp

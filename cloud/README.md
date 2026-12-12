@@ -33,6 +33,7 @@ They have not been run on a real cloud service, a GPU machine, or a cluster.
 Treat them as starting points you check on your own provider.
 
 * `cluster-job.sh`: checked for shell syntax only (`bash -n`), and not submitted to a scheduler.
-* `Dockerfile`: not built.
-  `Dockerfile.dockerignore` keeps your local environment and data out of the image.
+* The Docker image built locally and ran the regression template offline in [FAST mode](../docs/commands.md#fast-mode).
+  This checks that the code runs.
+  The build includes shared samples and leaves out local projects, downloaded data, and saved models.
 * `hosted-notebook.md` and `gpu-machine.md`: not run.
